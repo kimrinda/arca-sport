@@ -8,6 +8,28 @@
 // the per car profile table below so each class reads differently at a
 // glance while the dimensions always come from the sim spec.
 //
+// The Kaze GT is the fidelity slice hero car. It keeps the shared system
+// but adds a sculpted body ring (fender flare, haunch and door scallop as
+// a function of position along the car), layered fascia and lamp depth, a
+// swan neck wing with a second element, tread block wheels with drilled
+// disc detail, a calmer cockpit and vertex colored trim buckets that merge
+// many small material groups into a few draws. The other three cars keep
+// their previous construction and budgets.
+//
+// Round two rear identity rule: the dark inset fascia, quad ring lamps,
+// plate recess, valance, diffuser, large quad exhausts, thick wing with
+// big endplates, arch AO trim, side skirt and glass seals are core Kaze
+// geometry at every tier including Low and ghost, with segment counts
+// scaled by tier. High only adds micro detail on top. A rear that only
+// exists at High reads as a washed toy in the Low garage and chase views,
+// which is exactly the failure this structure prevents.
+//
+// Detail levels: 0 is High, 1 is Medium, 2 is Low. setDetailLevel rebuilds
+// the car at the requested tier, so triangle and draw counts really drop:
+// fewer loft sections, coarser primitive segments, hero extras removed at
+// Medium, and a minimal interior plus no glow at Low. Ghost cars always
+// build at the Low tier with no interior, whatever level was requested.
+//
 // Local space: forward is +X, up is +Y, right side is +Z. The group is
 // rotated with rotation.y = -yaw, matching the sim heading convention.
 
@@ -17,6 +39,9 @@ import type { CarState } from "../sim/car.js";
 import { getCarSpec, type CarId, type CarSpec } from "../sim/cars.js";
 
 export type CarViewMode = "exterior" | "hood" | "cockpit" | "bumper";
+
+/** Detail tier for CarView.setDetailLevel. 0 is High, 1 Medium, 2 Low. */
+export type CarDetailLevel = 0 | 1 | 2;
 
 // ---------------------------------------------------------------------------
 // Spec resolution
@@ -128,7 +153,7 @@ const PROFILES: Record<string, Profile> = {
     fenderPeak: 0.035, archLip: 0.042, archGap: 0.056, shoulderDrop: 0.20,
     hoodCrown: 0.035, deckCrown: 0.02, grille: "honeycomb", grilleW: 0.52,
     grilleH: 0.30, grilleY: 0.46, head: "twin", tail: "pods", wing: "gt",
-    exhaust: "quad", wheel: "twin5", rimColor: 0x8a6b48, accent: 0xd7263d,
+    exhaust: "quad", wheel: "twin5", rimColor: 0x77572f, accent: 0xd7263d,
     caliper: 0xc22430, roof: "carbon", hoodVent: "twinLouver",
     sideVent: "frontVent", splitter: 1.15, diffuserFins: 5, creaseY: 0.72,
     mirror: "sport", seatColor: 0x1c1e24, canards: 2, rearBench: true
@@ -223,30 +248,59 @@ function finishTexture(canvas: HTMLCanvasElement, srgb: boolean, repeatX = 1, re
 // Soft sky gradient with a sun blob and dark ground band. Assigned as a
 // material env map so clearcoat paint, glass and chrome pick up believable
 // reflections even though the scene itself has no environment map.
-function envTexture(): THREE.Texture | null {
-  return canvasTexture("env", () => {
-    const made = makeCanvas(512, 256);
+function envTexture(hero = false): THREE.Texture | null {
+  return canvasTexture(hero ? "env-hero" : "env", () => {
+    const W = hero ? 1024 : 512;
+    const H = hero ? 512 : 256;
+    const made = makeCanvas(W, H);
     if (!made) return null;
     const [canvas, ctx] = made;
-    const sky = ctx.createLinearGradient(0, 0, 0, 256);
-    sky.addColorStop(0, "#7fb2d9");
-    sky.addColorStop(0.42, "#cfe4ee");
-    sky.addColorStop(0.52, "#f4e8cf");
-    sky.addColorStop(0.56, "#5d6650");
-    sky.addColorStop(1, "#23281f");
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    if (hero) {
+      // Stronger horizon band and darker ground so clearcoat, glass and
+      // polished metal read with real contrast instead of a flat wash.
+      sky.addColorStop(0, "#4f83b4");
+      sky.addColorStop(0.34, "#9fc6de");
+      sky.addColorStop(0.47, "#b9cbc6");
+      sky.addColorStop(0.515, "#e3d3ae");
+      sky.addColorStop(0.545, "#8a7f5e");
+      sky.addColorStop(0.60, "#3d4438");
+      sky.addColorStop(1, "#141812");
+    } else {
+      sky.addColorStop(0, "#7fb2d9");
+      sky.addColorStop(0.42, "#cfe4ee");
+      sky.addColorStop(0.52, "#f4e8cf");
+      sky.addColorStop(0.56, "#5d6650");
+      sky.addColorStop(1, "#23281f");
+    }
     ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 512, 256);
-    const sun = ctx.createRadialGradient(150, 92, 2, 150, 92, 70);
-    sun.addColorStop(0, "rgba(255,250,230,1)");
-    sun.addColorStop(0.25, "rgba(255,236,190,0.85)");
+    ctx.fillRect(0, 0, W, H);
+    const sunX = W * 0.30;
+    const sunY = H * (hero ? 0.33 : 0.36);
+    const sunR = H * (hero ? 0.30 : 0.27);
+    const sun = ctx.createRadialGradient(sunX, sunY, 2, sunX, sunY, sunR);
+    sun.addColorStop(0, "rgba(255,252,238,1)");
+    sun.addColorStop(hero ? 0.10 : 0.25, hero ? "rgba(255,240,198,0.72)" : "rgba(255,240,198,0.92)");
     sun.addColorStop(1, "rgba(255,236,190,0)");
     ctx.fillStyle = sun;
-    ctx.fillRect(40, 0, 230, 200);
-    ctx.fillStyle = "rgba(40,48,44,0.55)";
-    for (let i = 0; i < 26; i++) {
-      const w = 10 + ((i * 37) % 26);
-      const h = 14 + ((i * 53) % 34);
-      ctx.fillRect((i * 83) % 512, 142 - h, w, h);
+    ctx.fillRect(sunX - sunR, 0, sunR * 2, H * 0.72);
+    if (hero) {
+      // Bright cloud streaks give the roof and hood long reflections.
+      ctx.fillStyle = "rgba(255,255,255,0.24)";
+      for (let i = 0; i < 14; i++) {
+        const y = H * (0.10 + (i % 5) * 0.055);
+        const x = ((i * 173) % W);
+        ctx.beginPath();
+        ctx.ellipse(x, y, 90 + (i * 37) % 130, 7 + (i % 3) * 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.fillStyle = hero ? "rgba(26,34,30,0.72)" : "rgba(40,48,44,0.55)";
+    const blocks = hero ? 44 : 26;
+    for (let i = 0; i < blocks; i++) {
+      const w = (10 + ((i * 37) % 26)) * (W / 512);
+      const h = (14 + ((i * 53) % 34)) * (H / 256);
+      ctx.fillRect((i * 83 * (W / 512)) % W, H * 0.555 - h, w, h);
     }
     const texture = finishTexture(canvas, true);
     texture.mapping = THREE.EquirectangularReflectionMapping;
@@ -254,27 +308,47 @@ function envTexture(): THREE.Texture | null {
   });
 }
 
-function flakeNormalTexture(): THREE.Texture | null {
-  return canvasTexture("flake", () => {
-    const made = makeCanvas(256, 256);
+function flakeNormalTexture(hero = false): THREE.Texture | null {
+  return canvasTexture(hero ? "flake-hero" : "flake", () => {
+    const size = hero ? 512 : 256;
+    const made = makeCanvas(size, size);
     if (!made) return null;
     const [canvas, ctx] = made;
     ctx.fillStyle = "rgb(128,128,255)";
-    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillRect(0, 0, size, size);
     let seed = 1234567;
     const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    for (let i = 0; i < 5200; i++) {
-      const r = 112 + Math.floor(rand() * 32);
-      const g = 112 + Math.floor(rand() * 32);
-      ctx.fillStyle = `rgb(${r},${g},255)`;
-      ctx.fillRect(rand() * 256, rand() * 256, 1.4, 1.4);
+    if (hero) {
+      // Low frequency orange peel under the flake: soft blotches that break
+      // up long clearcoat reflections the way real paint does.
+      for (let i = 0; i < 900; i++) {
+        const r = 118 + Math.floor(rand() * 20);
+        const g = 118 + Math.floor(rand() * 20);
+        const radius = 6 + rand() * 16;
+        const x = rand() * size;
+        const y = rand() * size;
+        const blob = ctx.createRadialGradient(x, y, 0, x, y, radius);
+        blob.addColorStop(0, `rgba(${r},${g},255,0.55)`);
+        blob.addColorStop(1, "rgba(128,128,255,0)");
+        ctx.fillStyle = blob;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
-    return finishTexture(canvas, false, 10, 4);
+    const flakes = hero ? 16000 : 5200;
+    for (let i = 0; i < flakes; i++) {
+      const r = 108 + Math.floor(rand() * 40);
+      const g = 108 + Math.floor(rand() * 40);
+      ctx.fillStyle = `rgb(${r},${g},255)`;
+      ctx.fillRect(rand() * size, rand() * size, 1.4, 1.4);
+    }
+    return finishTexture(canvas, false, hero ? 16 : 10, hero ? 7 : 4);
   });
 }
 
-function carbonTexture(): THREE.Texture | null {
-  return canvasTexture("carbon", () => {
+function carbonTexture(hero = false): THREE.Texture | null {
+  return canvasTexture(hero ? "carbon-hero" : "carbon", () => {
     const made = makeCanvas(128, 128);
     if (!made) return null;
     const [canvas, ctx] = made;
@@ -286,13 +360,13 @@ function carbonTexture(): THREE.Texture | null {
           ? ctx.createLinearGradient(x * cell, y * cell, x * cell, (y + 1) * cell)
           : ctx.createLinearGradient(x * cell, y * cell, (x + 1) * cell, y * cell);
         grad.addColorStop(0, "#0c0d0f");
-        grad.addColorStop(0.5, "#3a3f45");
+        grad.addColorStop(0.5, hero ? "#272c32" : "#3a3f45");
         grad.addColorStop(1, "#0c0d0f");
         ctx.fillStyle = grad;
         ctx.fillRect(x * cell, y * cell, cell, cell);
       }
     }
-    return finishTexture(canvas, true, 6, 6);
+    return finishTexture(canvas, true, hero ? 11 : 6, hero ? 11 : 6);
   });
 }
 
@@ -443,10 +517,11 @@ function blobTexture(spec: CarSpec): THREE.Texture | null {
   if (!made) return null;
   const [canvas, ctx] = made;
   ctx.clearRect(0, 0, 256, 128);
+  const hero = String(spec.id).toLowerCase().includes("kaze");
   const body = ctx.createRadialGradient(128, 64, 10, 128, 64, 124);
-  body.addColorStop(0, "rgba(4,8,10,0.62)");
-  body.addColorStop(0.62, "rgba(4,8,10,0.42)");
-  body.addColorStop(0.88, "rgba(4,8,10,0.16)");
+  body.addColorStop(0, hero ? "rgba(3,6,8,0.80)" : "rgba(4,8,10,0.62)");
+  body.addColorStop(0.55, hero ? "rgba(3,6,8,0.58)" : "rgba(4,8,10,0.42)");
+  body.addColorStop(0.82, hero ? "rgba(3,6,8,0.30)" : "rgba(4,8,10,0.16)");
   body.addColorStop(1, "rgba(4,8,10,0)");
   ctx.save();
   ctx.translate(128, 64);
@@ -463,7 +538,8 @@ function blobTexture(spec: CarSpec): THREE.Texture | null {
       const cx = px(x);
       const cy = pz(side * spec.trackWidth * 0.5);
       const patch = ctx.createRadialGradient(cx, cy, 2, cx, cy, 26);
-      patch.addColorStop(0, "rgba(2,4,6,0.55)");
+      patch.addColorStop(0, hero ? "rgba(1,3,4,0.78)" : "rgba(2,4,6,0.55)");
+      patch.addColorStop(0.55, hero ? "rgba(1,3,4,0.42)" : "rgba(2,4,6,0.22)");
       patch.addColorStop(1, "rgba(2,4,6,0)");
       ctx.save();
       ctx.translate(cx, cy);
@@ -472,6 +548,24 @@ function blobTexture(spec: CarSpec): THREE.Texture | null {
       ctx.fillStyle = patch;
       ctx.fillRect(cx - 34, cy - 34, 68, 68);
       ctx.restore();
+    }
+  }
+  if (hero) {
+    // Sill shadow bands between the wheels and darker bumper ends, so the
+    // body sits on the road instead of floating over a soft ellipse.
+    ctx.fillStyle = "rgba(2,4,6,0.34)";
+    for (const side of [-1, 1]) {
+      const y = pz(side * spec.width * 0.47);
+      ctx.beginPath();
+      ctx.ellipse(128, y, 74, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const endX of [px(spec.length / 2 - 0.12), px(-spec.length / 2 + 0.12)]) {
+      const end = ctx.createRadialGradient(endX, 64, 2, endX, 64, 34);
+      end.addColorStop(0, "rgba(2,4,6,0.36)");
+      end.addColorStop(1, "rgba(2,4,6,0)");
+      ctx.fillStyle = end;
+      ctx.fillRect(endX - 36, 28, 72, 72);
     }
   }
   const texture = new THREE.CanvasTexture(canvas);
@@ -487,10 +581,24 @@ function blobTexture(spec: CarSpec): THREE.Texture | null {
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-class Collector {
-  private buckets = new Map<string, THREE.BufferGeometry[]>();
+// Primitive segment scale for the build in progress. Builds are synchronous,
+// so one module level value is safe: High hero builds run slightly finer,
+// Medium and Low builds run coarser and really do submit fewer triangles.
+let segScale = 1;
+function seg(count: number, min = 5): number {
+  return Math.max(min, Math.round(count * segScale));
+}
 
-  add(bucket: string, geometry: THREE.BufferGeometry): void {
+/** Bucket remap entry: merge a source bucket into a target bucket, tinted. */
+interface BucketRemapEntry { bucket: string; color?: number }
+type BucketRemap = Record<string, BucketRemapEntry>;
+
+interface CollectedGeo { geo: THREE.BufferGeometry; color?: number }
+
+class Collector {
+  private buckets = new Map<string, CollectedGeo[]>();
+
+  add(bucket: string, geometry: THREE.BufferGeometry, color?: number): void {
     let geo = geometry.index ? geometry.toNonIndexed() : geometry;
     if (geo !== geometry) geometry.dispose();
     for (const name of Object.keys(geo.attributes)) {
@@ -501,31 +609,72 @@ class Collector {
       geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(count * 2), 2));
     }
     if (!geo.attributes.normal) geo.computeVertexNormals();
+    const entry: CollectedGeo = color === undefined ? { geo } : { geo, color };
     const list = this.buckets.get(bucket);
-    if (list) list.push(geo); else this.buckets.set(bucket, [geo]);
+    if (list) list.push(entry); else this.buckets.set(bucket, [entry]);
   }
 
+  // Merge each bucket into one mesh. An optional remap folds several source
+  // buckets into one vertex colored target bucket, which is how the hero
+  // car keeps its draw count low while gaining detail. The returned map is
+  // keyed by target bucket name and each mesh is named after its bucket.
   build(
     materials: Record<string, THREE.Material>,
     parent: THREE.Object3D,
-    castShadow: ReadonlySet<string>
+    castShadow: ReadonlySet<string>,
+    remap?: BucketRemap
   ): Map<string, THREE.Mesh> {
+    const groups = new Map<string, { entries: CollectedGeo[]; cast: boolean }>();
+    for (const [bucket, entries] of this.buckets) {
+      const mapped = remap?.[bucket];
+      const target = mapped?.bucket ?? bucket;
+      let group = groups.get(target);
+      if (!group) {
+        group = { entries: [], cast: false };
+        groups.set(target, group);
+      }
+      if (castShadow.has(bucket) || castShadow.has(target)) group.cast = true;
+      for (const entry of entries) {
+        group.entries.push(
+          entry.color === undefined && mapped?.color !== undefined
+            ? { geo: entry.geo, color: mapped.color }
+            : entry);
+      }
+    }
     const meshes = new Map<string, THREE.Mesh>();
-    for (const [bucket, geos] of this.buckets) {
+    for (const [bucket, group] of groups) {
       const material = materials[bucket];
       if (!material) continue;
+      const geos = group.entries.map((entry) => entry.geo);
+      const wantsColor = (material as THREE.MeshStandardMaterial).vertexColors === true;
+      if (wantsColor) {
+        const tint = new THREE.Color();
+        for (const entry of group.entries) {
+          tint.set(entry.color ?? 0xffffff);
+          const count = entry.geo.attributes.position.count;
+          const colors = new Float32Array(count * 3);
+          for (let i = 0; i < count; i++) {
+            colors[i * 3] = tint.r;
+            colors[i * 3 + 1] = tint.g;
+            colors[i * 3 + 2] = tint.b;
+          }
+          entry.geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+        }
+      }
       const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
       if (merged) {
         if (geos.length > 1) for (const geo of geos) geo.dispose();
         const mesh = new THREE.Mesh(merged, material);
-        mesh.castShadow = castShadow.has(bucket);
+        mesh.name = bucket;
+        mesh.castShadow = group.cast;
         mesh.receiveShadow = false;
         parent.add(mesh);
         meshes.set(bucket, mesh);
       } else {
         for (const geo of geos) {
           const mesh = new THREE.Mesh(geo, material);
-          mesh.castShadow = castShadow.has(bucket);
+          mesh.name = bucket;
+          mesh.castShadow = group.cast;
           parent.add(mesh);
           if (!meshes.has(bucket)) meshes.set(bucket, mesh);
         }
@@ -553,58 +702,62 @@ function xform(
   return geometry;
 }
 
-function addBox(c: Collector, bucket: string, size: Vec3, pos: Vec3, rot: Vec3 = [0, 0, 0]): void {
-  c.add(bucket, xform(new THREE.BoxGeometry(...size), pos, rot));
+function addBox(
+  c: Collector, bucket: string, size: Vec3, pos: Vec3, rot: Vec3 = [0, 0, 0], color?: number
+): void {
+  c.add(bucket, xform(new THREE.BoxGeometry(...size), pos, rot), color);
 }
 
-function addEllipsoid(c: Collector, bucket: string, radii: Vec3, pos: Vec3, rot: Vec3 = [0, 0, 0]): void {
-  c.add(bucket, xform(new THREE.SphereGeometry(1, 18, 12), pos, rot, radii));
+function addEllipsoid(
+  c: Collector, bucket: string, radii: Vec3, pos: Vec3, rot: Vec3 = [0, 0, 0], color?: number
+): void {
+  c.add(bucket, xform(new THREE.SphereGeometry(1, seg(18, 8), seg(12, 6)), pos, rot, radii), color);
 }
 
 function addCapsule(
   c: Collector, bucket: string, radius: number, length: number,
-  pos: Vec3, rot: Vec3 = [0, 0, 0], scale: Vec3 = [1, 1, 1]
+  pos: Vec3, rot: Vec3 = [0, 0, 0], scale: Vec3 = [1, 1, 1], color?: number
 ): void {
-  c.add(bucket, xform(new THREE.CapsuleGeometry(radius, length, 4, 12), pos, rot, scale));
+  c.add(bucket, xform(new THREE.CapsuleGeometry(radius, length, seg(4, 2), seg(12, 7)), pos, rot, scale), color);
 }
 
 // Cylinder whose axis runs along X, Y or Z.
 function addCylinder(
   c: Collector, bucket: string, radiusTop: number, radiusBottom: number,
   length: number, axis: "x" | "y" | "z", pos: Vec3, rot: Vec3 = [0, 0, 0],
-  segments = 18, open = false, scale: Vec3 = [1, 1, 1]
+  segments = 18, open = false, scale: Vec3 = [1, 1, 1], color?: number
 ): void {
   const base: Vec3 = axis === "x" ? [0, 0, Math.PI / 2] : axis === "z" ? [Math.PI / 2, 0, 0] : [0, 0, 0];
-  const geo = new THREE.CylinderGeometry(radiusTop, radiusBottom, length, segments, 1, open);
+  const geo = new THREE.CylinderGeometry(radiusTop, radiusBottom, length, seg(segments, 5), 1, open);
   geo.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...base)));
-  c.add(bucket, xform(geo, pos, rot, scale));
+  c.add(bucket, xform(geo, pos, rot, scale), color);
 }
 
 function addTorus(
   c: Collector, bucket: string, radius: number, tube: number,
-  pos: Vec3, rot: Vec3 = [0, 0, 0], arc = Math.PI * 2, scale: Vec3 = [1, 1, 1]
+  pos: Vec3, rot: Vec3 = [0, 0, 0], arc = Math.PI * 2, scale: Vec3 = [1, 1, 1], color?: number
 ): void {
-  c.add(bucket, xform(new THREE.TorusGeometry(radius, tube, 9, 30, arc), pos, rot, scale));
+  c.add(bucket, xform(new THREE.TorusGeometry(radius, tube, seg(9, 5), seg(30, 12), arc), pos, rot, scale), color);
 }
 
-function tubeBetween(c: Collector, bucket: string, a: Vec3, b: Vec3, radius: number, segments = 10): void {
+function tubeBetween(c: Collector, bucket: string, a: Vec3, b: Vec3, radius: number, segments = 10, color?: number): void {
   const start = new THREE.Vector3(...a);
   const end = new THREE.Vector3(...b);
   const dir = end.clone().sub(start);
   const length = dir.length();
   if (length < 1e-5) return;
-  const geo = new THREE.CylinderGeometry(radius, radius, length, segments);
+  const geo = new THREE.CylinderGeometry(radius, radius, length, seg(segments, 6));
   const quat = new THREE.Quaternion().setFromUnitVectors(
     new THREE.Vector3(0, 1, 0), dir.clone().normalize()
   );
   const mid = start.add(end).multiplyScalar(0.5);
   geo.applyMatrix4(new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(1, 1, 1)));
-  c.add(bucket, geo);
+  c.add(bucket, geo, color);
 }
 
 function beamBetween(
   c: Collector, bucket: string, a: Vec3, b: Vec3,
-  height: number, depth: number, upHint: Vec3 = [0, 0, 1]
+  height: number, depth: number, upHint: Vec3 = [0, 0, 1], color?: number
 ): void {
   const start = new THREE.Vector3(...a);
   const end = new THREE.Vector3(...b);
@@ -620,18 +773,18 @@ function beamBetween(
   matrix.setPosition(start.add(end).multiplyScalar(0.5));
   const geo = new THREE.BoxGeometry(length, height, depth);
   geo.applyMatrix4(matrix);
-  c.add(bucket, geo);
+  c.add(bucket, geo, color);
 }
 
-function tubeCurve(c: Collector, bucket: string, points: Vec3[], radius: number, segments = 28): void {
+function tubeCurve(c: Collector, bucket: string, points: Vec3[], radius: number, segments = 28, color?: number): void {
   if (points.length < 2) return;
   const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-  c.add(bucket, new THREE.TubeGeometry(curve, segments, radius, 6, false));
+  c.add(bucket, new THREE.TubeGeometry(curve, seg(segments, 6), radius, seg(6, 5), false), color);
 }
 
 // Flat polygon panel through 3D points, triangulated with ShapeUtils.
 // Points must run around the perimeter; the first three set the facing.
-function addPanel(c: Collector, bucket: string, points: Vec3[], uvScale = 1): void {
+function addPanel(c: Collector, bucket: string, points: Vec3[], uvScale = 1, color?: number): void {
   if (points.length < 3) return;
   const pts = points.map((p) => new THREE.Vector3(...p));
   const normal = new THREE.Vector3();
@@ -676,46 +829,46 @@ function addPanel(c: Collector, bucket: string, points: Vec3[], uvScale = 1): vo
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  c.add(bucket, geo);
+  c.add(bucket, geo, color);
 }
 
 // Panel on a car side. Points are [x, y] around the perimeter, z comes from
 // zAt so the panel can follow the body taper.
 function sidePanel(
   c: Collector, bucket: string, points: Array<[number, number]>,
-  side: number, zAt: (x: number, y: number) => number, uvScale = 1
+  side: number, zAt: (x: number, y: number) => number, uvScale = 1, color?: number
 ): void {
   const pts: Vec3[] = points.map(([x, y]) => [x, y, side * zAt(x, y)]);
   if (side < 0) pts.reverse();
-  addPanel(c, bucket, pts, uvScale);
+  addPanel(c, bucket, pts, uvScale, color);
 }
 
 // Panel on the nose or tail. Points are [z, y], x comes from xAt so the
 // panel can wrap around the fascia curve.
 function fasciaPanel(
   c: Collector, bucket: string, points: Array<[number, number]>,
-  facing: 1 | -1, xAt: (z: number, y: number) => number, uvScale = 1
+  facing: 1 | -1, xAt: (z: number, y: number) => number, uvScale = 1, color?: number
 ): void {
   const pts: Vec3[] = points.map(([z, y]) => [xAt(z, y), y, z]);
   if (facing > 0) pts.reverse();
-  addPanel(c, bucket, pts, uvScale);
+  addPanel(c, bucket, pts, uvScale, color);
 }
 
 // Horizontal panel, points are [x, z], y comes from yAt.
 function planPanel(
   c: Collector, bucket: string, points: Array<[number, number]>,
-  yAt: (x: number, z: number) => number, uvScale = 1
+  yAt: (x: number, z: number) => number, uvScale = 1, color?: number
 ): void {
   const pts: Vec3[] = points.map(([x, z]) => [x, yAt(x, z), z]);
   pts.reverse();
-  addPanel(c, bucket, pts, uvScale);
+  addPanel(c, bucket, pts, uvScale, color);
 }
 
 // Extruded side profile, thickness across Z. Used for wing blades,
 // endplates, diffuser fins and the antenna fin.
 function sideExtrude(
   c: Collector, bucket: string, points: Array<[number, number]>,
-  zCenter: number, thickness: number, bevel = 0.006
+  zCenter: number, thickness: number, bevel = 0.006, color?: number
 ): void {
   const shape = new THREE.Shape();
   points.forEach(([x, y], i) => { if (i === 0) shape.moveTo(x, y); else shape.lineTo(x, y); });
@@ -729,14 +882,14 @@ function sideExtrude(
     steps: 1
   });
   geo.translate(0, 0, zCenter - thickness / 2);
-  c.add(bucket, geo);
+  c.add(bucket, geo, color);
 }
 
 // Extruded plan shape, thickness downward from yTop. Used for the splitter,
 // canards and console tops. Points are [x, z].
 function planExtrude(
   c: Collector, bucket: string, points: Array<[number, number]>,
-  yTop: number, thickness: number, bevel = 0.006
+  yTop: number, thickness: number, bevel = 0.006, color?: number
 ): void {
   const shape = new THREE.Shape();
   points.forEach(([x, z], i) => { if (i === 0) shape.moveTo(x, z); else shape.lineTo(x, z); });
@@ -751,7 +904,7 @@ function planExtrude(
   });
   geo.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2));
   geo.translate(0, yTop, 0);
-  c.add(bucket, geo);
+  c.add(bucket, geo, color);
 }
 
 // Smooth scalar interpolation through control points with Catmull-Rom.
@@ -785,16 +938,74 @@ interface LoftSection {
   crown: number;
   shoulderDrop: number;
   tuck: number;
+  /** Hero sculpt: fender flare strength at this station, 0 to about 1.15. */
+  flare?: number;
+  /** Hero sculpt: door scallop inset strength at this station, 0 to 1. */
+  scallop?: number;
 }
 
 // Closed loft through many sections. The ring runs from the floor center up
 // one side, over the crown and down the other side. A duplicated shoulder
 // point breaks the normals there so the shoulder reads as a crease while
 // every other transition stays smooth.
-function loftGeometry(sections: LoftSection[], cabinStyle = false): THREE.BufferGeometry {
+function loftGeometry(
+  sections: LoftSection[], cabinStyle = false, heroRing = false, coarseRing = false
+): THREE.BufferGeometry {
   const ringFor = (s: LoftSection): Array<[number, number]> => {
     const span = s.top - s.bottom;
-    const half: Array<[number, number]> = cabinStyle
+    const flare = s.flare ?? 0;
+    const scallop = s.scallop ?? 0;
+    // Hero body ring: rocker tuck, scalloped lower door, a real shoulder
+    // maximum that swells over the axles, a rolled fender top and a crease
+    // break before the crown. The flare and scallop terms vary along the
+    // car, so the extra sections carry shape, not just smoothness.
+    const heroBody: Array<[number, number]> = [
+      [0, s.bottom - 0.02],
+      [0.36, s.bottom - 0.006],
+      [0.62 * s.tuck, s.bottom + 0.004],
+      [0.80 * s.tuck, s.bottom + 0.030],
+      [0.90 * s.tuck, s.bottom + span * 0.10],
+      [0.945 - 0.030 * scallop, s.bottom + span * 0.20],
+      [0.972 - 0.026 * scallop, s.bottom + span * 0.32],
+      [0.992 - 0.012 * scallop, s.bottom + span * 0.46],
+      [1.0 + 0.020 * flare, s.bottom + span * 0.60],
+      [1.004 + 0.038 * flare, s.top - s.shoulderDrop],
+      [0.998 + 0.034 * flare, s.top - span * 0.17],
+      [0.972 + 0.024 * flare, s.top - 0.048],
+      [0.928 + 0.012 * flare, s.top - 0.020],
+      [0.905, s.top - 0.012],
+      [0.905, s.top - 0.012],
+      [0.830, s.top + s.crown * 0.16],
+      [0.720, s.top + s.crown * 0.42],
+      [0.580, s.top + s.crown * 0.68],
+      [0.420, s.top + s.crown * 0.86],
+      [0.260, s.top + s.crown * 0.96],
+      [0.120, s.top + s.crown * 0.995],
+      [0, s.top + s.crown]
+    ];
+    // Hero greenhouse ring: belt inset, glass bulge, strong tumblehome and
+    // a flatter roof crown with a crease break at the roof rail.
+    const heroCabin: Array<[number, number]> = [
+      [0, s.bottom - 0.03],
+      [0.46, s.bottom - 0.012],
+      [0.78, s.bottom + span * 0.06],
+      [0.94, s.bottom + span * 0.20],
+      [1.0, s.bottom + span * 0.38],
+      [0.995, s.bottom + span * 0.52],
+      [0.962, s.bottom + span * 0.66],
+      [0.905, s.top - span * 0.24],
+      [0.835, s.top - span * 0.13],
+      [0.780, s.top - span * 0.07],
+      [0.780, s.top - span * 0.07],
+      [0.660, s.top + s.crown * 0.34],
+      [0.500, s.top + s.crown * 0.66],
+      [0.320, s.top + s.crown * 0.88],
+      [0.150, s.top + s.crown * 0.98],
+      [0, s.top + s.crown]
+    ];
+    let half: Array<[number, number]> = heroRing
+      ? (cabinStyle ? heroCabin : heroBody)
+      : cabinStyle
       ? [
           [0, s.bottom - 0.03],
           [0.52, s.bottom - 0.01],
@@ -823,6 +1034,11 @@ function loftGeometry(sections: LoftSection[], cabinStyle = false): THREE.Buffer
           [0.22, s.top + s.crown * 0.97],
           [0, s.top + s.crown]
         ];
+    if (coarseRing && heroRing) {
+      // Low tier keeps the sculpt silhouette with about two thirds of the
+      // ring points. The crease duplicate pair is always kept.
+      half = half.filter((_, i) => i % 3 !== 1 || i === half.length - 1);
+    }
     const ring: Array<[number, number]> = [];
     for (const [z, y] of half) ring.push([z * s.halfWidth, y]);
     for (let i = half.length - 2; i >= 1; i--) ring.push([-half[i][0] * s.halfWidth, half[i][1]]);
@@ -940,12 +1156,16 @@ const ALL_BUCKETS = [
   "paint", "carbon", "black", "matte", "chrome", "satin", "darkMetal",
   "grille", "glass", "lensClear", "drl", "headLens", "tailLens",
   "reverseLens", "amber", "reflector", "accent", "exhaustMetal", "plate",
-  "interior", "headliner", "seat", "screen", "tire", "rim", "disc", "caliper", "glow"
+  "interior", "headliner", "seat", "screen", "tire", "rim", "disc", "caliper", "glow",
+  // Vertex colored merge targets, used by the hero car bucket remap.
+  "trimVC", "matteVC"
 ] as const;
 
 const CAST_BUCKETS: ReadonlySet<string> = new Set([
-  "paint", "carbon", "black", "matte", "grille", "glass", "tire", "rim"
+  "paint", "carbon", "black", "matte", "grille", "glass", "tire", "rim",
+  "trimVC", "matteVC"
 ]);
+const NO_CAST: ReadonlySet<string> = new Set();
 
 interface MaterialSet {
   byBucket: Record<string, THREE.Material>;
@@ -958,16 +1178,17 @@ interface MaterialSet {
   head: THREE.MeshStandardMaterial;
 }
 
-function makeMaterials(profile: Profile, colorHex: number, ghost: boolean): MaterialSet {
-  const env = envTexture();
+function makeMaterials(profile: Profile, colorHex: number, ghost: boolean, hero = false): MaterialSet {
+  const env = envTexture(hero);
   const paint = new THREE.MeshPhysicalMaterial({
     color: colorHex,
-    roughness: 0.34,
-    metalness: 0.05,
-    clearcoat: 1,
-    clearcoatRoughness: 0.08,
-    normalScale: new THREE.Vector2(0.018, 0.018),
-    envMapIntensity: 0.55,
+    roughness: hero ? 0.34 : 0.34,
+    metalness: hero ? 0.18 : 0.05,
+    clearcoat: hero ? 0.85 : 1,
+    clearcoatRoughness: hero ? 0.10 : 0.08,
+    specularIntensity: hero ? 0.7 : 1,
+    normalScale: new THREE.Vector2(hero ? 0.034 : 0.018, hero ? 0.034 : 0.018),
+    envMapIntensity: hero ? 0.58 : 0.55,
     side: THREE.DoubleSide
   });
   const ghostMat = new THREE.MeshPhysicalMaterial({
@@ -983,18 +1204,18 @@ function makeMaterials(profile: Profile, colorHex: number, ghost: boolean): Mate
   });
   const carbon = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.38,
+    roughness: hero ? 0.42 : 0.38,
     metalness: 0.25,
-    clearcoat: 0.8,
-    clearcoatRoughness: 0.25,
-    envMapIntensity: 0.5,
+    clearcoat: hero ? 0.6 : 0.8,
+    clearcoatRoughness: hero ? 0.22 : 0.25,
+    envMapIntensity: hero ? 0.5 : 0.5,
     side: THREE.DoubleSide
   });
   if (!carbon.map) carbon.color.set(0x17191c);
   const standard = (params: THREE.MeshStandardMaterialParameters) =>
     new THREE.MeshStandardMaterial(params);
   const tail = standard({
-    color: 0x4d0a10, emissive: 0xff1f26, emissiveIntensity: 0.65, roughness: 0.3
+    color: 0x4d0a10, emissive: 0xff1f26, emissiveIntensity: 0.95, roughness: 0.3
   });
   const reverse = standard({
     color: 0xd8dee2, emissive: 0xffffff, emissiveIntensity: 0.06, roughness: 0.3
@@ -1024,15 +1245,15 @@ function makeMaterials(profile: Profile, colorHex: number, ghost: boolean): Mate
       roughness: 0.62, metalness: 0.35, side: THREE.DoubleSide
     }),
     glass: new THREE.MeshPhysicalMaterial({
-      color: 0x14262f, roughness: 0.06, metalness: 0.1,
-      transparent: true, opacity: 0.62, depthWrite: false,
-      clearcoat: 1, clearcoatRoughness: 0.05,
-      envMapIntensity: 1.25
+      color: hero ? 0x0a181f : 0x14262f, roughness: hero ? 0.07 : 0.06, metalness: 0.1,
+      transparent: true, opacity: hero ? 0.80 : 0.62, depthWrite: false,
+      clearcoat: 1, clearcoatRoughness: 0.04,
+      envMapIntensity: hero ? 0.95 : 1.25
     }),
     lensClear: new THREE.MeshPhysicalMaterial({
       color: 0xcfe0e8, roughness: 0.08, metalness: 0,
-      transparent: true, opacity: 0.19, depthWrite: false,
-      clearcoat: 1, envMapIntensity: 1.1
+      transparent: true, opacity: hero ? 0.15 : 0.19, depthWrite: false,
+      clearcoat: 1, envMapIntensity: hero ? 1.45 : 1.1
     }),
     drl,
     headLens: head,
@@ -1049,23 +1270,39 @@ function makeMaterials(profile: Profile, colorHex: number, ghost: boolean): Mate
     interior: standard({ color: 0x1d1f23, roughness: 0.86, metalness: 0.05, side: THREE.DoubleSide }),
     headliner: standard({ color: 0x232529, roughness: 0.92, metalness: 0.02, side: THREE.DoubleSide }),
     seat: new THREE.MeshPhysicalMaterial({
-      color: profile.seatColor, roughness: 0.78, metalness: 0,
-      sheen: 0.5, sheenColor: new THREE.Color(profile.accent), sheenRoughness: 0.7
+      color: profile.seatColor, roughness: hero ? 0.84 : 0.78, metalness: 0,
+      // Hero seats stay charcoal through the rear glass: no colored sheen.
+      sheen: hero ? 0.25 : 0.5,
+      sheenColor: new THREE.Color(hero ? 0x3a3f46 : profile.accent),
+      sheenRoughness: 0.8
     }),
     screen: standard({
       color: 0x0a1418, emissive: 0x1d5f6e, emissiveIntensity: 1.15, roughness: 0.25
     }),
     tire: standard({
-      color: 0xffffff, roughness: 0.95, metalness: 0
+      color: hero ? 0xc9c9c9 : 0xffffff, roughness: hero ? 0.92 : 0.95, metalness: 0
     }),
     rim: standard({
-      color: profile.rimColor, roughness: 0.32, metalness: 0.85,
-      envMapIntensity: 0.75, side: THREE.DoubleSide
+      color: profile.rimColor, roughness: hero ? 0.34 : 0.32, metalness: hero ? 0.92 : 0.85,
+      envMapIntensity: hero ? 0.8 : 0.75, side: THREE.DoubleSide
     }),
     disc: standard({
-      color: 0xffffff, roughness: 0.45, metalness: 0.7
+      color: 0xffffff, roughness: hero ? 0.38 : 0.45, metalness: hero ? 0.85 : 0.7,
+      envMapIntensity: hero ? 0.8 : 0.5
     }),
-    caliper: standard({ color: profile.caliper, roughness: 0.35, metalness: 0.2 }),
+    caliper: standard({ color: 0xffffff, vertexColors: true, roughness: 0.35, metalness: 0.2 }),
+    // Vertex colored merge targets for the hero car. trimVC carries gloss
+    // black, chrome, satin, dark metal, plate, amber and accent tints in
+    // one satin metal material. matteVC carries near black rough surfaces
+    // such as arch liners, intake cavities and cabin trim.
+    trimVC: standard({
+      color: 0xffffff, vertexColors: true, roughness: 0.46, metalness: 0.62,
+      envMapIntensity: 0.7, side: THREE.DoubleSide
+    }),
+    matteVC: standard({
+      color: 0xffffff, vertexColors: true, roughness: 0.90, metalness: 0.06,
+      envMapIntensity: 0.22, side: THREE.DoubleSide
+    }),
     glow: new THREE.MeshBasicMaterial({
       color: 0xfff0c8, transparent: true,
       opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -1074,14 +1311,20 @@ function makeMaterials(profile: Profile, colorHex: number, ghost: boolean): Mate
   };
   // Textures are assigned only when canvas support produced them, so the
   // materials stay valid and warning free outside a browser too.
-  const flake = flakeNormalTexture();
+  const flake = flakeNormalTexture(hero);
   if (flake) paint.normalMap = flake;
-  const carbonMap = carbonTexture();
+  const carbonMap = carbonTexture(hero);
   if (carbonMap) carbon.map = carbonMap;
   const grilleMap = grilleTexture(profile.grille);
   if (grilleMap) (byBucket.grille as THREE.MeshStandardMaterial).map = grilleMap;
   const tireMap = tireTexture();
-  if (tireMap) (byBucket.tire as THREE.MeshStandardMaterial).map = tireMap;
+  if (tireMap) {
+    (byBucket.tire as THREE.MeshStandardMaterial).map = tireMap;
+    if (hero) {
+      (byBucket.tire as THREE.MeshStandardMaterial).bumpMap = tireMap;
+      (byBucket.tire as THREE.MeshStandardMaterial).bumpScale = 0.25;
+    }
+  }
   const discMap = discTexture();
   if (discMap) (byBucket.disc as THREE.MeshStandardMaterial).map = discMap;
   const glowMap = glowTexture();
@@ -1089,7 +1332,7 @@ function makeMaterials(profile: Profile, colorHex: number, ghost: boolean): Mate
   if (env) {
     for (const material of [paint, ghostMat, carbon,
       byBucket.chrome, byBucket.satin, byBucket.glass, byBucket.lensClear,
-      byBucket.exhaustMetal, byBucket.rim]) {
+      byBucket.exhaustMetal, byBucket.rim, byBucket.trimVC, byBucket.disc]) {
       (material as THREE.MeshStandardMaterial).envMap = env;
     }
   }
@@ -1152,6 +1395,7 @@ function computeDims(spec: CarSpec, p: Profile): Dims {
     [-L * 0.02, 0.955], [spec.frontAxle, 0.99], [L * 0.40, 0.94], [L / 2, 0.70]
   ];
   const halfWAt = (x: number) => clamp(sampleControls(widthControls, x), 0.62, 1.01) * halfW;
+  const kazeShape = String(spec.id).toLowerCase().includes("kaze");
   const sideZ = (x: number, y: number) => {
     const dy = belt - y;
     let factor: number;
@@ -1160,7 +1404,16 @@ function computeDims(spec: CarSpec, p: Profile): Dims {
     else if (dy < 0.10) factor = lerp(0.97, 0.995, (dy - 0.03) / 0.07);
     else if (dy < 0.45) factor = lerp(0.995, 1.0, (dy - 0.10) / 0.35);
     else factor = lerp(1.0, 0.95, clamp((dy - 0.45) / 0.3, 0, 1));
-    return halfWAt(x) * factor + 0.004;
+    let z = halfWAt(x) * factor + 0.004;
+    if (kazeShape) {
+      // Match the hero loft: shoulder swells over the axles, lower door
+      // scallops inward between the shut lines.
+      const shoulder = clamp(1 - Math.abs(dy - 0.20) / 0.34, 0, 1);
+      z += halfW * 0.036 * flareAt(x, spec.frontAxle, -spec.rearAxle) * shoulder;
+      const lowDoor = clamp(1 - Math.abs(y - (spec.rideHeight + 0.34)) / 0.30, 0, 1);
+      z -= 0.024 * scallopAt(x, doorFrontX, doorRearX) * lowDoor;
+    }
+    return z;
   };
   const outerTarget = halfW + 0.016;
   const tireWidthFront = clamp(2 * (outerTarget - spec.trackWidth / 2), 0.23, 0.34);
@@ -1193,8 +1446,8 @@ function exhaustLayout(d: Dims, p: Profile): ExhaustTip[] {
     case "quad": {
       const tips: ExhaustTip[] = [];
       for (const side of [-1, 1]) {
-        tips.push({ y, z: side * d.halfW * 0.56, r: 0.046, scaleY: 1, scaleZ: 1 });
-        tips.push({ y, z: side * (d.halfW * 0.56 + 0.118), r: 0.046, scaleY: 1, scaleZ: 1 });
+        tips.push({ y: d.ride + 0.225, z: side * d.halfW * 0.542, r: 0.064, scaleY: 1, scaleZ: 1 });
+        tips.push({ y: d.ride + 0.225, z: side * d.halfW * 0.695, r: 0.064, scaleY: 1, scaleZ: 1 });
       }
       return tips;
     }
@@ -1217,8 +1470,31 @@ interface Ctx {
   spec: CarSpec;
   p: Profile;
   d: Dims;
+  /** Small detail parts: on at High and Medium, off at Low and ghost. */
   detail: boolean;
+  /** Tiny trim parts: High only. */
+  fine: boolean;
+  lod: CarDetailLevel;
+  /** Kaze GT shape and material treatment, at every tier and as ghost. */
+  kaze: boolean;
+  /** Kaze GT full hero detail: High tier, not ghost. */
+  hero: boolean;
   glowPoints: Vec3[];
+}
+
+// Hero body sculpt fields, shared by the loft and by sideZ so attached
+// panels, shut lines and vents sit on the sculpted surface.
+function flareAt(x: number, frontX: number, rearX: number): number {
+  const front = Math.exp(-Math.pow((x - frontX) / 0.54, 2));
+  const rear = 1.15 * Math.exp(-Math.pow((x - rearX) / 0.60, 2));
+  return Math.max(front, rear);
+}
+
+function scallopAt(x: number, doorFrontX: number, doorRearX: number): number {
+  const span = Math.max(0.2, doorFrontX - doorRearX);
+  const t = (x - doorRearX) / span;
+  if (t <= 0 || t >= 1) return 0;
+  return Math.pow(Math.sin(t * Math.PI), 1.4);
 }
 
 // ---------------------------------------------------------------------------
@@ -1275,7 +1551,12 @@ function buildBodyShell(c: Collector, ctx: Ctx): void {
   const topC = pick("top");
   const crownC = pick("crown");
   const sections: LoftSection[] = [];
-  const count = 56;
+  // Hero body gets far more stations because flare, haunch and scallop
+  // vary along the car. Medium and Low keep the same sculpt fields with
+  // fewer stations and, at Low, a coarser ring.
+  const count = ctx.kaze
+    ? [104, 78, 38][ctx.lod]
+    : [56, 44, 32][ctx.lod];
   for (let i = 0; i < count; i++) {
     const x = lerp(d.tailX, d.noseX, i / (count - 1));
     let top = clamp(sampleControls(topC, x), 0.42, 1.04);
@@ -1289,10 +1570,12 @@ function buildBodyShell(c: Collector, ctx: Ctx): void {
       top,
       crown: clamp(sampleControls(crownC, x), -0.18, 0.05),
       shoulderDrop: p.shoulderDrop * clamp((top - bottom) / 0.75, 0.55, 1.1),
-      tuck: 0.95 + 0.05 * Math.sin(Math.PI * clamp((x - d.tailX) / d.L, 0, 1))
+      tuck: 0.95 + 0.05 * Math.sin(Math.PI * clamp((x - d.tailX) / d.L, 0, 1)),
+      flare: ctx.kaze ? flareAt(x, d.frontX, d.rearX) : 0,
+      scallop: ctx.kaze ? scallopAt(x, d.doorFrontX, d.doorRearX) : 0
     });
   }
-  c.add("paint", loftGeometry(sections));
+  c.add("paint", loftGeometry(sections, false, ctx.kaze, ctx.lod === 2));
 }
 
 function buildGreenhouse(c: Collector, ctx: Ctx): void {
@@ -1317,7 +1600,7 @@ function buildGreenhouse(c: Collector, ctx: Ctx): void {
   }
   const pick = (key: keyof Ctrl) => merged.map((ctrl) => [ctrl.x, ctrl[key]] as [number, number]);
   const sections: LoftSection[] = [];
-  const count = 36;
+  const count = ctx.kaze ? [64, 50, 26][ctx.lod] : [36, 30, 22][ctx.lod];
   for (let i = 0; i < count; i++) {
     const x = lerp(d.cabinRearX, d.cabinFrontX, i / (count - 1));
     sections.push({
@@ -1330,23 +1613,25 @@ function buildGreenhouse(c: Collector, ctx: Ctx): void {
       tuck: 1
     });
   }
-  c.add("glass", loftGeometry(sections, true));
+  c.add("glass", loftGeometry(sections, true, ctx.kaze, ctx.lod === 2));
 
   // Roof skin over the glass crown.
   const roofBucket = p.roof === "paint" ? "paint" : p.roof === "black" ? "black" : "carbon";
   const roofRows: Array<{ x: number; halfWidth: number }> = [];
-  for (let i = 0; i <= 8; i++) {
-    const t = i / 8;
+  const roofSteps = ctx.kaze ? [12, 9, 6][ctx.lod] : 8;
+  for (let i = 0; i <= roofSteps; i++) {
+    const t = i / roofSteps;
     roofRows.push({
       x: lerp(d.roofRearX - 0.05, d.roofFrontX + 0.05, t),
-      halfWidth: d.cabinHalfW * 0.80 * (1 - 0.10 * Math.pow(Math.abs(t * 2 - 1), 2))
+      halfWidth: d.cabinHalfW * (ctx.kaze ? 0.87 : 0.80)
+        * (1 - 0.10 * Math.pow(Math.abs(t * 2 - 1), 2))
     });
   }
   c.add(roofBucket, stripGeometry(roofRows, (x, f) => {
     const endDrop = 0.022 * Math.pow(clamp(Math.abs(x - (d.roofRearX + d.roofFrontX) / 2)
       / Math.max(0.2, (d.roofFrontX - d.roofRearX) / 2 + 0.05), 0, 1), 3);
-    return d.roof + 0.016 - 0.052 * Math.pow(Math.abs(f), 2.2) - endDrop;
-  }));
+    return d.roof + 0.016 - (ctx.kaze ? 0.040 : 0.052) * Math.pow(Math.abs(f), 2.2) - endDrop;
+  }, ctx.kaze ? [18, 14, 10][ctx.lod] : 12));
 
   const pillarBucket = p.roof === "paint" ? "paint" : p.roof === "black" ? "black" : "carbon";
   const trimBucket = ctx.spec.id.toLowerCase().includes("alpen") ? "chrome" : "black";
@@ -1420,6 +1705,7 @@ function buildGreenhouse(c: Collector, ctx: Ctx): void {
         [d.cabinFrontX - 0.16, d.cowl + 0.14, (z0 + z1) / 2], 0.007);
     }
   }
+  if (ctx.kaze) buildKazeCabin(c, ctx);
 }
 
 function buildMirror(c: Collector, ctx: Ctx, side: number): void {
@@ -1444,6 +1730,1055 @@ function buildMirror(c: Collector, ctx: Ctx, side: number): void {
   if (ctx.detail) {
     addBox(c, "amber", [0.018, 0.016, radii[2] * 1.5],
       [housingX + radii[0] * 0.88, housingY - 0.012, housingZ], [0, -side * 0.18, 0]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Kaze GT hero detail. Additive layered construction on top of the shared
+// builders: fascia depth, lamp housings, arch flare bands, door sculpt
+// lines, wing second element, cabin seals and a calmer cockpit. Small trim
+// parts use the vertex colored trimVC and matteVC buckets with explicit
+// tints so they merge into two draws instead of a dozen.
+// ---------------------------------------------------------------------------
+
+const TRIM_GLOSS = 0x14171a;
+const TRIM_SATIN = 0xb9bec4;
+const TRIM_CHROME = 0xeef1f4;
+const TRIM_DARK_METAL = 0x2c3034;
+const TRIM_STEEL = 0x9aa0a6;
+const TRIM_AMBER = 0xd97a16;
+const MATTE_CAVITY = 0x07090b;
+const MATTE_SOFT = 0x101214;
+const MATTE_CLOTH = 0x1d1f23;
+
+// Triangulated grid through rows of points. Used for arch flare bands and
+// liner bands where the profile must follow the sculpted body surface.
+function gridGeometry(rows: Vec3[][], flip = false): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  rows.forEach((row, ri) => {
+    row.forEach((point, ci) => {
+      positions.push(point[0], point[1], point[2]);
+      uvs.push(ri * 0.25, ci * 0.25);
+    });
+  });
+  const cols = rows[0].length;
+  for (let r = 0; r < rows.length - 1; r++) {
+    for (let ci = 0; ci < cols - 1; ci++) {
+      const a = r * cols + ci;
+      const b = a + 1;
+      const cc = a + cols;
+      const dd = cc + 1;
+      if (flip) indices.push(a, cc, b, b, cc, dd);
+      else indices.push(a, b, cc, b, dd, cc);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+// Rectangular rear fascia grid between z0..z1 and y0..y1, sampling the
+// tail curve at every vertex so the surface stays behind the body end
+// cap across its whole area. Corner rows pull in slightly for a bevelled
+// edge instead of a hard rectangle.
+function fasciaGrid(
+  c: Collector, bucket: string, z0: number, z1: number,
+  y0: number, y1: number, xAt: (z: number, y: number) => number,
+  cols = 14, color?: number
+): void {
+  const rows: Vec3[][] = [];
+  const levels: Array<[number, number]> = [
+    [y0, 0.94], [y0 + Math.min(0.035, (y1 - y0) * 0.2), 1],
+    [(y0 + y1) / 2, 1],
+    [y1 - Math.min(0.035, (y1 - y0) * 0.2), 1], [y1, 0.94]
+  ];
+  for (const [y, pull] of levels) {
+    const row: Vec3[] = [];
+    const center = (z0 + z1) / 2;
+    for (let i = 0; i <= cols; i++) {
+      const z = center + (lerp(z0, z1, i / cols) - center) * pull;
+      row.push([xAt(z, y), y, z]);
+    }
+    rows.push(row);
+  }
+  c.add(bucket, gridGeometry(rows), color);
+}
+
+// Painted arch flare band plus a dark liner band inside it. The crest sits
+// just outside the tire sidewall at the top of the arch and tapers into the
+// body at both ends, so wheel, arch and fender read as one assembly. Runs
+// at every tier for the Kaze GT because it carries the silhouette.
+function buildKazeArch(c: Collector, ctx: Ctx, side: number, wheelX: number, rear: boolean): void {
+  const { d } = ctx;
+  const steps = [38, 30, 22][ctx.lod];
+  const crestTop = d.halfW * (rear ? 1.042 : 1.030);
+  const flareRows: Vec3[][] = [];
+  const linerRows: Vec3[][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const theta = -0.44 + (i / steps) * (Math.PI + 0.88);
+    const sin = Math.sin(theta);
+    const cos = Math.cos(theta);
+    const lift = Math.pow(clamp(sin, 0, 1), 1.35);
+    const crest = lerp(d.halfW * 0.982, crestTop, lift);
+    const profile: Array<[number, number]> = [
+      [d.archR - 0.014, crest - 0.040],
+      [d.archR + 0.016, crest],
+      [d.archR + 0.072, crest - 0.016],
+      [d.archR + 0.165, d.halfW * 0.978]
+    ];
+    flareRows.push(profile.map(([r, z]) => [
+      wheelX + cos * r, d.wheelR + sin * r, side * z
+    ] as Vec3));
+    const linerProfile: Array<[number, number]> = [
+      [d.archR - 0.058, d.halfW * 0.915],
+      [d.archR - 0.022, crest - 0.048],
+      [d.archR + 0.012, crest - 0.010]
+    ];
+    linerRows.push(linerProfile.map(([r, z]) => [
+      wheelX + cos * r, d.wheelR + sin * r, side * z
+    ] as Vec3));
+  }
+  c.add("paint", gridGeometry(flareRows, side < 0));
+  c.add("matteVC", gridGeometry(linerRows, side < 0), MATTE_CAVITY);
+  // AO trim: a narrow shadow band where the flare rolls into the fender,
+  // plus a dark lip line tracing the crest. Both are cheap grids and
+  // tubes, so they run at every tier.
+  const aoRows: Vec3[][] = [];
+  const lipPoints: Vec3[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const theta = -0.30 + (i / steps) * (Math.PI + 0.60);
+    const sin = Math.sin(theta);
+    const cos = Math.cos(theta);
+    const lift = Math.pow(clamp(sin, 0, 1), 1.35);
+    const crest = lerp(d.halfW * 0.982, crestTop, lift);
+    aoRows.push([
+      [wheelX + cos * (d.archR + 0.078), d.wheelR + sin * (d.archR + 0.078), side * (crest - 0.004)],
+      [wheelX + cos * (d.archR + 0.150), d.wheelR + sin * (d.archR + 0.150), side * (crest - 0.030)]
+    ]);
+    if (i % 2 === 0) {
+      lipPoints.push([
+        wheelX + cos * (d.archR + 0.020), d.wheelR + sin * (d.archR + 0.020),
+        side * (crest + 0.002)
+      ]);
+    }
+  }
+  c.add("matteVC", gridGeometry(aoRows, side < 0), 0x0d1013);
+  tubeCurve(c, "matteVC", lipPoints, 0.0085, 30, MATTE_CAVITY);
+  if (ctx.hero) {
+    // Stone guard texture band low on the rear flare and a thin shadow
+    // line where the flare meets the door or bumper.
+    const guardRows: Vec3[][] = [];
+    for (let i = 0; i <= 10; i++) {
+      const theta = (rear ? Math.PI - 0.55 : -0.10) + (i / 10) * 0.62;
+      const sin = Math.sin(theta);
+      const cos = Math.cos(theta);
+      const lift = Math.pow(clamp(sin, 0, 1), 1.35);
+      const crest = lerp(d.halfW * 0.982, crestTop, lift);
+      guardRows.push([
+        [wheelX + cos * (d.archR + 0.020), d.wheelR + sin * (d.archR + 0.020), side * (crest + 0.002)],
+        [wheelX + cos * (d.archR + 0.105), d.wheelR + sin * (d.archR + 0.105), side * (crest - 0.010)]
+      ]);
+    }
+    c.add("matteVC", gridGeometry(guardRows, side < 0), 0x15181b);
+  }
+}
+
+function buildKazeFront(c: Collector, ctx: Ctx): void {
+  const { d, p } = ctx;
+  const noseCurve = (z: number) => d.noseX + 0.014 - 0.13 * Math.pow(Math.abs(z) / d.halfW, 2.2);
+
+  // Grille depth: gloss frame lip following the grille outline, vertical
+  // bars and a center blade standing proud of the honeycomb mesh, and a
+  // dark cavity wall visible at the grille edges.
+  const outline = grillePoints(p, d, 0.012);
+  const lipPoints: Vec3[] = outline.map(([z, y]) => [noseCurve(z) + 0.010, y, z] as Vec3);
+  lipPoints.push(lipPoints[0]);
+  tubeCurve(c, "trimVC", lipPoints, 0.013, 34, TRIM_GLOSS);
+  const grilleW = p.grilleW * d.W;
+  for (let i = 0; i < 9; i++) {
+    const z = lerp(-grilleW * 0.40, grilleW * 0.40, i / 8);
+    addBox(c, "trimVC", [0.018, p.grilleH * 0.84, 0.020],
+      [noseCurve(z) + 0.002, p.grilleY, z], [0, 0, 0], TRIM_DARK_METAL);
+  }
+  addBox(c, "trimVC", [0.030, 0.034, grilleW * 0.88],
+    [d.noseX + 0.016, p.grilleY + 0.01, 0], [0, 0, 0], TRIM_GLOSS);
+  addBox(c, "matteVC", [0.09, p.grilleH * 0.98, grilleW * 0.96],
+    [d.noseX - 0.075, p.grilleY, 0], [0, 0, 0], MATTE_CAVITY);
+  // Nose shut line above the grille and bumper corner creases.
+  const shutPoints: Vec3[] = [];
+  for (let i = 0; i <= 8; i++) {
+    const z = lerp(-d.halfW * 0.78, d.halfW * 0.78, i / 8);
+    shutPoints.push([noseCurve(z) + 0.006, d.noseTop - 0.028 - 0.05 * Math.pow(Math.abs(z) / d.halfW, 2), z]);
+  }
+  tubeCurve(c, "matteVC", shutPoints, 0.0055, 24, MATTE_CAVITY);
+
+  // Lower intake: recessed mesh, a horizontal blade and duct walls so the
+  // mouth has depth instead of reading as a black sticker.
+  const intakeW = d.W * 0.72;
+  const intakeY = d.ride + 0.155;
+  fasciaPanel(c, "grille", [
+    [-intakeW * 0.38, intakeY + 0.072], [intakeW * 0.38, intakeY + 0.072],
+    [intakeW * 0.46, intakeY - 0.062], [-intakeW * 0.46, intakeY - 0.062]
+  ], 1, (z) => noseCurve(z) - 0.055, 2.6);
+  addBox(c, "carbon", [0.16, 0.018, intakeW * 0.86],
+    [d.noseX - 0.055, intakeY + 0.012, 0], [0, 0, -0.06]);
+  addBox(c, "matteVC", [0.20, 0.02, intakeW * 0.92],
+    [d.noseX - 0.07, intakeY + 0.088, 0], [0, 0, 0.10], MATTE_CAVITY);
+  addBox(c, "matteVC", [0.20, 0.02, intakeW * 0.92],
+    [d.noseX - 0.07, intakeY - 0.082, 0], [0, 0, -0.10], MATTE_CAVITY);
+
+  // Splitter second layer, taller end fences and canard endplates.
+  planExtrude(c, "carbon", [
+    [d.noseX + 0.055, 0],
+    [d.noseX - 0.02, d.halfW * 0.80],
+    [d.noseX - 0.44, d.halfW * 0.86],
+    [d.noseX - 0.62, d.halfW * 0.66],
+    [d.noseX - 0.62, -d.halfW * 0.66],
+    [d.noseX - 0.44, -d.halfW * 0.86],
+    [d.noseX - 0.02, -d.halfW * 0.80]
+  ], d.ride + 0.082, 0.020, 0.004);
+  for (const side of [-1, 1]) {
+    sidePanel(c, "carbon", [
+      [d.noseX + 0.06, d.ride + 0.012],
+      [d.noseX - 0.40, d.ride + 0.012],
+      [d.noseX - 0.34, d.ride + 0.185],
+      [d.noseX - 0.02, d.ride + 0.145]
+    ], side, () => d.halfW * 0.905);
+    // Brake duct mouth in the corner intake: ring, dark throat and vanes.
+    const ductX = d.noseX - 0.115;
+    const ductY = d.ride + 0.27;
+    const ductZ = side * d.halfW * 0.845;
+    addTorus(c, "trimVC", 0.072, 0.013, [ductX, ductY, ductZ],
+      [0, Math.PI / 2 - side * 0.42, 0], Math.PI * 2, [1, 1.18, 1], TRIM_GLOSS);
+    const throat = new THREE.CircleGeometry(0.068, seg(22, 12));
+    throat.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI / 2 - side * 0.42));
+    c.add("matteVC", xform(throat, [ductX - 0.035, ductY, ductZ - side * 0.016],
+      [0, 0, 0], [1, 1.18, 1]), MATTE_CAVITY);
+    for (let i = 0; i < 3; i++) {
+      addBox(c, "trimVC", [0.05, 0.014, 0.115],
+        [ductX - 0.012, ductY - 0.042 + i * 0.042, ductZ],
+        [0, -side * 0.42, 0], TRIM_DARK_METAL);
+    }
+    // Canard endplates and support struts.
+    for (let i = 0; i < p.canards; i++) {
+      const y = d.ride + 0.20 + i * 0.11;
+      sidePanel(c, "carbon", [
+        [d.noseX - 0.06 - i * 0.05, y + 0.012],
+        [d.noseX - 0.30 - i * 0.04, y + 0.012],
+        [d.noseX - 0.28 - i * 0.04, y + 0.075],
+        [d.noseX - 0.10 - i * 0.05, y + 0.062]
+      ], side, () => d.halfW * 0.985);
+      tubeBetween(c, "trimVC",
+        [d.noseX - 0.16 - i * 0.05, y, side * d.halfW * 0.94],
+        [d.noseX - 0.20 - i * 0.05, y - 0.075, side * d.halfW * 0.90],
+        0.006, 8, TRIM_STEEL);
+    }
+    buildKazeHeadlight(c, ctx, side);
+  }
+}
+
+// Headlight housing depth on top of the shared cluster: seal lip around the
+// housing, reflector cones behind each projector, inner lens elements and a
+// segmented turn signal at the outer end.
+function buildKazeHeadlight(c: Collector, ctx: Ctx, side: number): void {
+  const { d } = ctx;
+  const lightY = d.noseTop - 0.098;
+  const lightZ = d.halfW * 0.64;
+  const sealPoints: Vec3[] = [];
+  for (let i = 0; i <= 22; i++) {
+    const a = (i / 22) * Math.PI * 2;
+    const dz = Math.cos(a) * 0.305;
+    const y = lightY + Math.sin(a) * 0.080 + dz * 0.045;
+    const x = d.noseX - 0.100 - 0.10 * Math.pow(Math.abs(dz) / 0.305, 2)
+      - Math.max(0, dz) * 0.25;
+    sealPoints.push([x, y, side * (lightZ + dz)]);
+  }
+  tubeCurve(c, "trimVC", sealPoints, 0.0115, 38, TRIM_GLOSS);
+  const projectors = [
+    { dz: -0.15, r: 0.052, dy: 0.005 },
+    { dz: 0.01, r: 0.052, dy: 0.012 },
+    { dz: 0.16, r: 0.036, dy: 0.020 }
+  ];
+  for (const proj of projectors) {
+    const z = side * (lightZ + proj.dz);
+    const x = d.noseX - 0.045 - Math.max(0, proj.dz) * 0.62 + Math.min(0, proj.dz) * 0.10;
+    const y = lightY + proj.dy + proj.dz * 0.05;
+    // Reflector cone opening toward the lens, barrel step rings and a
+    // smaller bright inner element so the lamp has visible depth.
+    const cone = new THREE.CylinderGeometry(proj.r * 0.52, proj.r * 1.28, 0.075, seg(24, 12), 1, true);
+    cone.applyMatrix4(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
+    c.add("trimVC", xform(cone, [x - 0.018, y, z]), 0x8f979e);
+    const innerLens = new THREE.CircleGeometry(proj.r * 0.48, seg(20, 10));
+    innerLens.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI / 2));
+    c.add("drl", xform(innerLens, [x + 0.032, y, z]));
+    addTorus(c, "trimVC", proj.r * 0.62, 0.0045, [x + 0.026, y, z],
+      [0, Math.PI / 2, 0], Math.PI * 2, [1, 1, 1], TRIM_CHROME);
+  }
+  // Segmented turn signal blocks wrapping the outer corner.
+  for (let i = 0; i < 4; i++) {
+    const dz = 0.20 + i * 0.052;
+    addBox(c, "trimVC", [0.055, 0.026, 0.042],
+      [d.noseX - 0.045 - dz * 0.62, lightY - 0.038 + dz * 0.05, side * (lightZ + dz)],
+      [0, -side * 0.45, 0], TRIM_AMBER);
+  }
+  // Washer cover and housing lower shadow line.
+  addBox(c, "paint", [0.07, 0.012, 0.09],
+    [d.noseX - 0.10, lightY - 0.105, side * d.halfW * 0.52], [0, -side * 0.2, -0.08]);
+}
+
+// Kaze GT rear, core geometry at every tier. Layered from the body end
+// cap outward: paint bumper sculpt low, dark fascia base, bevelled gloss
+// frame proud of a recessed inner panel, black lamp housings with round
+// ring lamps, plate recess with real walls, carbon valance and a deep
+// diffuser with large fins around large quad exhaust tips. High adds
+// reflector facets, plate screws and heat tint rings only. No badge and
+// no lettering anywhere on the tail.
+function buildKazeRear(c: Collector, ctx: Ctx): void {
+  const { d, p } = ctx;
+  const cols = [18, 14, 10][ctx.lod];
+  // Tail surface x at a given z. The center sits proud of the flat body
+  // end cap and the corners wrap forward into the body, so every layer
+  // below is built from grids that sample this curve per vertex.
+  const faceX = (z: number, proud = 0) =>
+    d.tailX - 0.016 - proud + 0.042 * Math.pow(Math.abs(z) / d.halfW, 2.6);
+  const lampY = d.tailTop - 0.150;
+
+  // Trunk lip: carbon blade across the deck edge with a Gurney strip,
+  // plus the trunk shut line ahead of it. This breaks the flat deck to
+  // fascia transition that made the tail read as one slab.
+  planExtrude(c, "carbon", [
+    [d.tailX - 0.045, -d.halfW * 0.74],
+    [d.tailX + 0.02, -d.halfW * 0.80],
+    [d.tailX + 0.20, -d.halfW * 0.76],
+    [d.tailX + 0.22, 0],
+    [d.tailX + 0.20, d.halfW * 0.76],
+    [d.tailX + 0.02, d.halfW * 0.80],
+    [d.tailX - 0.045, d.halfW * 0.74]
+  ], d.tailTop + 0.038, 0.034, 0.006);
+  addBox(c, "carbon", [0.018, 0.048, d.W * 0.72],
+    [d.tailX - 0.040, d.tailTop + 0.048, 0], [0, 0, 0.28]);
+  const trunkPoints: Vec3[] = [];
+  for (let i = 0; i <= 8; i++) {
+    const z = lerp(-d.halfW * 0.78, d.halfW * 0.78, i / 8);
+    trunkPoints.push([d.tailX + 0.26, d.topYAt(d.tailX + 0.26) + 0.010
+      - 0.028 * Math.pow(Math.abs(z) / d.halfW, 2), z]);
+  }
+  tubeCurve(c, "matteVC", trunkPoints, 0.0055, 24, MATTE_CAVITY);
+
+  // Dark fascia base, then a bevelled gloss frame standing proud of a
+  // recessed inner panel. The frame is four sloped strips, so the inset
+  // has a real bevel highlight and shadow instead of a printed border.
+  fasciaGrid(c, "matteVC", -d.halfW * 0.835, d.halfW * 0.835, 0.435, 0.868,
+    (z) => faceX(z), cols, 0x0b0d0f);
+  const frameOuter = { z: d.halfW * 0.805, y0: 0.462, y1: 0.842 };
+  const frameInner = { z: d.halfW * 0.725, y0: 0.512, y1: 0.792 };
+  fasciaGrid(c, "trimVC", -frameOuter.z, frameOuter.z, frameInner.y1, frameOuter.y1,
+    (z, y) => faceX(z, lerp(0.004, 0.027, (y - frameInner.y1) / (frameOuter.y1 - frameInner.y1))),
+    cols, TRIM_GLOSS);
+  fasciaGrid(c, "trimVC", -frameOuter.z, frameOuter.z, frameOuter.y0, frameInner.y0,
+    (z, y) => faceX(z, lerp(0.027, 0.004, (y - frameOuter.y0) / (frameInner.y0 - frameOuter.y0))),
+    cols, TRIM_GLOSS);
+  for (const side of [-1, 1]) {
+    const z0 = side > 0 ? frameInner.z : -frameOuter.z;
+    const z1 = side > 0 ? frameOuter.z : -frameInner.z;
+    fasciaGrid(c, "trimVC", z0, z1, frameInner.y0, frameInner.y1,
+      (z) => faceX(z, lerp(0.004, 0.027,
+        (Math.abs(z) - frameInner.z) / (frameOuter.z - frameInner.z))),
+      3, TRIM_GLOSS);
+  }
+  const lipOutline = roundedRectPoints(0, (frameOuter.y0 + frameOuter.y1) / 2,
+    frameOuter.z * 2, frameOuter.y1 - frameOuter.y0, 0.055);
+  const lipPoints: Vec3[] = lipOutline.map(([z, y]) => [faceX(z, 0.029), y, z] as Vec3);
+  lipPoints.push(lipPoints[0]);
+  tubeCurve(c, "trimVC", lipPoints, 0.009, 44, 0x1d2126);
+  // Recessed inner panel, a tone lighter than the base so the step reads.
+  fasciaGrid(c, "matteVC", -frameInner.z, frameInner.z, frameInner.y0, frameInner.y1,
+    (z) => faceX(z, 0.003), cols, 0x12161a);
+
+  // Quad ring tail lamps. Each lamp is a stack with real depth: black
+  // housing barrel, smoked outer lens ring, satin reflector dish, red
+  // emissive ring on the tailLens material so it brightens under braking,
+  // and a dark center with a satin dot and divider bar. Round rings, not
+  // flat ovals, and the same stack at Low with coarser segments.
+  for (const f of [-0.605, -0.310, 0.310, 0.605]) {
+    const z = f * d.halfW;
+    const lampX = faceX(z, 0.018);
+    addCylinder(c, "trimVC", 0.097, 0.097, 0.080, "x",
+      [lampX + 0.018, lampY, z], [0, 0, 0], 28, false, [1, 1, 1], 0x0d0f11);
+    addTorus(c, "trimVC", 0.088, 0.013, [lampX - 0.022, lampY, z],
+      [0, Math.PI / 2, 0], Math.PI * 2, [1, 1, 1], 0x20060a);
+    const dish = new THREE.CircleGeometry(0.079, seg(28, 14));
+    dish.applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.PI / 2));
+    c.add("trimVC", xform(dish, [lampX - 0.019, lampY, z]), 0x565e66);
+    addCylinder(c, "trimVC", 0.079, 0.044, 0.034, "x",
+      [lampX - 0.004, lampY, z], [0, 0, 0], 28, true, [1, 1, 1], 0x8b939b);
+    addTorus(c, "tailLens", 0.059, 0.012, [lampX - 0.030, lampY, z],
+      [0, Math.PI / 2, 0], Math.PI * 2);
+    addCylinder(c, "matteVC", 0.041, 0.041, 0.020, "x",
+      [lampX - 0.018, lampY, z], [0, 0, 0], 22, false, [1, 1, 1], MATTE_CAVITY);
+    addBox(c, "trimVC", [0.014, 0.011, 0.084], [lampX - 0.031, lampY, z],
+      [0, 0, 0], TRIM_GLOSS);
+    addCylinder(c, "trimVC", 0.016, 0.016, 0.014, "x",
+      [lampX - 0.030, lampY, z], [0, 0, 0], 16, false, [1, 1, 1], TRIM_SATIN);
+    if (ctx.hero) {
+      // Reflector facets around the dish and an amber segment on the
+      // outer lamps, High only micro detail.
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.2;
+        addBox(c, "trimVC", [0.010, 0.018, 0.026],
+          [lampX - 0.023, lampY + Math.sin(a) * 0.069, z + Math.cos(a) * 0.069],
+          [a, 0, 0], 0xc3c9cf);
+      }
+    }
+    if (Math.abs(f) > 0.5) {
+      addBox(c, "trimVC", [0.016, 0.026, 0.032],
+        [lampX - 0.026, lampY - 0.062, z + Math.sign(f) * 0.078],
+        [0, 0, 0], TRIM_AMBER);
+    }
+  }
+  // Segmented reverse strips under the inner lamps and a plate light.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const z = side * d.halfW * 0.310 + (i - 1) * 0.050;
+      addBox(c, "reverseLens", [0.018, 0.030, 0.042],
+        [faceX(z, 0.020), lampY - 0.124, z]);
+    }
+  }
+  addBox(c, "reverseLens", [0.020, 0.016, 0.22],
+    [faceX(0, 0.030), lampY - 0.114, 0]);
+
+  // Plate recess: deep frame walls proud of the fascia, blank plate set
+  // back inside them with a dark border. Generic, no lettering.
+  const plateY = 0.548;
+  for (const dy of [-0.082, 0.082]) {
+    addBox(c, "matteVC", [0.050, 0.032, 0.520], [d.tailX - 0.038, plateY + dy, 0],
+      [0, 0, 0], MATTE_CAVITY);
+  }
+  for (const dz of [-0.244, 0.244]) {
+    addBox(c, "matteVC", [0.050, 0.196, 0.032], [d.tailX - 0.038, plateY, dz],
+      [0, 0, 0], MATTE_CAVITY);
+  }
+  addBox(c, "trimVC", [0.016, 0.148, 0.452], [d.tailX - 0.034, plateY, 0],
+    [0, 0, 0], 0xc7ccd1);
+  for (const dy of [-0.062, 0.062]) {
+    addBox(c, "trimVC", [0.006, 0.012, 0.420], [d.tailX - 0.0435, plateY + dy, 0],
+      [0, 0, 0], 0x3a4046);
+  }
+  for (const dz of [-0.204, 0.204]) {
+    addBox(c, "trimVC", [0.006, 0.112, 0.012], [d.tailX - 0.0435, plateY, dz],
+      [0, 0, 0], 0x3a4046);
+  }
+  if (ctx.detail) {
+    for (const dz of [-0.19, 0.19]) {
+      for (const dy of [-0.042, 0.042]) {
+        addCylinder(c, "trimVC", 0.007, 0.007, 0.012, "x",
+          [d.tailX - 0.046, plateY + dy, dz], [0, 0, 0], 10, false, [1, 1, 1], TRIM_STEEL);
+      }
+    }
+  }
+
+  // Paint bumper sculpt below the fascia: a body color band with a shadow
+  // crease under the fascia step and a highlight roll above the valance,
+  // so the lower tail is shaped instead of one vertical wall.
+  fasciaGrid(c, "paint", -d.halfW * 0.845, d.halfW * 0.845, 0.295, 0.445,
+    (z) => faceX(z, -0.006), cols);
+  const creasePoints: Vec3[] = [];
+  const rollPoints: Vec3[] = [];
+  for (let i = 0; i <= 10; i++) {
+    const z = lerp(-d.halfW * 0.76, d.halfW * 0.76, i / 10);
+    creasePoints.push([faceX(z, 0.008), 0.438, z]);
+    rollPoints.push([faceX(z, -0.001), 0.402, z]);
+  }
+  tubeCurve(c, "matteVC", creasePoints, 0.007, 28, MATTE_CAVITY);
+  tubeCurve(c, "paint", rollPoints, 0.010, 28);
+  // Reflectors in the bumper band.
+  for (const side of [-1, 1]) {
+    const z = side * d.halfW * 0.50;
+    addBox(c, "tailLens", [0.020, 0.032, 0.170], [faceX(z, 0.006), 0.402, z]);
+  }
+
+  // Carbon lower valance with a rolled top lip following the tail curve,
+  // dark exhaust surrounds and a center rain light.
+  fasciaGrid(c, "carbon", -d.halfW * 0.83, d.halfW * 0.83, 0.200, 0.368,
+    (z) => faceX(z, 0.004), cols);
+  const valanceLip: Vec3[] = [];
+  for (let i = 0; i <= 10; i++) {
+    const z = lerp(-d.halfW * 0.76, d.halfW * 0.76, i / 10);
+    valanceLip.push([faceX(z, 0.014), 0.368, z]);
+  }
+  tubeCurve(c, "carbon", valanceLip, 0.014, 28);
+  for (const side of [-1, 1]) {
+    const z0 = side > 0 ? d.halfW * 0.45 : -d.halfW * 0.80;
+    const z1 = side > 0 ? d.halfW * 0.80 : -d.halfW * 0.45;
+    fasciaGrid(c, "matteVC", z0, z1, 0.252, 0.428,
+      (z) => faceX(z, 0.008), 6, MATTE_CAVITY);
+  }
+  // Rain light mounted proud of the center diffuser fin, so the fin
+  // edge does not slice through it from behind.
+  addBox(c, "tailLens", [0.020, 0.030, 0.120], [faceX(0, 0.052), 0.255, 0]);
+
+  // Rear corner vents on the body sides behind the rear wheels, with
+  // carbon slats, tying the fascia into the haunches in three quarter.
+  for (const side of [-1, 1]) {
+    sidePanel(c, "matteVC", [
+      [d.tailX + 0.10, 0.460],
+      [d.tailX + 0.44, 0.440],
+      [d.tailX + 0.48, 0.240],
+      [d.tailX + 0.16, 0.220]
+    ], side, (x, y) => d.sideZ(x, y) + 0.003, 1, MATTE_CAVITY);
+    for (let i = 0; i < 3; i++) {
+      const y = 0.295 + i * 0.058;
+      addBox(c, "carbon", [0.260, 0.016, 0.016],
+        [d.tailX + 0.28, y, side * (d.sideZ(d.tailX + 0.28, y) + 0.008)],
+        [0, 0, -0.05]);
+    }
+  }
+
+  // Diffuser: angled tray, seven large fins with a tall rear face, side
+  // fences and the muffler body visible between the fins. The fins run
+  // at every tier because they carry the lower rear silhouette.
+  addBox(c, "matteVC", [0.36, 0.18, d.W * 0.66],
+    [d.tailX + 0.32, d.ride + 0.24, 0], [0, 0, 0], 0x171a1d);
+  addBox(c, "carbon", [0.62, 0.035, d.W * 0.84],
+    [d.tailX + 0.18, d.ride + 0.10, 0], [0, 0, -0.32]);
+  const finCount = 7;
+  for (let i = 0; i < finCount; i++) {
+    const z = lerp(-d.halfW * 0.695, d.halfW * 0.695, i / (finCount - 1));
+    sideExtrude(c, "carbon", [
+      [d.tailX + 0.52, d.ride + 0.020],
+      [d.tailX - 0.055, d.ride + 0.240],
+      [d.tailX - 0.055, d.ride + 0.015]
+    ], z, 0.024, 0.003);
+  }
+  for (const side of [-1, 1]) {
+    sidePanel(c, "carbon", [
+      [d.tailX + 0.52, d.ride + 0.020],
+      [d.tailX - 0.06, d.ride + 0.020],
+      [d.tailX - 0.06, d.ride + 0.270],
+      [d.tailX + 0.34, d.ride + 0.200]
+    ], side, () => d.halfW * 0.815);
+  }
+
+  // Quad exhaust: large shell, polished rolled rim, dark inner wall and
+  // bore set back inside the tip so the opening has depth.
+  for (const tip of exhaustLayout(d, p)) {
+    addCylinder(c, "exhaustMetal", tip.r, tip.r * 1.05, 0.27, "x",
+      [d.tailX + 0.025, tip.y, tip.z], [0, 0, 0], 26, false,
+      [1, tip.scaleY, tip.scaleZ]);
+    addTorus(c, "trimVC", tip.r * 0.925, 0.012,
+      [d.tailX - 0.108, tip.y, tip.z], [0, Math.PI / 2, 0],
+      Math.PI * 2, [1, tip.scaleY, tip.scaleZ], 0xe3e7ea);
+    addCylinder(c, "trimVC", tip.r * 0.83, tip.r * 0.72, 0.10, "x",
+      [d.tailX - 0.062, tip.y, tip.z], [0, 0, 0], 22, true,
+      [1, tip.scaleY, tip.scaleZ], 0x3c4248);
+    const bore = new THREE.CircleGeometry(tip.r * 0.74, seg(22, 12));
+    bore.applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.PI / 2));
+    c.add("matteVC", xform(bore, [d.tailX - 0.030, tip.y, tip.z], [0, 0, 0],
+      [1, tip.scaleY, tip.scaleZ]), MATTE_CAVITY);
+    if (ctx.detail) {
+      addTorus(c, "trimVC", tip.r * 0.85, 0.004,
+        [d.tailX - 0.100, tip.y, tip.z], [0, Math.PI / 2, 0],
+        Math.PI * 2, [1, tip.scaleY, tip.scaleZ], 0x6d7fa8);
+    }
+  }
+}
+
+// Kaze GT wing, core geometry at every tier: thick airfoil main blade
+// with a second element and Gurney strip, large sculpted endplates and
+// broad swan neck fins with deck feet. The old thin blade, small
+// endplates and tube mounts read as a toy spoiler from behind, and the
+// second element only existed at High.
+function buildKazeWing(c: Collector, ctx: Ctx): void {
+  const { d } = ctx;
+  const bladeY = d.deck + 0.40;
+  const bladeX = d.tailX + 0.10;
+  wingBlade(c, "carbon", bladeX, bladeY, 0.46, d.W * 0.97, -0.14, 1.9);
+  wingBlade(c, "carbon", bladeX - 0.20, bladeY + 0.085, 0.26, d.W * 0.92, -0.34, 1.6);
+  addBox(c, "carbon", [0.016, 0.050, d.W * 0.90],
+    [bladeX - 0.315, bladeY + 0.125, 0], [0, 0, -0.34]);
+  // Thin accent pinstripe on the main blade trailing edge.
+  addBox(c, "trimVC", [0.012, 0.012, d.W * 0.94],
+    [bladeX - 0.225, bladeY + 0.028, 0], [0, 0, -0.14], ctx.p.accent);
+  for (const side of [-1, 1]) {
+    // Large endplate with a stepped lower edge and an accent stripe on
+    // the outer face.
+    sideExtrude(c, "carbon", [
+      [bladeX + 0.30, bladeY + 0.13],
+      [bladeX - 0.34, bladeY + 0.19],
+      [bladeX - 0.40, bladeY + 0.02],
+      [bladeX - 0.34, bladeY - 0.17],
+      [bladeX - 0.10, bladeY - 0.21],
+      [bladeX + 0.22, bladeY - 0.13]
+    ], side * d.W * 0.485, 0.030, 0.004);
+    addBox(c, "trimVC", [0.44, 0.014, 0.010],
+      [bladeX - 0.04, bladeY + 0.145, side * (d.W * 0.485 + 0.018)],
+      [0, 0, 0.05], ctx.p.accent);
+    // Swan neck fin: a broad extruded blade from the deck foot up and
+    // back to the top of the main element, not a thin tube.
+    sideExtrude(c, "carbon", [
+      [d.tailX + 0.66, d.deck - 0.03],
+      [d.tailX + 0.58, d.deck + 0.16],
+      [bladeX + 0.20, bladeY + 0.10],
+      [bladeX - 0.02, bladeY + 0.06],
+      [bladeX + 0.10, bladeY - 0.02],
+      [d.tailX + 0.42, d.deck + 0.08],
+      [d.tailX + 0.42, d.deck - 0.03]
+    ], side * d.halfW * 0.30, 0.048, 0.005);
+    addEllipsoid(c, "carbon", [0.19, 0.040, 0.085],
+      [d.tailX + 0.54, d.deck + 0.005, side * d.halfW * 0.30]);
+    if (ctx.detail) {
+      for (const dx of [-0.07, 0.07]) {
+        addCylinder(c, "trimVC", 0.011, 0.011, 0.016, "y",
+          [d.tailX + 0.54 + dx, d.deck + 0.032, side * d.halfW * 0.30],
+          [0, 0, 0], 6, false, [1, 1, 1], TRIM_STEEL);
+      }
+      // Flap support struts from the endplates.
+      tubeBetween(c, "trimVC",
+        [bladeX - 0.10, bladeY + 0.02, side * d.W * 0.45],
+        [bladeX - 0.19, bladeY + 0.095, side * d.W * 0.45],
+        0.008, 8, TRIM_DARK_METAL);
+    }
+  }
+  // Decklid base strip under the mounts.
+  addBox(c, "carbon", [0.34, 0.024, d.W * 0.72],
+    [d.tailX + 0.40, d.deck + 0.010, 0], [0, 0, 0.04]);
+}
+
+function buildKazeSide(c: Collector, ctx: Ctx, side: number): void {
+  const { d } = ctx;
+  const doorMidX = (d.doorFrontX + d.doorRearX) / 2;
+  // Haunch shading: a paint highlight roll over the rear fender peak and
+  // a shadow line under it sweeping into the tail, so the haunch reads
+  // as a shaped muscle in rear three quarter instead of a flat flank.
+  tubeCurve(c, "paint", [
+    [d.rearX + 0.54, d.belt - 0.17, side * (d.sideZ(d.rearX + 0.54, d.belt - 0.17) + 0.005)],
+    [d.rearX + 0.02, d.belt - 0.10, side * (d.sideZ(d.rearX + 0.02, d.belt - 0.10) + 0.007)],
+    [d.tailX + 0.30, d.belt - 0.15, side * (d.sideZ(d.tailX + 0.30, d.belt - 0.15) + 0.004)]
+  ], 0.013, 24);
+  tubeCurve(c, "matteVC", [
+    [d.rearX + 0.50, d.belt - 0.36, side * (d.sideZ(d.rearX + 0.50, d.belt - 0.36) + 0.003)],
+    [d.rearX - 0.02, d.belt - 0.31, side * (d.sideZ(d.rearX - 0.02, d.belt - 0.31) + 0.004)],
+    [d.tailX + 0.32, d.belt - 0.34, side * (d.sideZ(d.tailX + 0.32, d.belt - 0.34) + 0.003)]
+  ], 0.008, 24, MATTE_CAVITY);
+  // Door shut lines at Low, where the shared detail pass is off. Medium
+  // and High already draw them in buildSides.
+  if (!ctx.detail) {
+    const doorTop = d.belt - 0.025;
+    const doorBottom = d.ride + 0.17;
+    const shut = (points: Array<[number, number]>) => {
+      tubeCurve(c, "matteVC",
+        points.map(([x, y]) => [x, y, side * d.sideZ(x, y)] as Vec3),
+        0.0068, 14, MATTE_CAVITY);
+    };
+    shut([[d.doorFrontX, doorTop], [d.doorFrontX - 0.015, (doorTop + doorBottom) / 2], [d.doorFrontX - 0.05, doorBottom]]);
+    shut([[d.doorRearX, doorTop], [d.doorRearX + 0.02, (doorTop + doorBottom) / 2], [d.doorRearX + 0.03, doorBottom]]);
+    shut([[d.doorFrontX - 0.05, doorBottom], [doorMidX, doorBottom - 0.012], [d.doorRearX + 0.03, doorBottom]]);
+  }
+  // Door scallop highlight and shadow lines following the sculpted inset,
+  // so the door reads as a shaped panel instead of a flat slab.
+  tubeCurve(c, "paint", [
+    [d.doorFrontX - 0.06, d.belt - 0.30, side * (d.sideZ(d.doorFrontX - 0.06, d.belt - 0.30) + 0.004)],
+    [doorMidX, d.belt - 0.36, side * (d.sideZ(doorMidX, d.belt - 0.36) + 0.006)],
+    [d.doorRearX + 0.10, d.belt - 0.26, side * (d.sideZ(d.doorRearX + 0.10, d.belt - 0.26) + 0.004)]
+  ], 0.010, 22);
+  tubeCurve(c, "matteVC", [
+    [d.doorFrontX - 0.08, d.ride + 0.30, side * (d.sideZ(d.doorFrontX - 0.08, d.ride + 0.30) + 0.003)],
+    [doorMidX, d.ride + 0.24, side * (d.sideZ(doorMidX, d.ride + 0.24) + 0.004)],
+    [d.doorRearX + 0.12, d.ride + 0.34, side * (d.sideZ(d.doorRearX + 0.12, d.ride + 0.34) + 0.003)]
+  ], 0.006, 22, MATTE_CAVITY);
+  // Rocker shadow band and layered side skirt blade with a front flick.
+  const skirtFront = d.frontX - d.archR - 0.04;
+  const skirtRear = d.rearX + d.archR + 0.04;
+  sidePanel(c, "matteVC", [
+    [skirtFront, d.ride + 0.115],
+    [skirtRear, d.ride + 0.115],
+    [skirtRear, d.ride + 0.015],
+    [skirtFront, d.ride + 0.015]
+  ], side, (x, y) => d.sideZ(x, y) + 0.001, 1, 0x0a0c0e);
+  planExtrude(c, "carbon", [
+    [skirtFront + 0.10, side * d.halfW * 0.90],
+    [skirtFront - 0.06, side * d.halfW * 1.005],
+    [skirtRear + 0.16, side * d.halfW * 1.005],
+    [skirtRear - 0.10, side * d.halfW * 0.93],
+    [skirtRear - 0.02, side * d.halfW * 0.86],
+    [skirtFront - 0.02, side * d.halfW * 0.86]
+  ], d.ride + 0.045, 0.026, 0.004);
+  sidePanel(c, "carbon", [
+    [skirtFront + 0.12, d.ride + 0.03],
+    [skirtFront - 0.14, d.ride + 0.03],
+    [skirtFront - 0.10, d.ride + 0.17]
+  ], side, () => d.halfW * 0.985);
+  addBox(c, "carbon", [skirtFront - skirtRear, 0.022, 0.05],
+    [(skirtFront + skirtRear) / 2, d.ride + 0.145, side * d.halfW * 0.955]);
+  // Handle lever in satin metal over the shared recess, plus a keyhole cap.
+  const handleX = d.doorRearX + 0.20;
+  const handleY = d.belt - 0.095;
+  addCapsule(c, "trimVC", 0.013, 0.115,
+    [handleX + 0.01, handleY + 0.004, side * (d.sideZ(handleX, handleY) + 0.020)],
+    [0, 0, Math.PI / 2], [1, 1, 0.55], TRIM_SATIN);
+  // Fender vent extra slats and a lower brake duct outlet behind the
+  // front wheel, with vanes inside a dark mouth.
+  const vx = d.frontX - d.archR - 0.20;
+  for (let i = 0; i < 2; i++) {
+    const y = d.belt - 0.44 - i * 0.075;
+    addBox(c, "carbon", [0.20, 0.015, 0.014],
+      [vx - 0.04, y, side * (d.sideZ(vx, y) + 0.006)], [0, 0, -0.10]);
+  }
+  const ductX = d.frontX - d.archR - 0.22;
+  sidePanel(c, "matteVC", [
+    [ductX + 0.13, d.ride + 0.34],
+    [ductX - 0.13, d.ride + 0.34],
+    [ductX - 0.16, d.ride + 0.17],
+    [ductX + 0.10, d.ride + 0.17]
+  ], side, (x, y) => d.sideZ(x, y) + 0.004, 1, MATTE_CAVITY);
+  if (ctx.detail) {
+    for (let i = 0; i < 3; i++) {
+      const y = d.ride + 0.205 + i * 0.05;
+      addBox(c, "trimVC", [0.22, 0.012, 0.012],
+        [ductX - 0.01, y, side * (d.sideZ(ductX, y) + 0.008)], [0, 0, 0.08], TRIM_DARK_METAL);
+    }
+  }
+  // Rear haunch outlet slats over the shared dark panel.
+  const rx = d.rearX + d.archR + 0.16;
+  for (let i = 0; i < 3; i++) {
+    const y = d.belt - 0.30 - i * 0.085;
+    addBox(c, "carbon", [0.18, 0.016, 0.014],
+      [rx, y, side * (d.sideZ(rx, y) + 0.007)], [0, 0, 0.06]);
+  }
+  // Fuel door disc with ring and hinge tick on the right rear fender.
+  if (side > 0 && ctx.detail) {
+    const fuelX = d.rearX + 0.44;
+    const fuelY = d.belt - 0.05;
+    const fuelZ = d.sideZ(fuelX, fuelY) + 0.004;
+    const disc = new THREE.CircleGeometry(0.052, seg(28, 14));
+    c.add("paint", xform(disc, [fuelX, fuelY, fuelZ]));
+    addTorus(c, "matteVC", 0.055, 0.005, [fuelX, fuelY, fuelZ + 0.002],
+      [0.18, 0, 0], Math.PI * 2, [1, 1, 1], MATTE_CAVITY);
+    addBox(c, "matteVC", [0.030, 0.008, 0.006],
+      [fuelX + 0.045, fuelY, fuelZ + 0.004], [0, 0, 0], MATTE_CAVITY);
+  }
+  // Underfloor edge and sill jack points, visible in low chase shots.
+  addBox(c, "matteVC", [skirtFront - skirtRear + 0.5, 0.03, 0.10],
+    [(skirtFront + skirtRear) / 2, d.ride - 0.015, side * d.halfW * 0.82],
+    [0, 0, 0], MATTE_CAVITY);
+}
+
+function buildKazeTop(c: Collector, ctx: Ctx): void {
+  const { d } = ctx;
+  const hoodFrontX = d.noseX - 0.42;
+  const hoodRearX = d.cabinFrontX + 0.06;
+  // Center power bulge between the hood vents, with crease tubes along its
+  // edges. The strip fades into the hood at both ends and both sides.
+  const rows: Array<{ x: number; halfWidth: number }> = [];
+  const steps = 12;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    rows.push({
+      x: lerp(hoodRearX - 0.04, hoodFrontX + 0.10, t),
+      halfWidth: d.halfW * 0.345 * (0.72 + 0.28 * Math.sin(Math.PI * clamp(t, 0, 1)))
+    });
+  }
+  c.add("paint", stripGeometry(rows, (x, f) => {
+    const t = clamp((x - hoodRearX + 0.04) / Math.max(0.2, hoodFrontX - hoodRearX + 0.14), 0, 1);
+    const lift = 0.034 * Math.pow(Math.sin(Math.PI * t), 0.75) * (1 - Math.pow(Math.abs(f), 2.4));
+    return hoodYAt(ctx, x, f * 0.345) + 0.003 + lift;
+  }, 20));
+  for (const side of [-1, 1]) {
+    const points: Vec3[] = [];
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      const x = lerp(hoodRearX, hoodFrontX + 0.06, t);
+      const z = side * d.halfW * 0.345 * (0.72 + 0.28 * Math.sin(Math.PI * t));
+      points.push([x, hoodYAt(ctx, x, z / d.halfW) + 0.006, z]);
+    }
+    tubeCurve(c, "paint", points, 0.008, 22);
+    // Vent recess frame, mesh floor and two extra louver slats per side.
+    const cx = lerp(hoodRearX, hoodFrontX, 0.52);
+    const cz = side * d.halfW * 0.42;
+    planPanel(c, "grille", [
+      [cx + 0.27, cz - side * 0.135], [cx + 0.27, cz + side * 0.135],
+      [cx - 0.27, cz + side * 0.155], [cx - 0.27, cz - side * 0.155]
+    ], (x, z) => hoodYAt(ctx, x, z / d.halfW) + 0.002, 2.4);
+    for (const edge of [-1, 1]) {
+      tubeBetween(c, "trimVC",
+        [cx + 0.30, hoodYAt(ctx, cx + 0.30, (cz + edge * side * 0.16) / d.halfW) + 0.008, cz + edge * side * 0.16],
+        [cx - 0.30, hoodYAt(ctx, cx - 0.30, (cz + edge * side * 0.18) / d.halfW) + 0.008, cz + edge * side * 0.18],
+        0.009, 8, TRIM_GLOSS);
+    }
+    for (let i = 0; i < 2; i++) {
+      const x = cx - 0.335 - i * 0.115;
+      addBox(c, "carbon", [0.050, 0.015, 0.29],
+        [x, hoodYAt(ctx, x, cz / d.halfW) + 0.009, cz], [0, 0, 0.42]);
+    }
+  }
+  // Cowl panel at the windshield base with wiper park recesses.
+  planPanel(c, "matteVC", [
+    [d.cabinFrontX + 0.24, -d.cabinHalfW * 0.88],
+    [d.cabinFrontX + 0.24, d.cabinHalfW * 0.88],
+    [d.cabinFrontX - 0.02, d.cabinHalfW * 0.80],
+    [d.cabinFrontX - 0.02, -d.cabinHalfW * 0.80]
+  ], (x, z) => hoodYAt(ctx, x, z / d.halfW) + 0.010, 1, MATTE_SOFT);
+  for (const side of [-1, 1]) {
+    addBox(c, "matteVC", [0.16, 0.014, 0.30],
+      [d.cabinFrontX + 0.08, d.cowl + 0.018, side * d.cabinHalfW * 0.42],
+      [0, 0, 0.10], MATTE_CAVITY);
+  }
+  // Rear deck panel with crown and crease lines, under the wing mounts.
+  const deckRows: Array<{ x: number; halfWidth: number }> = [];
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8;
+    deckRows.push({
+      x: lerp(d.tailX + 0.16, d.cabinRearX - 0.02, t),
+      halfWidth: d.halfW * (0.66 + 0.08 * Math.sin(Math.PI * t))
+    });
+  }
+  c.add("paint", stripGeometry(deckRows, (x, f) => {
+    return d.topYAt(x) + 0.006 + 0.012 * (1 - Math.pow(Math.abs(f), 2.2));
+  }, 18));
+  for (const side of [-1, 1]) {
+    const points: Vec3[] = [];
+    for (let i = 0; i <= 5; i++) {
+      const x = lerp(d.tailX + 0.20, d.cabinRearX - 0.06, i / 5);
+      points.push([x, d.topYAt(x) + 0.014, side * d.halfW * 0.68]);
+    }
+    tubeCurve(c, "paint", points, 0.0075, 18);
+  }
+}
+
+// Cabin seals, pillar overlays, mirror hardware and rear glass detail.
+// Runs in the cabin collector so hood and cockpit views hide it together
+// with the greenhouse.
+function buildKazeCabin(c: Collector, ctx: Ctx): void {
+  const { d } = ctx;
+  for (const side of [-1, 1]) {
+    // Thick glass seal following the side glass perimeter, under the trim
+    // rail the shared builder draws.
+    tubeCurve(c, "matteVC", [
+      [d.cabinFrontX - 0.05, d.cowl - 0.02, side * d.cabinHalfW * 0.88],
+      [d.roofFrontX + 0.03, d.roof - 0.055, side * d.cabinHalfW * 0.80],
+      [(d.roofRearX + d.roofFrontX) / 2, d.roof - 0.045, side * d.cabinHalfW * 0.82],
+      [d.roofRearX - 0.01, d.roof - 0.06, side * d.cabinHalfW * 0.80],
+      [d.cabinRearX + 0.10, d.belt + 0.06, side * d.cabinHalfW * 0.94]
+    ], 0.016, 30, MATTE_SOFT);
+    tubeCurve(c, "matteVC", [
+      [d.cabinRearX + 0.08, d.belt + 0.005, side * d.cabinHalfW * 0.98],
+      [(d.cabinRearX + d.cabinFrontX) / 2, d.belt - 0.005, side * d.cabinHalfW * 1.01],
+      [d.cabinFrontX - 0.06, d.cowl - 0.05, side * d.cabinHalfW * 0.90]
+    ], 0.015, 22, MATTE_SOFT);
+    // Gloss B pillar overlay and a C pillar crease line.
+    const bX = lerp(d.roofRearX, d.roofFrontX, 0.36);
+    beamBetween(c, "trimVC",
+      [bX, d.belt - 0.01, side * d.cabinHalfW * 1.005],
+      [bX - 0.03, d.roof - 0.055, side * d.cabinHalfW * 0.855],
+      0.058, 0.020, [0, 0, 1], TRIM_GLOSS);
+    tubeCurve(c, "paint", [
+      [d.roofRearX + 0.02, d.roof - 0.07, side * d.cabinHalfW * 0.84],
+      [lerp(d.roofRearX, d.cabinRearX, 0.55), lerp(d.roof, d.belt, 0.55), side * d.cabinHalfW * 0.97],
+      [d.cabinRearX + 0.06, d.belt + 0.03, side * d.cabinHalfW * 1.0]
+    ], 0.009, 16);
+    // C pillar rear glass seal following the glass edge down to the deck.
+    tubeCurve(c, "matteVC", [
+      [d.roofRearX - 0.01, d.roof - 0.06, side * d.cabinHalfW * 0.80],
+      [lerp(d.roofRearX, d.cabinRearX, 0.55), lerp(d.roof, d.belt, 0.55), side * d.cabinHalfW * 0.93],
+      [d.cabinRearX + 0.05, d.belt + 0.05, side * d.cabinHalfW * 0.96]
+    ], 0.015, 18, MATTE_SOFT);
+    if (ctx.detail) {
+    // Mirror carbon cap, twin stalk, segmented indicator and glass frame.
+    const housingX = d.cabinFrontX - 0.10;
+    const housingY = d.belt + 0.17;
+    const housingZ = side * (d.cabinHalfW + 0.135);
+    addEllipsoid(c, "carbon", [0.082, 0.046, 0.112],
+      [housingX + 0.012, housingY + 0.014, housingZ], [0, -side * 0.18, 0]);
+    tubeBetween(c, "trimVC",
+      [d.cabinFrontX - 0.20, d.belt + 0.015, side * d.halfW * 0.885],
+      [housingX - 0.03, housingY - 0.055, housingZ - side * 0.075],
+      0.011, 8, TRIM_GLOSS);
+    addEllipsoid(c, "trimVC", [0.045, 0.030, 0.055],
+      [d.cabinFrontX - 0.17, d.belt + 0.035, side * d.halfW * 0.90],
+      [0, 0, 0], TRIM_GLOSS);
+    for (let i = 0; i < 3; i++) {
+      addBox(c, "trimVC", [0.016, 0.014, 0.052],
+        [housingX + 0.082, housingY - 0.014, housingZ + side * (i - 1) * 0.058],
+        [0, -side * 0.18, 0], TRIM_AMBER);
+    }
+    addTorus(c, "trimVC", 0.098, 0.007,
+      [housingX - 0.084, housingY, housingZ], [0, Math.PI / 2 - side * 0.18, 0],
+      Math.PI * 2, [1, 0.52, 1.06], TRIM_GLOSS);
+    }
+    // Roof edge rail in carbon over the roof skin shoulder, framing the
+    // carbon roof panel against the glass at every tier.
+    tubeCurve(c, "carbon", [
+      [d.roofFrontX + 0.03, d.roof - 0.030, side * d.cabinHalfW * 0.76],
+      [(d.roofRearX + d.roofFrontX) / 2, d.roof - 0.022, side * d.cabinHalfW * 0.78],
+      [d.roofRearX - 0.02, d.roof - 0.034, side * d.cabinHalfW * 0.76]
+    ], 0.011, 18);
+  }
+  // Windshield header panel, rear glass seal and defroster lines just
+  // inside the rear glass.
+  addBox(c, "carbon", [0.10, 0.035, d.cabinHalfW * 1.52],
+    [d.roofFrontX + 0.055, d.roof - 0.028, 0], [0, 0, -0.22]);
+  tubeBetween(c, "matteVC",
+    [d.roofRearX - 0.02, d.roof - 0.035, -d.cabinHalfW * 0.72],
+    [d.roofRearX - 0.02, d.roof - 0.035, d.cabinHalfW * 0.72],
+    0.013, 10, MATTE_SOFT);
+  tubeBetween(c, "matteVC",
+    [d.cabinRearX + 0.04, d.belt + 0.075, -d.cabinHalfW * 0.62],
+    [d.cabinRearX + 0.04, d.belt + 0.075, d.cabinHalfW * 0.62],
+    0.014, 10, MATTE_SOFT);
+  for (let i = 0; ctx.detail && i < 5; i++) {
+    const t = 0.22 + i * 0.16;
+    const x = lerp(d.roofRearX, d.cabinRearX + 0.06, t);
+    const y = lerp(d.roof - 0.045, d.belt + 0.09, t) - 0.012;
+    const half = d.cabinHalfW * lerp(0.62, 0.50, t);
+    tubeBetween(c, "matteVC", [x, y, -half], [x, y, half], 0.0032, 6, 0x2a2e33);
+  }
+  // Antenna base fairing under the shared fin.
+  addEllipsoid(c, "carbon", [0.13, 0.022, 0.045],
+    [d.roofRearX + 0.075, d.roof + 0.008, 0]);
+  // Wiper arm joints and blade spines over the shared wipers, hero only.
+  for (const side of ctx.hero ? [-1, 1] : []) {
+    const z0 = side * d.cabinHalfW * 0.30;
+    const z1 = side * d.cabinHalfW * 0.72;
+    addCylinder(c, "trimVC", 0.020, 0.024, 0.030, "y",
+      [d.cabinFrontX - 0.02, d.cowl + 0.035, side * d.cabinHalfW * 0.14],
+      [0, 0, 0], 12, false, [1, 1, 1], TRIM_GLOSS);
+    beamBetween(c, "matteVC",
+      [d.cabinFrontX - 0.045, d.cowl + 0.055, z0],
+      [d.cabinFrontX - 0.315, d.cowl + 0.255, z1],
+      0.022, 0.010, [1, 0, 0], MATTE_SOFT);
+    for (let i = 1; i <= 3; i++) {
+      const t = i / 4;
+      addBox(c, "trimVC", [0.018, 0.012, 0.030],
+        [lerp(d.cabinFrontX - 0.045, d.cabinFrontX - 0.315, t),
+          lerp(d.cowl + 0.055, d.cowl + 0.255, t) + 0.008,
+          lerp(z0, z1, t)],
+        [0, 0, 0.6], TRIM_DARK_METAL);
+    }
+  }
+}
+
+// Cockpit layering on top of the shared interior: stitching, vent slats,
+// dial rings, screen bezel, console hardware, harness straps, parcel shelf
+// and door card layers. Colors stay charcoal with satin accents.
+function buildKazeInterior(c: Collector, ctx: Ctx): void {
+  const { d } = ctx;
+  const dashX = d.cabinFrontX - 0.27;
+  const seatX = (d.roofFrontX + d.roofRearX) / 2 - 0.04;
+  const cabinW = d.cabinHalfW;
+  // Dash stitching lines and a satin trim blade under the screens.
+  for (const dy of [0.055, -0.115]) {
+    tubeCurve(c, "trimVC", [
+      [dashX - 0.245, d.belt + dy, -cabinW * 0.82],
+      [dashX - 0.275, d.belt + dy - 0.012, 0],
+      [dashX - 0.245, d.belt + dy, cabinW * 0.82]
+    ], 0.0032, 18, 0x767d85);
+  }
+  addBox(c, "trimVC", [0.016, 0.020, cabinW * 1.62],
+    [dashX - 0.258, d.belt - 0.145, 0], [0, 0, -0.10], TRIM_SATIN);
+  // Vent slats inside each shared vent housing.
+  for (const z of [-0.62, -0.14, 0.20, 0.62]) {
+    for (let i = 0; i < 3; i++) {
+      addBox(c, "trimVC", [0.010, 0.007, 0.135],
+        [dashX - 0.256, d.belt - 0.072 + i * 0.017, z * cabinW],
+        [0, 0, -0.12], 0x565d64);
+    }
+    addBox(c, "trimVC", [0.012, 0.030, 0.014],
+      [dashX - 0.260, d.belt - 0.055, z * cabinW], [0, 0, -0.12], TRIM_SATIN);
+  }
+  // Instrument dial rings and needles over the cluster screen.
+  for (const dz of [-0.078, 0.078]) {
+    addCylinder(c, "trimVC", 0.046, 0.046, 0.012, "x",
+      [dashX - 0.258, d.belt + 0.022, -0.38 + dz], [0, 0, 0], 24, true,
+      [1, 1, 1], 0x3c4249);
+    addBox(c, "trimVC", [0.008, 0.036, 0.006],
+      [dashX - 0.262, d.belt + 0.032, -0.38 + dz], [0.7, 0, 0], ctx.p.accent);
+  }
+  // Center screen gloss bezel frame.
+  addBox(c, "trimVC", [0.014, 0.016, 0.37], [dashX - 0.232, d.belt + 0.118, 0.02],
+    [0, 0, -0.16], TRIM_GLOSS);
+  addBox(c, "trimVC", [0.014, 0.016, 0.37], [dashX - 0.200, d.belt - 0.078, 0.02],
+    [0, 0, -0.16], TRIM_GLOSS);
+  // Console side trim, dial knurl ticks, shifter boot and buttons.
+  for (const side of [-1, 1]) {
+    tubeCurve(c, "trimVC", [
+      [dashX - 0.18, 0.625, side * 0.145],
+      [dashX - 0.62, 0.640, side * 0.150],
+      [dashX - 1.05, 0.630, side * 0.140]
+    ], 0.006, 16, TRIM_SATIN);
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    addBox(c, "trimVC", [0.010, 0.020, 0.010],
+      [dashX - 0.40 + Math.cos(a) * 0.040, 0.662, 0.085 + Math.sin(a) * 0.040],
+      [0, -a, 0], TRIM_SATIN);
+  }
+  addCylinder(c, "matteVC", 0.030, 0.058, 0.075, "y",
+    [dashX - 0.58, 0.678, 0], [0, 0, 0], 16, false, [1, 1, 1], MATTE_CLOTH);
+  addTorus(c, "trimVC", 0.034, 0.005, [dashX - 0.58, 0.718, 0],
+    [Math.PI / 2, 0, 0], Math.PI * 2, [1, 1, 1], TRIM_SATIN);
+  for (let i = 0; i < 4; i++) {
+    addBox(c, "trimVC", [0.055, 0.010, 0.032],
+      [dashX - 0.30 - i * 0.001, 0.648, -0.075 + i * 0.050],
+      [0, 0, 0.03], TRIM_GLOSS);
+  }
+  // Seat harness straps, buckles, headrest posts and bolster piping.
+  for (const side of [-1, 1]) {
+    const z = side * 0.38;
+    for (const strapSide of [-1, 1]) {
+      addBox(c, "matteVC", [0.018, 0.52, 0.062],
+        [seatX - 0.190, 0.86, z + strapSide * 0.105], [0, 0, 0.27], 0x23262b);
+      addBox(c, "trimVC", [0.014, 0.055, 0.066],
+        [seatX - 0.145, 0.66, z + strapSide * 0.105], [0, 0, 0.27], TRIM_SATIN);
+    }
+    addBox(c, "trimVC", [0.020, 0.045, 0.075],
+      [seatX - 0.155, 0.60, z], [0, 0, 0.2], TRIM_DARK_METAL);
+    for (const postSide of [-1, 1]) {
+      tubeBetween(c, "trimVC",
+        [seatX - 0.40, 1.02, z + postSide * 0.07],
+        [seatX - 0.435, 1.10, z + postSide * 0.07],
+        0.008, 8, TRIM_STEEL);
+    }
+    tubeCurve(c, "trimVC", [
+      [seatX + 0.24, 0.60, z + side * 0.27],
+      [seatX - 0.05, 0.62, z + side * 0.30],
+      [seatX - 0.30, 0.78, z + side * 0.29],
+      [seatX - 0.40, 1.05, z + side * 0.24]
+    ], 0.0045, 18, ctx.p.accent);
+    // Door card upper trim, pocket and speaker grille dots.
+    addBox(c, "trimVC", [0.95, 0.022, 0.030],
+      [(d.doorFrontX + d.doorRearX) / 2, d.belt - 0.115, side * cabinW * 0.945],
+      [0, 0, 0], TRIM_SATIN);
+    addBox(c, "matteVC", [0.70, 0.13, 0.035],
+      [(d.doorFrontX + d.doorRearX) / 2 - 0.05, 0.55, side * cabinW * 0.94],
+      [0, 0, 0], MATTE_SOFT);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      addCylinder(c, "matteVC", 0.006, 0.006, 0.010, "z",
+        [d.doorFrontX - 0.22 + Math.cos(a) * 0.045, 0.58 + Math.sin(a) * 0.045,
+          side * cabinW * 0.962],
+        [0, 0, 0], 8, false, [1, 1, 1], MATTE_CAVITY);
+    }
+  }
+  // Parcel shelf behind the rear bench so the view through the rear glass
+  // is dark trim and seat backs, not a bright bench top.
+  addBox(c, "matteVC", [0.52, 0.028, cabinW * 1.58],
+    [d.cabinRearX + 0.30, d.belt + 0.015, 0], [0, 0, 0.04], 0x15171b);
+  addBox(c, "matteVC", [0.06, 0.10, cabinW * 1.50],
+    [d.cabinRearX + 0.08, d.belt - 0.04, 0], [0, 0, 0], MATTE_CLOTH);
+  // Pedal pads with rubber grip strips.
+  for (const [z, h] of [[-0.30, 0.16], [-0.46, 0.13]] as const) {
+    addBox(c, "trimVC", [0.012, h, 0.075], [dashX - 0.125, 0.345, z],
+      [0, 0, -0.45], TRIM_SATIN);
+    for (let i = 0; i < 3; i++) {
+      addBox(c, "matteVC", [0.008, 0.016, 0.065],
+        [dashX - 0.135 - i * 0.018, 0.30 + i * 0.045, z],
+        [0, 0, -0.45], MATTE_CAVITY);
+    }
   }
 }
 
@@ -1481,7 +2816,7 @@ function buildFront(c: Collector, ctx: Ctx): void {
   fasciaPanel(c, p.grille === "slatsV" ? "chrome" : "carbon",
     grillePoints(p, d, 0.028), 1, (z) => noseCurve(z) - 0.012);
   fasciaPanel(c, "grille", grillePoints(p, d), 1, (z) => noseCurve(z), 2.2);
-  if (ctx.detail) {
+  if (ctx.fine) {
     const emblemY = p.grille === "slatsH" ? d.noseTop - 0.055 : p.grilleY + p.grilleH / 2 + 0.055;
     fasciaPanel(c, "chrome", ellipsePoints(0, emblemY, 0.045, 0.045, 18), 1,
       () => d.noseX + 0.02 - 0.02 * Math.abs(emblemY - d.noseTop));
@@ -1502,13 +2837,13 @@ function buildFront(c: Collector, ctx: Ctx): void {
       addBox(c, "carbon", [0.05, 0.15, 0.018], [noseCurve(z) - 0.015, intakeY, z], [0, 0, -0.10]);
     }
     // Parking sensors and a tow strap on the track focused cars.
-    for (const f of [-0.34, -0.13, 0.13, 0.34]) {
+    for (const f of ctx.fine ? [-0.34, -0.13, 0.13, 0.34] : []) {
       const z = f * d.W;
       const dot = new THREE.CircleGeometry(0.013, 10);
       dot.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI / 2));
       c.add("matte", xform(dot, [noseCurve(z) + 0.004, d.ride + 0.30, z]));
     }
-    if (p.canards >= 2) {
+    if (p.canards >= 2 && ctx.fine) {
       addTorus(c, "accent", 0.035, 0.009,
         [d.noseX - 0.02, d.ride + 0.17, d.halfW * 0.42], [0, Math.PI / 2, 0.4]);
     }
@@ -1558,6 +2893,7 @@ function buildFront(c: Collector, ctx: Ctx): void {
     }
     buildHeadlight(c, ctx, side);
   }
+  if (ctx.hero) buildKazeFront(c, ctx);
 }
 
 function buildHeadlight(c: Collector, ctx: Ctx, side: number): void {
@@ -1632,6 +2968,11 @@ function buildHeadlight(c: Collector, ctx: Ctx, side: number): void {
 
 function buildRear(c: Collector, ctx: Ctx): void {
   const { d, p } = ctx;
+  if (ctx.kaze) {
+    buildKazeRear(c, ctx);
+    buildWing(c, ctx);
+    return;
+  }
   const tailCurve = (z: number) => d.tailX - 0.012 + 0.11 * Math.pow(Math.abs(z) / d.halfW, 2.2);
   const tailY = d.tailTop - 0.14;
 
@@ -1695,16 +3036,21 @@ function buildRear(c: Collector, ctx: Ctx): void {
 
   if (ctx.detail) {
     // Emblem, plate recess with blank plate, plate light and camera dot.
-    fasciaPanel(c, "chrome", ellipsePoints(0, tailY + 0.16, 0.042, 0.042, 18), -1,
-      () => d.tailX - 0.03);
+    // The hero car draws its own recessed emblem and plate in buildKazeRear.
+    if (ctx.fine && !ctx.hero) {
+      fasciaPanel(c, "chrome", ellipsePoints(0, tailY + 0.16, 0.042, 0.042, 18), -1,
+        () => d.tailX - 0.03);
+    }
     fasciaPanel(c, "black", roundedRectPoints(0, tailY - 0.27, 0.50, 0.15, 0.02), -1,
       (z) => tailCurve(z) - 0.004);
     fasciaPanel(c, "plate", roundedRectPoints(0, tailY - 0.27, 0.46, 0.125, 0.015), -1,
       (z) => tailCurve(z) - 0.012);
-    addBox(c, "reverseLens", [0.02, 0.016, 0.20], [d.tailX - 0.035, tailY - 0.185, 0]);
-    const cam = new THREE.CircleGeometry(0.014, 10);
-    cam.applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.PI / 2));
-    c.add("matte", xform(cam, [d.tailX - 0.04, tailY - 0.16, 0]));
+    if (ctx.fine) {
+      addBox(c, "reverseLens", [0.02, 0.016, 0.20], [d.tailX - 0.035, tailY - 0.185, 0]);
+      const cam = new THREE.CircleGeometry(0.014, 10);
+      cam.applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.PI / 2));
+      c.add("matte", xform(cam, [d.tailX - 0.04, tailY - 0.16, 0]));
+    }
   }
 
   // Diffuser tray and vertical fins.
@@ -1733,7 +3079,7 @@ function buildRear(c: Collector, ctx: Ctx): void {
   for (const tip of exhaustLayout(d, p)) {
     addCylinder(c, "exhaustMetal", tip.r, tip.r * 1.04, 0.24, "x",
       [d.tailX + 0.045, tip.y, tip.z], [0, 0, 0], 20, false, [1, tip.scaleY, tip.scaleZ]);
-    addTorus(c, p.exhaust === "quad" ? "accent" : "chrome", tip.r * 0.98, 0.009,
+    addTorus(c, ctx.hero ? "chrome" : p.exhaust === "quad" ? "accent" : "chrome", tip.r * 0.98, 0.009,
       [d.tailX - 0.072, tip.y, tip.z], [0, Math.PI / 2, 0], Math.PI * 2,
       [1, tip.scaleY, tip.scaleZ]);
     const bore = new THREE.CircleGeometry(tip.r * 0.86, 18);
@@ -1749,7 +3095,7 @@ function buildRear(c: Collector, ctx: Ctx): void {
 
 function wingBlade(
   c: Collector, bucket: string, centerX: number, y: number,
-  chord: number, span: number, tilt: number
+  chord: number, span: number, tilt: number, thickness = 1
 ): void {
   // Airfoil-ish side profile extruded across the span, then tilted.
   const half = chord / 2;
@@ -1757,7 +3103,7 @@ function wingBlade(
     [half, 0.004], [half * 0.45, 0.020], [-half * 0.35, 0.026],
     [-half, 0.012], [-half, -0.010], [-half * 0.2, -0.020],
     [half * 0.55, -0.014]
-  ];
+  ].map(([x, yy]) => [x, yy * thickness] as [number, number]);
   const shape = new THREE.Shape();
   profile.forEach(([x, yy], i) => { if (i === 0) shape.moveTo(x, yy); else shape.lineTo(x, yy); });
   shape.closePath();
@@ -1771,7 +3117,9 @@ function wingBlade(
 
 function buildWing(c: Collector, ctx: Ctx): void {
   const { d, p } = ctx;
-  if (p.wing === "gt") {
+  if (p.wing === "gt" && ctx.kaze) {
+    buildKazeWing(c, ctx);
+  } else if (p.wing === "gt") {
     const bladeY = d.deck + 0.36;
     const bladeX = d.tailX + 0.12;
     wingBlade(c, "carbon", bladeX, bladeY, 0.36, d.W * 0.94, -0.13);
@@ -1792,7 +3140,7 @@ function buildWing(c: Collector, ctx: Ctx): void {
       addBox(c, "carbon", [0.20, 0.03, 0.10],
         [d.tailX + 0.52, d.deck - 0.01, side * d.halfW * 0.30]);
     }
-    if (ctx.detail) {
+    if (ctx.fine) {
       addBox(c, "accent", [0.03, 0.045, d.W * 0.90],
         [bladeX - 0.185, bladeY + 0.045, 0], [0, 0, -0.13]);
     }
@@ -1849,15 +3197,19 @@ function buildSides(c: Collector, ctx: Ctx): void {
       if (side < 0) disc.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI));
       c.add("matte", xform(disc, [wheelX, d.wheelR, side * archDiscZ]));
       const linerArc = Math.PI * 1.18;
-      const liner = new THREE.TorusGeometry(d.archR - 0.018, 0.020, 8, 30, linerArc);
+      const liner = new THREE.TorusGeometry(d.archR - 0.018, 0.020, seg(8, 5), seg(30, 14), linerArc);
       liner.applyMatrix4(new THREE.Matrix4().makeRotationZ((Math.PI - linerArc) / 2));
       c.add("matte", xform(liner, [wheelX, d.wheelR, side * archDiscZ],
         [0, 0, 0], [1, 1, 0.6]));
-      const arc = Math.PI * 1.18;
-      const lip = new THREE.TorusGeometry(d.archR + 0.006, p.archLip, 10, 36, arc);
-      lip.applyMatrix4(new THREE.Matrix4().makeRotationZ((Math.PI - arc) / 2));
-      c.add("paint", xform(lip, [wheelX, d.wheelR, side * d.halfW * 0.998],
-        [0, 0, 0], [1, 1, 0.55]));
+      if (ctx.kaze) {
+        buildKazeArch(c, ctx, side, wheelX, wheelX === d.rearX);
+      } else {
+        const arc = Math.PI * 1.18;
+        const lip = new THREE.TorusGeometry(d.archR + 0.006, p.archLip, seg(10, 6), seg(36, 16), arc);
+        lip.applyMatrix4(new THREE.Matrix4().makeRotationZ((Math.PI - arc) / 2));
+        c.add("paint", xform(lip, [wheelX, d.wheelR, side * d.halfW * 0.998],
+          [0, 0, 0], [1, 1, 0.55]));
+      }
     }
 
     // Fender haunches: elongated forms blended into the shoulder.
@@ -1878,7 +3230,7 @@ function buildSides(c: Collector, ctx: Ctx): void {
     const skirtLength = Math.max(0.4, skirtFront - skirtRear);
     addBox(c, "carbon", [skirtLength, 0.14, 0.075],
       [(skirtFront + skirtRear) / 2, d.ride + 0.065, side * d.halfW * 0.945]);
-    if (ctx.detail && (p.wing === "gt" || p.wing === "active")) {
+    if (ctx.detail && !ctx.kaze && (p.wing === "gt" || p.wing === "active")) {
       addBox(c, "accent", [skirtLength * 0.92, 0.018, 0.012],
         [(skirtFront + skirtRear) / 2, d.ride + 0.125, side * d.halfW * 0.988]);
     }
@@ -1915,6 +3267,7 @@ function buildSides(c: Collector, ctx: Ctx): void {
     }
 
     buildSideVent(c, ctx, side);
+    if (ctx.kaze) buildKazeSide(c, ctx, side);
 
     if (!ctx.detail) continue;
     // Door shut lines, flush handle and keyhole.
@@ -1934,10 +3287,12 @@ function buildSides(c: Collector, ctx: Ctx): void {
     addCapsule(c, "paint", 0.016, 0.13,
       [handleX, handleY, side * (d.sideZ(handleX, handleY) + 0.012)],
       [0, 0, Math.PI / 2], [1, 1, 0.62]);
-    const keyhole = new THREE.CircleGeometry(0.009, 8);
-    if (side < 0) keyhole.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI));
-    c.add("chrome", xform(keyhole,
-      [handleX - 0.16, handleY, side * (d.sideZ(handleX - 0.16, handleY) + 0.003)]));
+    if (ctx.fine) {
+      const keyhole = new THREE.CircleGeometry(0.009, 8);
+      if (side < 0) keyhole.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI));
+      c.add("chrome", xform(keyhole,
+        [handleX - 0.16, handleY, side * (d.sideZ(handleX - 0.16, handleY) + 0.003)]));
+    }
 
     // Side markers and the fuel flap on the right rear fender.
     addBox(c, "amber", [0.09, 0.026, 0.014],
@@ -2176,6 +3531,7 @@ function buildTop(c: Collector, ctx: Ctx): void {
       tubeCurve(c, "black", points, 0.0058, 20);
     }
   }
+  if (ctx.hero) buildKazeTop(c, ctx);
 }
 
 // ---------------------------------------------------------------------------
@@ -2188,6 +3544,25 @@ function buildInterior(c: Collector, ctx: Ctx): THREE.Group {
   const seatX = (d.roofFrontX + d.roofRearX) / 2 - 0.04;
   const cabinW = d.cabinHalfW;
 
+  if (ctx.lod === 2) {
+    // Low tier cockpit minimum: floor, dash shell, both screens, console
+    // and seat backs, so cockpit view still frames correctly at distance.
+    // The steering wheel below is shared with the full interior.
+    addBox(c, "interior", [d.cabinFrontX - d.cabinRearX + 0.5, 0.06, cabinW * 1.9],
+      [(d.cabinFrontX + d.cabinRearX) / 2, 0.42, 0]);
+    addEllipsoid(c, "interior", [0.30, 0.17, cabinW * 0.94], [dashX, d.belt - 0.06, 0]);
+    addEllipsoid(c, "interior", [0.34, 0.060, cabinW * 0.96], [dashX + 0.04, d.belt + 0.030, 0]);
+    addBox(c, "screen", [0.018, 0.185, 0.34], [dashX - 0.222, d.belt + 0.020, 0.02], [0, 0, -0.16]);
+    addBox(c, "screen", [0.02, 0.125, 0.30], [dashX - 0.24, d.belt + 0.020, -0.38], [0, 0, -0.22]);
+    addBox(c, "carbon", [0.98, 0.035, 0.27], [dashX - 0.62, 0.635, 0], [0, 0, 0.03]);
+    for (const side of [-1, 1]) {
+      const z = side * 0.38;
+      addEllipsoid(c, "seat", [0.31, 0.095, 0.27], [seatX, 0.535, z]);
+      addEllipsoid(c, "seat", [0.115, 0.44, 0.285], [seatX - 0.315, 0.86, z], [0, 0, 0.27]);
+      addEllipsoid(c, "seat", [0.09, 0.135, 0.175],
+        [seatX - 0.435, 1.15 * (d.roof / 1.3), z], [0, 0, 0.22]);
+    }
+  } else {
   // Floor, tunnel and headliner underside.
   addBox(c, "interior", [d.cabinFrontX - d.cabinRearX + 0.5, 0.06, cabinW * 1.9],
     [(d.cabinFrontX + d.cabinRearX) / 2, 0.42, 0]);
@@ -2213,7 +3588,7 @@ function buildInterior(c: Collector, ctx: Ctx): THREE.Group {
     addBox(c, "matte", [0.03, 0.055, 0.16], [dashX - 0.235, d.belt - 0.055, z * cabinW], [0, 0, -0.12]);
     addBox(c, "chrome", [0.012, 0.012, 0.14], [dashX - 0.252, d.belt - 0.055, z * cabinW], [0, 0, -0.12]);
   }
-  tubeCurve(c, "accent", [
+  tubeCurve(c, ctx.kaze ? "carbon" : "accent", [
     [dashX - 0.24, d.belt - 0.13, -cabinW * 0.85],
     [dashX - 0.27, d.belt - 0.145, 0],
     [dashX - 0.24, d.belt - 0.13, cabinW * 0.85]
@@ -2223,9 +3598,9 @@ function buildInterior(c: Collector, ctx: Ctx): THREE.Group {
   // Console top, shifter, dial, cupholders and armrest.
   addBox(c, "carbon", [0.98, 0.035, 0.27], [dashX - 0.62, 0.635, 0], [0, 0, 0.03]);
   addCylinder(c, "interior", 0.045, 0.065, 0.09, "y", [dashX - 0.58, 0.685, 0], [0, 0, 0], 14);
-  addEllipsoid(c, "accent", [0.035, 0.045, 0.035], [dashX - 0.58, 0.755, 0]);
+  addEllipsoid(c, ctx.kaze ? "darkMetal" : "accent", [0.035, 0.045, 0.035], [dashX - 0.58, 0.755, 0]);
   addCylinder(c, "darkMetal", 0.038, 0.038, 0.025, "y", [dashX - 0.40, 0.66, 0.085], [0, 0, 0], 18);
-  for (const dx of [-0.86, -1.02]) {
+  for (const dx of ctx.fine ? [-0.86, -1.02] : []) {
     const cup = new THREE.CircleGeometry(0.042, 16);
     cup.applyMatrix4(new THREE.Matrix4().makeRotationX(-Math.PI / 2));
     c.add("matte", xform(cup, [dashX + dx, 0.655, 0]));
@@ -2233,9 +3608,11 @@ function buildInterior(c: Collector, ctx: Ctx): THREE.Group {
   addBox(c, "seat", [0.42, 0.09, 0.26], [dashX - 1.18, 0.66, 0], [0, 0, 0.02]);
 
   // Pedals and footrest.
-  addBox(c, "darkMetal", [0.03, 0.16, 0.09], [dashX - 0.10, 0.34, -0.30], [0, 0, -0.45]);
-  addBox(c, "darkMetal", [0.03, 0.13, 0.07], [dashX - 0.10, 0.33, -0.46], [0, 0, -0.45]);
-  addBox(c, "darkMetal", [0.03, 0.18, 0.10], [dashX - 0.08, 0.36, -0.62], [0, 0, -0.40]);
+  if (ctx.fine) {
+    addBox(c, "darkMetal", [0.03, 0.16, 0.09], [dashX - 0.10, 0.34, -0.30], [0, 0, -0.45]);
+    addBox(c, "darkMetal", [0.03, 0.13, 0.07], [dashX - 0.10, 0.33, -0.46], [0, 0, -0.45]);
+    addBox(c, "darkMetal", [0.03, 0.18, 0.10], [dashX - 0.08, 0.36, -0.62], [0, 0, -0.40]);
+  }
 
   // Sport bucket seats with bolsters, inserts and harness slots.
   for (const side of [-1, 1]) {
@@ -2251,7 +3628,23 @@ function buildInterior(c: Collector, ctx: Ctx): THREE.Group {
         [seatX - 0.29, 0.84, z + bolsterSide * 0.24], [0, 0, 0.27]);
     }
     addEllipsoid(c, "seat", [0.09, 0.135, 0.175], [seatX - 0.435, 1.15 * (d.roof / 1.3), z], [0, 0, 0.22]);
-    addEllipsoid(c, "accent", [0.045, 0.30, 0.13], [seatX - 0.225, 0.84, z], [0, 0, 0.27]);
+    if (ctx.kaze) {
+      // Charcoal insert so the seats stay quiet through the rear glass.
+      addEllipsoid(c, "matteVC", [0.045, 0.30, 0.13], [seatX - 0.225, 0.84, z],
+        [0, 0, 0.27], 0x26292f);
+      tubeCurve(c, "trimVC", [
+        [seatX - 0.185, 1.08, z - 0.115],
+        [seatX - 0.165, 0.84, z - 0.13],
+        [seatX - 0.185, 0.60, z - 0.115]
+      ], 0.004, 14, p.accent);
+      tubeCurve(c, "trimVC", [
+        [seatX - 0.185, 1.08, z + 0.115],
+        [seatX - 0.165, 0.84, z + 0.13],
+        [seatX - 0.185, 0.60, z + 0.115]
+      ], 0.004, 14, p.accent);
+    } else {
+      addEllipsoid(c, "accent", [0.045, 0.30, 0.13], [seatX - 0.225, 0.84, z], [0, 0, 0.27]);
+    }
     for (const slotSide of [-1, 1]) {
       addBox(c, "matte", [0.03, 0.035, 0.09],
         [seatX - 0.335, 1.04 * (d.roof / 1.3), z + slotSide * 0.10], [0, 0, 0.27]);
@@ -2296,32 +3689,74 @@ function buildInterior(c: Collector, ctx: Ctx): THREE.Group {
   // Rear view mirror and sun visors.
   addBox(c, "headliner", [0.035, 0.075, 0.26], [d.roofFrontX + 0.16, d.roof - 0.13, 0], [0, 0, -0.15]);
   addBox(c, "headliner", [0.012, 0.062, 0.24], [d.roofFrontX + 0.138, d.roof - 0.13, 0], [0, 0, -0.15]);
-  for (const side of [-1, 1]) {
-    addBox(c, "headliner", [0.20, 0.018, 0.34],
-      [d.roofFrontX + 0.06, d.roof - 0.075, side * 0.38], [0, 0, -0.35]);
+  if (ctx.fine) {
+    for (const side of [-1, 1]) {
+      addBox(c, "headliner", [0.20, 0.018, 0.34],
+        [d.roofFrontX + 0.06, d.roof - 0.075, side * 0.38], [0, 0, -0.35]);
+    }
+  }
+
+  if (ctx.hero) buildKazeInterior(c, ctx);
   }
 
   // Steering column into the dash, wheel itself in its own rotating group.
-  const wheelX = dashX - 0.36;
-  const wheelY = d.belt + 0.030;
+  // The Kaze GT wheel is smaller and dark: 344 mm rim, charcoal spokes, a
+  // small accent tick at twelve o clock and a tiny hub dot. No full accent
+  // ring and no oversized hub badge in the cockpit view.
+  const wheelR = ctx.kaze ? 0.172 : 0.185;
+  const wheelX = dashX - (ctx.kaze ? 0.34 : 0.36);
+  const wheelY = d.belt + (ctx.kaze ? 0.012 : 0.030);
   tubeBetween(c, "black", [dashX - 0.08, d.belt - 0.01, -0.38], [wheelX + 0.05, wheelY, -0.38], 0.032);
+  if (ctx.kaze) {
+    addBox(c, "matteVC", [0.16, 0.09, 0.13], [dashX - 0.16, d.belt - 0.005, -0.38],
+      [0, 0, -0.18], MATTE_SOFT);
+  }
   const steering = new THREE.Group();
   steering.position.set(wheelX, wheelY, -0.38);
   steering.rotation.z = -0.30;
   const spin = new THREE.Group();
   steering.add(spin);
   const sc = new Collector();
-  addTorus(sc, "interior", 0.185, 0.021, [0, 0, 0], [0, Math.PI / 2, 0]);
-  addTorus(sc, "accent", 0.185, 0.0055, [-0.019, 0, 0], [0, Math.PI / 2, 0]);
-  addBox(sc, "carbon", [0.035, 0.042, 0.335], [0.012, -0.012, 0]);
-  addBox(sc, "carbon", [0.035, 0.175, 0.048], [0.012, -0.105, 0]);
-  for (const side of [-1, 1]) {
-    addBox(sc, "carbon", [0.032, 0.13, 0.040], [0.012, 0.075, side * 0.105], [side * 0.62, 0, 0]);
-    addBox(sc, "carbon", [0.018, 0.055, 0.10], [0.075, 0.045, side * 0.145], [side * 0.25, 0, 0]);
+  addTorus(sc, "interior", wheelR, ctx.kaze ? 0.0195 : 0.021, [0, 0, 0], [0, Math.PI / 2, 0]);
+  if (!ctx.kaze) {
+    addTorus(sc, "accent", wheelR, 0.0055, [-0.019, 0, 0], [0, Math.PI / 2, 0]);
   }
-  addCylinder(sc, "carbon", 0.058, 0.064, 0.075, "x", [0.01, 0, 0], [0, 0, 0], 18);
-  addEllipsoid(sc, "accent", [0.020, 0.038, 0.038], [-0.032, 0, 0]);
-  addBox(sc, "accent", [0.046, 0.030, 0.052], [0, 0.185, 0]);
+  const spokeBucket = ctx.kaze ? "matteVC" : "carbon";
+  const spokeColor = ctx.kaze ? 0x1b1e22 : undefined;
+  addBox(sc, spokeBucket, [0.035, 0.042, wheelR * 1.81], [0.012, -0.012, 0],
+    [0, 0, 0], spokeColor);
+  addBox(sc, spokeBucket, [0.035, wheelR * 0.95, 0.048], [0.012, -wheelR * 0.57, 0],
+    [0, 0, 0], spokeColor);
+  for (const side of [-1, 1]) {
+    addBox(sc, spokeBucket, [0.032, 0.13, 0.040],
+      [0.012, wheelR * 0.40, side * wheelR * 0.57], [side * 0.62, 0, 0], spokeColor);
+    addBox(sc, spokeBucket, [0.018, 0.055, 0.10],
+      [0.075, wheelR * 0.24, side * wheelR * 0.78], [side * 0.25, 0, 0], spokeColor);
+    if (ctx.kaze) {
+      // Thumb grip swell and a small dark button pod on each spoke.
+      addEllipsoid(sc, "matteVC", [0.024, 0.030, 0.052],
+        [-0.004, wheelR * 0.52, side * wheelR * 0.86], [side * 0.5, 0, 0], MATTE_CLOTH);
+      addBox(sc, "trimVC", [0.014, 0.028, 0.055],
+        [-0.012, -0.012, side * wheelR * 0.52], [0, 0, 0], TRIM_GLOSS);
+      addBox(sc, "trimVC", [0.010, 0.010, 0.030],
+        [-0.020, -0.012, side * wheelR * 0.52], [0, 0, 0], TRIM_SATIN);
+    }
+  }
+  addCylinder(sc, spokeBucket, ctx.kaze ? 0.050 : 0.058, ctx.kaze ? 0.056 : 0.064,
+    0.075, "x", [0.01, 0, 0], [0, 0, 0], 18, false, [1, 1, 1], spokeColor);
+  if (ctx.kaze) {
+    addEllipsoid(sc, "matteVC", [0.018, 0.040, 0.040], [-0.030, 0, 0],
+      [0, 0, 0], 0x23262b);
+    addEllipsoid(sc, "trimVC", [0.008, 0.013, 0.013], [-0.046, 0, 0],
+      [0, 0, 0], p.accent);
+    addBox(sc, "trimVC", [0.044, 0.020, 0.026], [0, wheelR, 0],
+      [0, 0, 0], p.accent);
+    addCylinder(sc, "trimVC", 0.052, 0.052, 0.008, "x", [-0.028, 0, 0],
+      [0, 0, 0], 24, true, [1, 1, 1], TRIM_SATIN);
+  } else {
+    addEllipsoid(sc, "accent", [0.020, 0.038, 0.038], [-0.032, 0, 0]);
+    addBox(sc, "accent", [0.046, 0.030, 0.052], [0, wheelR, 0]);
+  }
   steering.userData.spin = spin;
   steering.userData.collector = sc;
   return steering;
@@ -2338,8 +3773,103 @@ interface WheelRig {
   side: number;
 }
 
+// Hero wheel detail in the spinning collector: real tread blocks in two
+// chevron rows, raised sidewall rings with generic size ticks (no
+// lettering), a polished rim lip ring, hub ring, disc bell and vent slots
+// over the drilled disc face. Everything merges into the tire, rim and
+// disc buckets, so the wheel stays three draws.
+function buildKazeWheelDetail(
+  c: Collector, ctx: Ctx, front: boolean, side: number, tireW: number
+): void {
+  const { d } = ctx;
+  const hw = tireW / 2;
+  // Tread blocks. Outer face sits 3 mm proud of the carcass, well inside
+  // the arch gap, and the two rows are offset half a pitch as a chevron.
+  const blocks = 32;
+  for (let i = 0; i < blocks; i++) {
+    for (const row of [-1, 1]) {
+      const a = ((i + (row > 0 ? 0.5 : 0)) / blocks) * Math.PI * 2;
+      const geo = new THREE.BoxGeometry(0.016, 0.046, tireW * 0.32);
+      const quat = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(row * 0.22, 0, a, "ZYX"));
+      const matrix = new THREE.Matrix4().compose(
+        new THREE.Vector3(
+          Math.cos(a) * (d.wheelR - 0.005),
+          Math.sin(a) * (d.wheelR - 0.005),
+          row * tireW * 0.205),
+        quat,
+        new THREE.Vector3(1, 1, 1));
+      geo.applyMatrix4(matrix);
+      c.add("tire", geo);
+    }
+    // Shoulder blocks wrapping the tread edge.
+    const a = ((i + 0.25) / blocks) * Math.PI * 2;
+    for (const row of [-1, 1]) {
+      const geo = new THREE.BoxGeometry(0.014, 0.042, tireW * 0.16);
+      const quat = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(row * 0.16, -row * 0.55, a, "ZXY"));
+      const matrix = new THREE.Matrix4().compose(
+        new THREE.Vector3(
+          Math.cos(a) * (d.wheelR - 0.012),
+          Math.sin(a) * (d.wheelR - 0.012),
+          row * tireW * 0.42),
+        quat,
+        new THREE.Vector3(1, 1, 1));
+      geo.applyMatrix4(matrix);
+      c.add("tire", geo);
+    }
+  }
+  // Sidewall rings and generic size ticks on the outer face.
+  addTorus(c, "tire", d.wheelR * 0.895, 0.0032, [0, 0, side * hw * 0.972]);
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    const long = i % 6 === 0;
+    addBox(c, "tire", [long ? 0.034 : 0.020, 0.007, 0.005],
+      [Math.cos(a) * d.wheelR * 0.845, Math.sin(a) * d.wheelR * 0.845,
+        side * hw * 0.99],
+      [0, 0, a + Math.PI / 2]);
+  }
+  // Rim lip ring, hub ring and spoke root fillets.
+  addTorus(c, "rim", d.rimR - 0.001, 0.0085, [0, 0, side * (hw - 0.010)]);
+  addCylinder(c, "rim", 0.054, 0.054, 0.014, "z",
+    [0, 0, side * (hw - 0.040)], [0, 0, 0], 24, true);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.32;
+    addCylinder(c, "rim", 0.030, 0.034, 0.052, "z",
+      [Math.cos(a + Math.PI / 2) * 0.062, Math.sin(a + Math.PI / 2) * 0.062,
+        side * (hw - 0.058)], [0, 0, 0], 12);
+    // Lightening pocket shadow between each twin spoke pair, as a dark
+    // inset panel behind the spoke faces.
+    addBox(c, "matteVC", [0.055, 0.11, 0.010],
+      [Math.cos(a + Math.PI / 2) * d.rimR * 0.62,
+        Math.sin(a + Math.PI / 2) * d.rimR * 0.62,
+        side * (hw - 0.082)],
+      [0, 0, a], MATTE_CAVITY);
+  }
+  // Disc bell and vent slots over the drilled face texture. Slots merge
+  // into the tire bucket through the wheel remap, staying dark.
+  addCylinder(c, "disc", 0.078, 0.078, 0.014, "z",
+    [0, 0, side * (hw - 0.098)], [0, 0, 0], 36);
+  addCylinder(c, "disc", d.discR * 0.99, d.discR * 0.99, 0.010, "z",
+    [0, 0, side * (hw - 0.094)], [0, 0, 0], 40, true);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    addBox(c, "matteVC", [0.034, 0.009, 0.006],
+      [Math.cos(a) * d.discR * 0.80, Math.sin(a) * d.discR * 0.80,
+        side * (hw - 0.091)],
+      [0, 0, a + Math.PI / 2 + 0.45], MATTE_CAVITY);
+    const b = a + Math.PI / 16;
+    addCylinder(c, "matteVC", 0.0055, 0.0055, 0.006, "z",
+      [Math.cos(b) * d.discR * 0.64, Math.sin(b) * d.discR * 0.64,
+        side * (hw - 0.091)],
+      [0, 0, 0], 8, false, [1, 1, 1], MATTE_CAVITY);
+  }
+  void front;
+}
+
 function buildWheel(
-  ctx: Ctx, materials: Record<string, THREE.Material>, front: boolean, side: number
+  ctx: Ctx, materials: Record<string, THREE.Material>, front: boolean, side: number,
+  remap?: BucketRemap
 ): WheelRig {
   const { d, p } = ctx;
   const tireW = front ? d.tireWidthFront : d.tireWidthRear;
@@ -2353,21 +3883,42 @@ function buildWheel(
   const c = new Collector();
   // Tire carcass lathed bead to bead so the sidewall bulges and the
   // shoulder rounds into the tread band.
-  const profilePts: Array<[number, number]> = [
-    [d.rimR * 0.99, -hw * 0.80],
-    [d.rimR + (d.wheelR - d.rimR) * 0.28, -hw * 0.97],
-    [d.wheelR * 0.90, -hw],
-    [d.wheelR * 0.985, -hw * 0.87],
-    [d.wheelR, -hw * 0.62],
-    [d.wheelR, 0],
-    [d.wheelR, hw * 0.62],
-    [d.wheelR * 0.985, hw * 0.87],
-    [d.wheelR * 0.90, hw],
-    [d.rimR + (d.wheelR - d.rimR) * 0.28, hw * 0.97],
-    [d.rimR * 0.99, hw * 0.80]
-  ];
+  const profilePts: Array<[number, number]> = ctx.kaze
+    ? [
+        [d.rimR * 0.99, -hw * 0.80],
+        [d.rimR + (d.wheelR - d.rimR) * 0.16, -hw * 0.93],
+        [d.rimR + (d.wheelR - d.rimR) * 0.34, -hw * 0.995],
+        [d.wheelR * 0.915, -hw],
+        [d.wheelR * 0.962, -hw * 0.945],
+        [d.wheelR * 0.992, -hw * 0.82],
+        [d.wheelR, -hw * 0.62],
+        [d.wheelR * 1.002, -hw * 0.30],
+        [d.wheelR * 1.002, 0],
+        [d.wheelR * 1.002, hw * 0.30],
+        [d.wheelR, hw * 0.62],
+        [d.wheelR * 0.992, hw * 0.82],
+        [d.wheelR * 0.962, hw * 0.945],
+        [d.wheelR * 0.915, hw],
+        [d.rimR + (d.wheelR - d.rimR) * 0.34, hw * 0.995],
+        [d.rimR + (d.wheelR - d.rimR) * 0.16, hw * 0.93],
+        [d.rimR * 0.99, hw * 0.80]
+      ]
+    : [
+        [d.rimR * 0.99, -hw * 0.80],
+        [d.rimR + (d.wheelR - d.rimR) * 0.28, -hw * 0.97],
+        [d.wheelR * 0.90, -hw],
+        [d.wheelR * 0.985, -hw * 0.87],
+        [d.wheelR, -hw * 0.62],
+        [d.wheelR, 0],
+        [d.wheelR, hw * 0.62],
+        [d.wheelR * 0.985, hw * 0.87],
+        [d.wheelR * 0.90, hw],
+        [d.rimR + (d.wheelR - d.rimR) * 0.28, hw * 0.97],
+        [d.rimR * 0.99, hw * 0.80]
+      ];
+  const tireSegments = ctx.kaze ? [64, 52, 28][ctx.lod] : [40, 34, 26][ctx.lod];
   const tire = new THREE.LatheGeometry(
-    profilePts.map(([r, y]) => new THREE.Vector2(r, y)), 40);
+    profilePts.map(([r, y]) => new THREE.Vector2(r, y)), tireSegments);
   tire.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2));
   c.add("tire", tire);
   // Raised sidewall ring on the outer face.
@@ -2382,20 +3933,34 @@ function buildWheel(
 
   // Spokes per design: twin five, split Y, twisted five or thick star.
   const spokeStyle = {
-    twin5: { pairs: 5, pairGap: 0.135, w0: 0.026, w1: 0.019, depth: 0.042, twist: 0 },
+    twin5: ctx.kaze
+      ? { pairs: 5, pairGap: 0.128, w0: 0.031, w1: 0.021, depth: 0.050, twist: 0 }
+      : { pairs: 5, pairGap: 0.135, w0: 0.026, w1: 0.019, depth: 0.042, twist: 0 },
     splitY: { pairs: 5, pairGap: 0.165, w0: 0.020, w1: 0.013, depth: 0.038, twist: 0 },
     twist5: { pairs: 5, pairGap: 0, w0: 0.052, w1: 0.027, depth: 0.046, twist: 0.38 },
     star5: { pairs: 5, pairGap: 0, w0: 0.058, w1: 0.034, depth: 0.052, twist: 0 }
   }[p.wheel];
   const shape = new THREE.Shape();
-  shape.moveTo(-spokeStyle.w0, 0.040);
-  shape.lineTo(spokeStyle.w0, 0.040);
-  shape.lineTo(spokeStyle.w1, d.rimR - 0.008);
-  shape.lineTo(-spokeStyle.w1, d.rimR - 0.008);
+  if (ctx.hero) {
+    // Tapered spoke with a waist, so each twin spoke catches a highlight
+    // along its edges instead of reading as a flat bar.
+    shape.moveTo(-spokeStyle.w0, 0.038);
+    shape.lineTo(spokeStyle.w0, 0.038);
+    shape.lineTo(spokeStyle.w0 * 0.78, d.rimR * 0.52);
+    shape.lineTo(spokeStyle.w1, d.rimR - 0.010);
+    shape.lineTo(-spokeStyle.w1, d.rimR - 0.010);
+    shape.lineTo(-spokeStyle.w0 * 0.78, d.rimR * 0.52);
+  } else {
+    shape.moveTo(-spokeStyle.w0, 0.040);
+    shape.lineTo(spokeStyle.w0, 0.040);
+    shape.lineTo(spokeStyle.w1, d.rimR - 0.008);
+    shape.lineTo(-spokeStyle.w1, d.rimR - 0.008);
+  }
   shape.closePath();
   const spokeBase = new THREE.ExtrudeGeometry(shape, {
     depth: spokeStyle.depth - 0.012, bevelEnabled: true,
-    bevelThickness: 0.006, bevelSize: 0.005, bevelSegments: 1, steps: 1
+    bevelThickness: 0.006, bevelSize: 0.005,
+    bevelSegments: ctx.hero ? 2 : 1, steps: 1
   });
   spokeBase.translate(0, 0, -spokeStyle.depth / 2);
   const spokeZ = side * (hw - 0.058);
@@ -2435,23 +4000,65 @@ function buildWheel(
       [d.rimR * 0.92, -0.03, side * (hw - 0.05)],
       [d.rimR * 0.99, -0.045, side * (hw - 0.028)], 0.006);
     // Brake disc with drilled face texture, spinning with the wheel.
-    addCylinder(c, "darkMetal", d.discR, d.discR, 0.026, "z",
-      [0, 0, side * (hw - 0.108)], [0, 0, 0], 32);
-    const discFace = new THREE.CircleGeometry(d.discR, 36);
+    addCylinder(c, ctx.kaze ? "disc" : "darkMetal", d.discR, d.discR, 0.026, "z",
+      [0, 0, side * (hw - 0.108)], [0, 0, 0], ctx.kaze ? 44 : 32);
+    const discFace = new THREE.CircleGeometry(d.discR, ctx.kaze ? seg(48, 20) : 36);
     if (side < 0) discFace.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI));
     c.add("disc", xform(discFace, [0, 0, side * (hw - 0.093)]));
   }
-  c.build(materials, spin, CAST_BUCKETS);
+  if (ctx.hero) buildKazeWheelDetail(c, ctx, front, side, tireW);
+  if (ctx.kaze && !ctx.detail) {
+    addCylinder(c, "matteVC", d.discR, d.discR, 0.024, "z",
+      [0, 0, side * (hw - 0.100)], [0, 0, 0], 26, false,
+      [1, 1, 1], 0x2e3339);
+  }
+  c.build(materials, spin, CAST_BUCKETS, remap);
 
-  if (ctx.detail) {
-    // Caliper stays with the upright while the disc spins past it.
+  if (ctx.kaze && !ctx.detail) {
     const cc = new Collector();
     const caliperX = (front ? -1 : 1) * d.discR * 0.80;
     addEllipsoid(cc, "caliper", [0.058, 0.092, 0.038],
       [caliperX, 0.035, side * (hw - 0.088)], [0, 0, front ? -0.18 : 0.18]);
-    addBox(cc, "caliper", [0.020, 0.10, 0.012],
-      [caliperX * 1.04, 0.035, side * (hw - 0.048)], [0, 0, front ? -0.18 : 0.18]);
-    cc.build(materials, steer, CAST_BUCKETS);
+    cc.build(materials, steer, CAST_BUCKETS, {
+      caliper: { bucket: "caliper", color: p.caliper }
+    });
+  }
+  if (ctx.detail) {
+    // Caliper stays with the upright while the disc spins past it.
+    const cc = new Collector();
+    const caliperX = (front ? -1 : 1) * d.discR * 0.80;
+    if (ctx.hero) {
+      // Sculpted caliper body with a bridge, piston caps and bleeder.
+      const tilt = front ? -0.18 : 0.18;
+      sideExtrude(cc, "caliper", [
+        [caliperX - 0.052, -0.055],
+        [caliperX + 0.045, -0.070],
+        [caliperX + 0.062, 0.010],
+        [caliperX + 0.048, 0.105],
+        [caliperX - 0.038, 0.125],
+        [caliperX - 0.062, 0.040]
+      ], side * (hw - 0.088), 0.072, 0.010);
+      addBox(cc, "caliper", [0.026, 0.13, 0.016],
+        [caliperX * 1.05, 0.035, side * (hw - 0.046)], [0, 0, tilt]);
+      for (const dy of [-0.028, 0.035, 0.095]) {
+        addCylinder(cc, "trimVC", 0.016, 0.016, 0.012, "z",
+          [caliperX + dy * tilt, dy, side * (hw - 0.048)],
+          [0, 0, 0], 14, false, [1, 1, 1], 0xd8dde2);
+      }
+      tubeBetween(cc, "trimVC",
+        [caliperX - 0.02, 0.125, side * (hw - 0.075)],
+        [caliperX - 0.035, 0.155, side * (hw - 0.065)],
+        0.006, 8, TRIM_STEEL);
+    } else {
+      addEllipsoid(cc, "caliper", [0.058, 0.092, 0.038],
+        [caliperX, 0.035, side * (hw - 0.088)], [0, 0, front ? -0.18 : 0.18]);
+      addBox(cc, "caliper", [0.020, 0.10, 0.012],
+        [caliperX * 1.04, 0.035, side * (hw - 0.048)], [0, 0, front ? -0.18 : 0.18]);
+    }
+    cc.build(materials, steer, CAST_BUCKETS, {
+      caliper: { bucket: "caliper", color: p.caliper },
+      trimVC: { bucket: "caliper" }
+    });
   }
   return { steer, spin, front, side };
 }
@@ -2478,11 +4085,87 @@ interface BuiltCar {
   profile: Profile;
 }
 
-function buildCar(spec: CarSpec, colorHex: number, ghost: boolean): BuiltCar {
+// Bucket remaps for the Kaze GT. Small trim buckets fold into the vertex
+// colored trimVC and matteVC targets with their original tints, and the
+// projector lens folds into the DRL material. This is what keeps the hero
+// car at or under forty draws while detail geometry grows. Other cars
+// build without a remap and keep their previous material groups.
+function kazeRemaps(profile: Profile): {
+  exterior: BucketRemap; cabin: BucketRemap; interior: BucketRemap;
+  steering: BucketRemap; wheel: BucketRemap;
+} {
+  const trim = (color: number): BucketRemapEntry => ({ bucket: "trimVC", color });
+  const matte = (color: number): BucketRemapEntry => ({ bucket: "matteVC", color });
+  return {
+    exterior: {
+      black: trim(TRIM_GLOSS), chrome: trim(TRIM_CHROME),
+      satin: trim(TRIM_SATIN), darkMetal: trim(TRIM_DARK_METAL),
+      exhaustMetal: trim(TRIM_STEEL), plate: trim(0xd9dde0),
+      accent: trim(profile.accent), amber: trim(TRIM_AMBER),
+      reflector: trim(0xa31620), matte: matte(MATTE_CAVITY),
+      headLens: { bucket: "drl" }
+    },
+    cabin: {
+      black: trim(TRIM_GLOSS), chrome: trim(TRIM_CHROME),
+      amber: trim(TRIM_AMBER), matte: trim(TRIM_GLOSS),
+      accent: trim(profile.accent)
+    },
+    interior: {
+      interior: matte(MATTE_CLOTH), black: matte(MATTE_SOFT),
+      matte: matte(MATTE_CAVITY), chrome: trim(TRIM_CHROME),
+      satin: trim(TRIM_SATIN),
+      accent: trim(profile.accent), darkMetal: trim(TRIM_DARK_METAL)
+    },
+    steering: {
+      interior: matte(MATTE_CLOTH), carbon: matte(0x191b1f),
+      black: matte(MATTE_SOFT), accent: trim(profile.accent),
+      chrome: trim(TRIM_CHROME), darkMetal: trim(TRIM_DARK_METAL)
+    },
+    wheel: {
+      darkMetal: { bucket: "rim" }, accent: { bucket: "rim" },
+      black: { bucket: "rim" }, chrome: { bucket: "rim" },
+      matteVC: { bucket: "tire" }
+    }
+  };
+}
+
+function buildCar(
+  spec: CarSpec, colorHex: number, ghost: boolean, lod: CarDetailLevel = 0
+): BuiltCar {
   const profile = profileFor(String(spec.id));
   const dims = computeDims(spec, profile);
-  const materials = makeMaterials(profile, colorHex, ghost);
-  const ctx: Ctx = { spec, p: profile, d: dims, detail: !ghost, glowPoints: [] };
+  const kaze = String(spec.id).toLowerCase().includes("kaze");
+  // Ghost cars always build at the Low tier with no interior, so a ghost
+  // never carries hero detail even if High was requested.
+  const effectiveLod: CarDetailLevel = ghost ? 2 : lod;
+  const materials = makeMaterials(profile, colorHex, ghost, kaze && !ghost);
+  const ctx: Ctx = {
+    spec, p: profile, d: dims,
+    detail: !ghost && effectiveLod < 2,
+    fine: !ghost && effectiveLod === 0,
+    lod: effectiveLod,
+    kaze,
+    hero: kaze && !ghost && effectiveLod === 0,
+    glowPoints: []
+  };
+  const remaps = kaze ? kazeRemaps(profile) : undefined;
+  segScale = (kaze
+    ? [0.85, 0.52, 0.30][effectiveLod]
+    : [1, 0.72, 0.5][effectiveLod]) * (ghost ? 0.72 : 1);
+  try {
+    return buildCarInner(ctx, materials, remaps, ghost);
+  } finally {
+    segScale = 1;
+  }
+}
+
+function buildCarInner(
+  ctx: Ctx,
+  materials: MaterialSet,
+  remaps: ReturnType<typeof kazeRemaps> | undefined,
+  ghost: boolean
+): BuiltCar {
+  const { spec, p: profile, d: dims } = ctx;
 
   const bodyRoot = new THREE.Group();
   bodyRoot.name = typeof spec.name === "string" ? spec.name : String(spec.id);
@@ -2496,15 +4179,16 @@ function buildCar(spec: CarSpec, colorHex: number, ghost: boolean): BuiltCar {
   buildRear(exteriorCollector, ctx);
   buildSides(exteriorCollector, ctx);
   buildTop(exteriorCollector, ctx);
-  // Headlight glow quads, additive and depth sorted last.
-  if (!ghost) {
+  // Headlight glow quads, additive and depth sorted last. Low tier drops
+  // the glow mesh entirely and relies on the emissive lamp materials.
+  if (!ghost && ctx.lod < 2) {
     for (const point of ctx.glowPoints) {
       const quad = new THREE.CircleGeometry(0.085, 18);
       quad.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI / 2));
       exteriorCollector.add("glow", xform(quad, point));
     }
   }
-  const exteriorMeshes = exteriorCollector.build(materials.byBucket, exterior, CAST_BUCKETS);
+  const exteriorMeshes = exteriorCollector.build(materials.byBucket, exterior, CAST_BUCKETS, remaps?.exterior);
   const lensMesh = exteriorMeshes.get("lensClear");
   if (lensMesh) lensMesh.renderOrder = 5;
   const glowMesh = exteriorMeshes.get("glow") ?? null;
@@ -2514,7 +4198,7 @@ function buildCar(spec: CarSpec, colorHex: number, ghost: boolean): BuiltCar {
   const cabinGroup = new THREE.Group();
   const cabinCollector = new Collector();
   buildGreenhouse(cabinCollector, ctx);
-  const cabinMeshes = cabinCollector.build(materials.byBucket, cabinGroup, CAST_BUCKETS);
+  const cabinMeshes = cabinCollector.build(materials.byBucket, cabinGroup, CAST_BUCKETS, remaps?.cabin);
   const glassMesh = cabinMeshes.get("glass") ?? null;
   if (glassMesh) glassMesh.renderOrder = 4;
   chassis.add(cabinGroup);
@@ -2525,11 +4209,15 @@ function buildCar(spec: CarSpec, colorHex: number, ghost: boolean): BuiltCar {
   if (!ghost) {
     const interiorCollector = new Collector();
     const steering = buildInterior(interiorCollector, ctx);
-    const interiorMeshes = interiorCollector.build(materials.byBucket, interiorGroup, CAST_BUCKETS);
+    // Hero interior does not cast shadows: cabin self shadowing is not
+    // visible through the glass and the shadow pass stays cheaper.
+    const interiorMeshes = interiorCollector.build(
+      materials.byBucket, interiorGroup,
+      ctx.kaze ? NO_CAST : CAST_BUCKETS, remaps?.interior);
     headlinerMesh = interiorMeshes.get("headliner") ?? null;
     const sc = steering.userData.collector as Collector;
     steeringSpin = steering.userData.spin as THREE.Group;
-    sc.build(materials.byBucket, steeringSpin, CAST_BUCKETS);
+    sc.build(materials.byBucket, steeringSpin, ctx.kaze ? NO_CAST : CAST_BUCKETS, remaps?.steering);
     interiorGroup.add(steering);
   }
   chassis.add(interiorGroup);
@@ -2538,7 +4226,7 @@ function buildCar(spec: CarSpec, colorHex: number, ghost: boolean): BuiltCar {
   // Order matches the sim suspension corners: front left, front right,
   // rear left, rear right in sim terms, here z negative then positive.
   for (const [front, side] of [[true, -1], [true, 1], [false, -1], [false, 1]] as const) {
-    const wheel = buildWheel(ctx, materials.byBucket, front, side);
+    const wheel = buildWheel(ctx, materials.byBucket, front, side, remaps?.wheel);
     wheels.push(wheel);
     bodyRoot.add(wheel.steer);
   }
@@ -2598,6 +4286,7 @@ export class CarView {
   private spec: CarSpec;
   private colorHex: number;
   private ghost: boolean;
+  private detailLevel: CarDetailLevel = 0;
   private viewMode: CarViewMode = "exterior";
   private roll = 0;
   private pitch = 0;
@@ -2612,7 +4301,8 @@ export class CarView {
   constructor(
     specOrId?: CarSpec | CarId | string | boolean,
     colorHex?: number | boolean,
-    ghost = false
+    ghost = false,
+    detailLevel: CarDetailLevel = 0
   ) {
     // Boolean first argument keeps the old new CarView(true) ghost call
     // working while the new contract passes spec, color and ghost.
@@ -2625,6 +4315,7 @@ export class CarView {
       colorHex = undefined;
     }
     this.ghost = ghost;
+    this.detailLevel = detailLevel;
     this.spec = resolveSpec(specOrId);
     this.colorHex = typeof colorHex === "number" ? colorHex : specColor(this.spec);
     this.blobMaterial = new THREE.MeshBasicMaterial({
@@ -2633,7 +4324,7 @@ export class CarView {
     this.blobShadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.blobMaterial);
     this.blobShadow.rotation.x = -Math.PI / 2;
     this.blobShadow.renderOrder = 2;
-    this.built = buildCar(this.spec, this.colorHex, this.ghost);
+    this.built = buildCar(this.spec, this.colorHex, this.ghost, this.detailLevel);
     this.group.add(this.built.bodyRoot);
     this.refreshBlob();
     this.applyViewMode();
@@ -2642,16 +4333,66 @@ export class CarView {
   setCar(specOrId: CarSpec | CarId | string, colorHex?: number): void {
     this.spec = resolveSpec(specOrId);
     this.colorHex = typeof colorHex === "number" ? colorHex : specColor(this.spec);
-    const old = this.built;
-    this.group.remove(old.bodyRoot);
-    disposeBuilt(old);
-    this.built = buildCar(this.spec, this.colorHex, this.ghost);
-    this.group.add(this.built.bodyRoot);
+    this.rebuild();
     this.roll = 0;
     this.pitch = 0;
     this.heave = 0;
     this.flameIntensity = 0;
     this.refreshBlob();
+  }
+
+  /**
+   * Set the detail tier: 0 High, 1 Medium, 2 Low. The car is rebuilt at
+   * the new tier, so visible triangles and draws really drop at Medium
+   * and Low. Calling with the current level is a no-op, which makes it
+   * safe to drive from a quality setting or a distance check each frame.
+   * Ghost cars always build at Low with no interior, whatever level was
+   * requested. The requested level is kept and applies if the same view
+   * is later rebuilt as a non ghost through setCar on a fresh instance.
+   */
+  setDetailLevel(level: CarDetailLevel): void {
+    const next: CarDetailLevel = level === 1 || level === 2 ? level : 0;
+    if (next === this.detailLevel) return;
+    this.detailLevel = next;
+    this.rebuild();
+  }
+
+  getDetailLevel(): CarDetailLevel {
+    return this.detailLevel;
+  }
+
+  /** Tier actually built. Ghost cars report 2, the Low tier. */
+  getEffectiveDetailLevel(): CarDetailLevel {
+    return this.ghost ? 2 : this.detailLevel;
+  }
+
+  isGhost(): boolean {
+    return this.ghost;
+  }
+
+  getCarId(): string {
+    return String(this.spec.id);
+  }
+
+  /** Triangle and draw inventory for this view. See carViewStats. */
+  stats(): CarViewStats {
+    return carViewStats(this);
+  }
+
+  dispose(): void {
+    this.group.remove(this.built.bodyRoot);
+    disposeBuilt(this.built);
+    this.blobShadow.geometry.dispose();
+    this.blobMaterial.dispose();
+    if (this.blobTexture) this.blobTexture.dispose();
+  }
+
+  private rebuild(): void {
+    const old = this.built;
+    this.group.remove(old.bodyRoot);
+    disposeBuilt(old);
+    this.built = buildCar(this.spec, this.colorHex, this.ghost, this.detailLevel);
+    this.group.add(this.built.bodyRoot);
     this.applyViewMode();
   }
 
@@ -2753,7 +4494,7 @@ export class CarView {
     }
 
     if (!this.ghost) {
-      built.materials.tail.emissiveIntensity = 0.60 + clamp(brake, 0, 1) * 3.1;
+      built.materials.tail.emissiveIntensity = 0.95 + clamp(brake, 0, 1) * 3.4;
       built.materials.reverse.emissiveIntensity = state.forwardSpeed < -0.35 ? 2.4 : 0.06;
       built.materials.drl.emissiveIntensity = 1.9;
       built.materials.head.emissiveIntensity = 2.1;
@@ -2789,6 +4530,122 @@ export class CarView {
     const blobScale = 1 + clamp(-this.heave, -0.04, 0.07);
     this.blobShadow.scale.set(blobScale, blobScale, 1);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Geometry inventory. Counts meshes in the view group with a visible chain
+// from the group root, in the current view mode. The blob shadow lives
+// outside the group and is not counted. The exhaust flame group is hidden
+// unless a pop or nitro is active, so it is excluded from the visible
+// counts and included in the total counts. Shadow pass draws are not
+// counted; drawCalls is the main pass mesh count.
+// ---------------------------------------------------------------------------
+
+export interface CarViewStats {
+  carId: string;
+  ghost: boolean;
+  /** Requested detail level: 0 High, 1 Medium, 2 Low. */
+  detailLevel: CarDetailLevel;
+  /** Tier actually built. Ghost cars always build Low, level 2. */
+  effectiveDetailLevel: CarDetailLevel;
+  /** Triangles in meshes with a visible chain from the group root. */
+  triangles: number;
+  /** Visible meshes, one main pass draw each. */
+  drawCalls: number;
+  /** Triangles in every mesh in the group, visible or not. */
+  totalTriangles: number;
+  /** Every mesh in the group, visible or not. */
+  totalDrawCalls: number;
+  /** Visible triangles and draws keyed by bucket mesh name. */
+  byBucket: Record<string, { triangles: number; drawCalls: number }>;
+}
+
+export interface CarViewInventoryEntry {
+  high: CarViewStats;
+  medium: CarViewStats;
+  low: CarViewStats;
+  ghost: CarViewStats;
+}
+
+export type CarViewInventory = Record<string, CarViewInventoryEntry>;
+
+function meshTriangles(mesh: THREE.Mesh): number {
+  const geometry = mesh.geometry;
+  if (!geometry) return 0;
+  const count = geometry.index
+    ? geometry.index.count
+    : geometry.attributes.position?.count ?? 0;
+  return Math.round(count / 3);
+}
+
+/**
+ * Inventory one view, or the whole roster when called with no argument.
+ * Works headless: canvas textures are guarded, so a test or coordinator
+ * script can build views in Node and read real geometry counts.
+ */
+export function carViewStats(view: CarView): CarViewStats;
+export function carViewStats(): CarViewInventory;
+export function carViewStats(view?: CarView): CarViewStats | CarViewInventory {
+  if (!view) return carViewInventory();
+  const stats: CarViewStats = {
+    carId: view.getCarId(),
+    ghost: view.isGhost(),
+    detailLevel: view.getDetailLevel(),
+    effectiveDetailLevel: view.getEffectiveDetailLevel(),
+    triangles: 0,
+    drawCalls: 0,
+    totalTriangles: 0,
+    totalDrawCalls: 0,
+    byBucket: {}
+  };
+  view.group.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const triangles = meshTriangles(mesh);
+    stats.totalTriangles += triangles;
+    stats.totalDrawCalls += 1;
+    let visible = true;
+    let node: THREE.Object3D | null = mesh;
+    while (node && node !== view.group.parent) {
+      if (!node.visible) { visible = false; break; }
+      if (node === view.group) break;
+      node = node.parent;
+    }
+    if (!visible) return;
+    stats.triangles += triangles;
+    stats.drawCalls += 1;
+    const bucket = mesh.name || "unnamed";
+    const entry = stats.byBucket[bucket] ?? { triangles: 0, drawCalls: 0 };
+    entry.triangles += triangles;
+    entry.drawCalls += 1;
+    stats.byBucket[bucket] = entry;
+  });
+  return stats;
+}
+
+/**
+ * Build every car at High, Medium, Low and as a ghost, read the counts
+ * and dispose the builds. Intended for tests, budget checks and reports,
+ * not for per frame use.
+ */
+export function carViewInventory(
+  carIds: string[] = ["kaze-gt", "alpen-rs", "sakura-rz", "vulcano-v10"]
+): CarViewInventory {
+  const inventory: CarViewInventory = {};
+  for (const carId of carIds) {
+    const view = new CarView(carId);
+    const high = carViewStats(view);
+    view.setDetailLevel(1);
+    const medium = carViewStats(view);
+    view.setDetailLevel(2);
+    const low = carViewStats(view);
+    view.dispose();
+    const ghostView = new CarView(carId, undefined, true);
+    const ghost = carViewStats(ghostView);
+    ghostView.dispose();
+    inventory[carId] = { high, medium, low, ghost };
+  }
+  return inventory;
 }
 
 // ---------------------------------------------------------------------------
@@ -3010,7 +4867,7 @@ export class Effects {
 
     // Tire smoke from slip, handbrake and burnouts.
     let smokeRate = 0;
-    if (speed > 6 && state.skid > 0.18) smokeRate = state.skid * 95;
+    if (speed > 6 && state.skid > 0.18) smokeRate = state.skid * 68;
     if (handbrake && speed > 4) smokeRate = Math.max(smokeRate, 75);
     if (handbrake && speed <= 6 && Math.abs(state.forwardSpeed) > 1) smokeRate = Math.max(smokeRate, 50);
     this.smokeAcc += smokeRate * step * this.particleScale;
@@ -3020,15 +4877,15 @@ export class Effects {
       const front = state.skid > 0.55 && Math.random() < 0.30;
       const [x, z] = world(front ? d.frontX : d.rearX,
         this.spawnSide * d.track / 2 + (Math.random() - 0.5) * 0.16);
-      const shade = 0.78 + Math.random() * 0.14;
+      const shade = 0.60 + Math.random() * 0.13;
       this.smoke.spawn({
         x, y: state.y + 0.16, z,
         vx: -state.vx * 0.14 + rx * this.spawnSide * (0.4 + Math.random() * 0.7),
         vy: 0.7 + Math.random() * 0.9,
         vz: -state.vz * 0.14 + rz * this.spawnSide * (0.4 + Math.random() * 0.7),
         life: 0.8 + Math.random() * 0.8,
-        size: (0.34 + Math.random() * 0.26) * sizeScale,
-        growth: 1.55, alpha: 0.30,
+        size: (0.26 + Math.random() * 0.19) * sizeScale,
+        growth: 1.02, alpha: 0.16,
         r: shade, g: shade * 0.99, b: shade * 0.97,
         drag: 1.7, buoy: 0.9, gravity: 0
       });
@@ -3055,7 +4912,7 @@ export class Effects {
         vz: -state.vz * 0.20 + (Math.random() - 0.5) * 0.8,
         life: 1.0 + Math.random() * 0.9,
         size: (0.48 + Math.random() * 0.3) * sizeScale,
-        growth: 2.1, alpha: 0.34,
+        growth: 1.55, alpha: 0.22,
         r: dustColor[0] * vary, g: dustColor[1] * vary, b: dustColor[2] * vary,
         drag: 1.5, buoy: 0.55, gravity: 0
       });

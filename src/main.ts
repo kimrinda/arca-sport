@@ -31,7 +31,7 @@ import { TRACK_LENGTH, TRACK_SAMPLES, queryTrack, sampleAtDistance } from "./sim
 import { CarView, Effects } from "./render/carView.js";
 import { World } from "./render/world.js";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const params = new URLSearchParams(window.location.search);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -116,7 +116,7 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -131,9 +131,10 @@ if (world.environmentTexture) {
 }
 scene.add(world.group);
 
-let selectedSpec: CarSpec = getCarSpec(params.get("car") ?? localStorage.getItem("arca-sport-car"));
+let selectedSpec: CarSpec = getCarSpec(params.get("car") ?? "kaze-gt");
+const storedColor = localStorage.getItem(`arca-sport-color-${selectedSpec.id}`);
 let colorIndex = Math.max(0, Math.min(selectedSpec.colors.length - 1,
-  Number(params.get("color") ?? localStorage.getItem(`arca-sport-color-${selectedSpec.id}`) ?? 0) || 0));
+  Number(params.get("color") ?? storedColor ?? (selectedSpec.id === "kaze-gt" ? 2 : 0)) || 0));
 let runMode: RunMode = (["time", "drift", "free", "practice"].includes(params.get("mode") ?? "")
   ? params.get("mode") as RunMode : "time");
 let practiceSector = Math.max(0, Math.min(2, Number(params.get("sector") ?? 0) || 0));
@@ -190,7 +191,7 @@ let keyboardSteer = 0;
 const isTouchDevice = params.get("touch") === "1" || window.matchMedia("(pointer: coarse)").matches;
 document.body.classList.toggle("touch", isTouchDevice);
 
-const garageOrbit = { angle: 2.28, pitch: 0.19, distance: 8.4, dragging: false, lastX: 0, lastY: 0, idle: 0 };
+const garageOrbit = { angle: 2.62, pitch: 0.15, distance: 5.65, dragging: false, lastX: 0, lastY: 0, idle: 0 };
 
 function applyQuality(next: QualityName, persist = true): void {
   quality = next;
@@ -199,6 +200,8 @@ function applyQuality(next: QualityName, persist = true): void {
   if (persist) localStorage.setItem("arca-sport-quality", next);
   const profile = QUALITY_PROFILES[next];
   world.setQuality(profile);
+  carView.setDetailLevel(mode === "menu" ? 0 : next === "high" ? 0 : next === "medium" ? 1 : 2);
+  ghostView.setDetailLevel(2);
   effects.setParticleScale(profile.particleScale);
   document.body.classList.toggle("post-low", profile.postTier === 0);
   governor.reset();
@@ -341,7 +344,7 @@ window.addEventListener("pointermove", (event) => {
 window.addEventListener("pointerup", () => { garageOrbit.dragging = false; });
 canvas.addEventListener("wheel", (event) => {
   if (mode !== "menu") return;
-  garageOrbit.distance = THREE.MathUtils.clamp(garageOrbit.distance + Math.sign(event.deltaY) * 0.7, 6.2, 14);
+  garageOrbit.distance = THREE.MathUtils.clamp(garageOrbit.distance + Math.sign(event.deltaY) * 0.7, 5.4, 12);
 }, { passive: true });
 
 /* Run flow */
@@ -688,7 +691,7 @@ const desiredTarget = new THREE.Vector3();
 function snapCameraBehindCar(): void {
   const fx = Math.cos(renderCar.yaw);
   const fz = Math.sin(renderCar.yaw);
-  cameraPosition.set(renderCar.x - fx * 8.6, renderCar.y + 2.9, renderCar.z - fz * 8.6);
+  cameraPosition.set(renderCar.x - fx * 7.6, renderCar.y + 2.55, renderCar.z - fz * 7.6);
   cameraTarget.set(renderCar.x + fx * 9, renderCar.y + 1.0, renderCar.z + fz * 9);
 }
 
@@ -702,7 +705,7 @@ function updateCamera(dt: number): void {
 
   if (mode === "menu") {
     garageOrbit.idle += dt;
-    if (!garageOrbit.dragging && garageOrbit.idle > 2.5) garageOrbit.angle += dt * 0.14;
+    if (!garageOrbit.dragging && garageOrbit.idle > 6) garageOrbit.angle += dt * 0.07;
     const angle = renderCar.yaw + garageOrbit.angle;
     const horizontal = Math.cos(garageOrbit.pitch) * garageOrbit.distance;
     desiredCamera.set(
@@ -712,7 +715,7 @@ function updateCamera(dt: number): void {
     );
     // Shift the look target toward the garage panel so the hero car sits
     // in the open left half of the frame on wide screens.
-    const shift = window.innerWidth > 900 ? 1.7 : 0;
+    const shift = window.innerWidth > 1100 ? 1.15 : window.innerWidth > 760 ? 0.7 : 0;
     const camRightX = Math.sin(angle);
     const camRightZ = -Math.cos(angle);
     desiredTarget.set(
@@ -720,7 +723,7 @@ function updateCamera(dt: number): void {
       renderCar.y + 0.62,
       renderCar.z + camRightZ * shift
     );
-    camera.fov = THREE.MathUtils.lerp(camera.fov, 54, 1 - Math.exp(-dt * 2.5));
+    camera.fov = THREE.MathUtils.lerp(camera.fov, 50, 1 - Math.exp(-dt * 2.5));
   } else if (cameraMode === 2 || cameraMode === 3 || cameraMode === 4) {
     const cockpitEye: Record<string, [number, number]> = {
       "kaze-gt": [-0.52, 1.13], "alpen-rs": [-0.50, 1.13],
@@ -751,20 +754,20 @@ function updateCamera(dt: number): void {
     while (angleDelta > Math.PI) angleDelta -= Math.PI * 2;
     while (angleDelta < -Math.PI) angleDelta += Math.PI * 2;
     const followAngle = renderCar.yaw + THREE.MathUtils.clamp(angleDelta, -0.74, 0.74) * 0.60;
-    const distance = (cameraMode === 1 ? 12.6 : 8.4) + Math.min(3.8, speed * 0.068);
-    const height = (cameraMode === 1 ? 4.9 : 2.85) + Math.min(0.95, speed * 0.016);
+    const distance = (cameraMode === 1 ? 11.2 : 6.8) + Math.min(2.6, speed * 0.048);
+    const height = (cameraMode === 1 ? 4.4 : 2.3) + Math.min(0.7, speed * 0.012);
     desiredCamera.set(
       renderCar.x - Math.cos(followAngle) * distance,
       renderCar.y + height,
       renderCar.z - Math.sin(followAngle) * distance
     );
-    const lookAhead = 7 + Math.min(19, speed * 0.44);
+    const lookAhead = 5.5 + Math.min(17, speed * 0.40);
     desiredTarget.set(
       renderCar.x + Math.cos(followAngle) * lookAhead,
-      renderCar.y + 1.02,
+      renderCar.y + 0.92,
       renderCar.z + Math.sin(followAngle) * lookAhead
     );
-    const targetFov = 61 + Math.min(11, speed * 0.20) + (renderCar.nitroActive ? 3 : 0);
+    const targetFov = 59 + Math.min(10, speed * 0.19) + (renderCar.nitroActive ? 3 : 0);
     camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 3.2));
   }
 
@@ -867,12 +870,13 @@ function placeStagingView(): void {
   if (!view) return;
   const fractions: Record<string, number> = {
     spawn: 0, harbor: 0.055, bridge: 0.205, forest: 0.52, switchback: 0.52,
-    hairpin: 0.605, drift: 0.605, coast: 0.86, cockpit: 0.03, touch: 0.02, results: 0
+    approach: 0.548, hairpin: 0.605, apex: 0.605, drift: 0.605, exit: 0.668,
+    coast: 0.86, cockpit: 0.605, touch: 0.585, results: 0, garage: 0
   };
   const fraction = fractions[view] ?? 0;
   resetCarToStation(car, TRACK_LENGTH * fraction);
   const sample = sampleAtDistance(TRACK_LENGTH * fraction);
-  if (view === "drift" || view === "hairpin") {
+  if (view === "drift" || view === "hairpin" || view === "apex") {
     car.yaw = sample.heading + 0.46;
     car.vx = Math.cos(sample.heading) * 23;
     car.vz = Math.sin(sample.heading) * 23;
@@ -888,15 +892,17 @@ function placeStagingView(): void {
   previousCar = cloneCarState(car);
   renderCar = cloneCarState(car);
   const side = view === "spawn" || view === "harbor" ? 1 : -1;
+  const back = view === "approach" || view === "exit" ? 8.4 : 7.4;
+  const lateral = view === "approach" || view === "exit" ? 3.4 : 4.4;
   cameraPosition.set(
-    car.x - Math.cos(sample.heading) * 11 + sample.nx * side * 5.5,
-    car.y + 3.4,
-    car.z - Math.sin(sample.heading) * 11 + sample.nz * side * 5.5
+    car.x - Math.cos(sample.heading) * back + sample.nx * side * lateral,
+    car.y + 2.85,
+    car.z - Math.sin(sample.heading) * back + sample.nz * side * lateral
   );
   cameraTarget.set(
-    car.x + Math.cos(sample.heading) * 16,
-    car.y + 1.2,
-    car.z + Math.sin(sample.heading) * 16
+    car.x + Math.cos(sample.heading) * 15,
+    car.y + 1.05,
+    car.z + Math.sin(sample.heading) * 15
   );
   if (view === "results") {
     mode = "results";
@@ -919,7 +925,8 @@ applyQuality(quality, false);
 refreshGarage();
 resetCarAtStart();
 placeStagingView();
-if (params.get("autostart") === "1" || params.get("view") === "cockpit" || params.get("view") === "touch") {
+const stagingView = params.get("view");
+if (params.get("autostart") === "1" || (stagingView && stagingView !== "garage" && stagingView !== "results")) {
   mode = "playing";
   document.body.classList.add("playing");
   menu.classList.add("hidden");
@@ -1037,6 +1044,12 @@ function frame(now: number): void {
 
   const renderStart = performance.now();
   renderer.render(scene, camera);
+  if (frameCount % 20 === 0) {
+    document.body.dataset.arcaDrawCalls = String(renderer.info.render.calls);
+    document.body.dataset.arcaTriangles = String(renderer.info.render.triangles);
+    document.body.dataset.arcaRenderWidth = String(renderer.domElement.width);
+    document.body.dataset.arcaRenderHeight = String(renderer.domElement.height);
+  }
   renderMs = renderMs * 0.85 + (performance.now() - renderStart) * 0.15;
   updatePerf();
   if (firstFrame) {

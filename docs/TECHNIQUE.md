@@ -1,16 +1,19 @@
 # Technique notes
 
-How Arca Sport 0.2.0 Alpha is built, and which general techniques it uses.
+How Arca Sport 0.3.0 Fidelity Slice Alpha is built, and which general techniques it uses.
 Everything shipped is original code and procedural assets written for this
 project. No third party game code, models, textures, audio, track layout,
 or brand identity is used.
 
 ## Scope discipline
 
-One circuit, one sun direction, one lighting condition, four cars. Cost is
-moved into precomputation and batching instead of raw triangle count, so a
-phone browser can hold the frame. The whole download is under 1 MB because
-geometry and textures are generated at startup from compact parameters.
+One circuit, one sun direction, one lighting condition, four cars. Version
+0.3.0 narrows the fidelity budget further: one hero car, the Kaze GT, and one
+600 meter sector, the lighthouse hairpin from track fraction 0.4805 to
+0.7295. Cost is moved into authored textures, precomputation, instancing,
+and batching instead of spreading triangles over the whole circuit. The
+production dist is about 9.5 MB, including 8,555,642 bytes of original
+offline generated WebP textures.
 
 ## Spline as source of truth
 
@@ -33,29 +36,34 @@ paint, repair patches, cracks, and reflective puddles are separate decals.
 
 ## Vegetation and props
 
-Broadleaf trees are bent trunks with structural branches and clustered
-noise displaced canopy masses. Pines are tall trunks with layered drooping
-branch whorls. Palms are segmented curved trunks with ribbon fronds. There
-are no plain cone trees. Species geometry is merged once and instanced per
-region chunk, with a far canopy silhouette level of detail at the same
-positions, grass tufts and flowers only in the nearest chunks, and wind
-sway in the vertex shader with per instance phase. Guardrails, tire
-stacks, cones, signs, containers, and rocks are instanced or merged per
-chunk. Chunk visibility follows the car with quality scaled radii.
+Broadleaf trees use branched trunks with bark texture and multi layer alpha
+card canopies. Pines use trunks, branch arms, crossed needle whorl cards,
+and skirt cards. Palms use curved trunks with alpha crown cards. Shrubs,
+ferns, and grass tufts are alpha cards with wind sway, planting masks,
+contact shade, and far impostors matched in brightness and coverage. There
+are no plain blob canopies and no plain Christmas tree pines in the slice.
+Species geometry is instanced per region chunk. Guardrails use a W beam
+profile with posts and reflectors. Tire walls, chevrons, kilometer boards,
+signs, rocks, crates, and barrels are instanced or merged. Chunk visibility
+follows the car with quality scaled radii, and Low truncates backdrop
+vegetation before hero planting near the apex.
 
 ## Cars
 
-Each car is a lofted body shell (56 sections, 23 point ring with a shoulder
-crease) plus a separate greenhouse loft, merged detail parts per material:
-splitter, intakes, grille with painted mesh texture, projector headlights
-with daytime running light signatures, taillight signatures, diffuser,
-exhausts, wing or ducktail, mirrors, door shut lines, and a full interior
-with a steering wheel that follows steer angle. Paint is a physical
-clearcoat material with a subtle flake normal map and environment
-reflection. Wheels have lathe tires with tread texture, distinct spoke
-designs per car, brake discs and calipers, Ackermann steering, camber, and
-per corner suspension travel. Body roll, pitch, squat, and dive are driven
-by simulation state.
+Each car is a lofted body shell plus a separate greenhouse loft, with detail
+parts merged per material. The Kaze GT is the hero build: sculpted fender
+flare, haunch, and door scallop fields drive both the loft and attached
+panels; layered intake, splitter, projector headlight housings, dark rear
+fascia, quad ring taillights, diffuser fins, quad exhausts, swan neck wing,
+mirrors, handles, fuel door, wiper, glass seals, and a calmer cockpit are
+merged into 39 High draws at 106,770 triangles. Medium is 45,945 triangles,
+Low is 23,992, and the ghost is 21,902, with the rear signature kept at
+every tier. The other three cars keep their earlier construction and only
+receive global material, lighting, smoke, and camera lifts. Paint is a
+physical clearcoat material with flake, orange peel, carbon weave, tinted
+glass, rubber, exhaust metal, and lamp lens materials. Wheels have tread
+blocks, sidewall detail, beveled spokes, drilled or slotted brake discs,
+calipers, arch liners, Ackermann steering, camber, and suspension travel.
 
 ## Physics
 
@@ -92,9 +100,28 @@ per car, ready for a future replay verifier.
 
 High targets 1920 px render width with a stepped governor to 1600 and
 1440, Medium 1600, Low 1280. One directional shadow with a texel snapped
-camera following the car and a caster whitelist. Regional instancing and
-chunk culling keep staging near 190 draw calls and 314k triangles on Low
-at spawn in software rendering. Quality tiers change shadow, vegetation,
-grass, draw distance, reflection detail, post, particles, and anisotropy
-together. No full screen temporal post stack and no planar reflection pass,
-both too expensive for the target phones.
+camera following the car and a caster whitelist. Staging at the hairpin
+apex measures 235 draws and about 701k triangles on High, and 174 draws and
+about 336k triangles on Low, in software rendering. Approach High is 231
+draws and about 712k triangles; exit High is 228 draws and about 621k.
+Quality tiers change car detail, shadow, vegetation, grass, draw distance,
+reflection detail, post, particles, alpha to coverage, and anisotropy
+together. Slice textures use mipmaps and quality scaled anisotropy, load
+asynchronously over canvas fallbacks, and dispose the fallback GPU
+allocation before replacing it with a larger authored image. No full screen
+temporal post stack and no planar reflection pass, both too expensive for
+the target phones. These are budget measurements, not device FPS claims.
+
+
+## Fidelity slice asset route
+
+`tools/generate_slice_textures.py` paints twenty one original WebP textures
+with Python and Pillow: asphalt, cliff, and ground color, normal, and
+roughness sets; bark; canopy, pine, palm, shrub, and grass alpha cards;
+cottage facade and roof; tire wall; sign atlas; carbon; and lamp lens. The
+set totals 8,555,642 bytes and 29.884 megapixels before mipmaps. The
+manifest records dimensions, bytes, hashes, and usage, and
+`docs/LICENSES.md` records every file. This is deliberately below a desktop
+photoreal texture budget: the target is a phone browser at High quality, so
+geometry, planting density, cliff faces, and material contrast carry the
+frame before raw texture residency.

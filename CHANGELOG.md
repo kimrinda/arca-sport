@@ -2,6 +2,64 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.3.0] - 2026-12-25
+
+Fidelity slice alpha candidate. This release deliberately spends the asset
+budget on one hero car and one 600 meter sector instead of spreading a thin
+upgrade over the whole game.
+
+### Added
+
+- Kaze GT hero rebuild: sculpted fender flare and haunch, layered front
+  intake and splitter, projector headlight housings, dark rear fascia with
+  quad ring taillights, diffuser fins, larger quad exhausts, swan neck wing
+  with endplates, detailed wheels and brakes, calmer cockpit, clearcoat
+  paint, carbon, glass, rubber, and lamp materials. Inventory is 106,770
+  triangles and 39 draws on High, 45,945 on Medium, 23,992 on Low, and
+  21,902 as a ghost.
+- Lighthouse hairpin fidelity slice from track fraction 0.4805 to 0.7295,
+  centered at 0.605, exactly 600 meters of the 2,409 meter circuit. The
+  sector gains authored asphalt, gravel, cliff, ground, bark, foliage,
+  facade, roof, tire wall, carbon, lamp, and sign textures; near vertical
+  cliff cut faces with ledges and talus; alpha card broadleaf, pine, palm,
+  shrub, fern, and grass; drainage, curbs, tire marks, puddles, canopy
+  shade, guardrail and reflector detail, chevrons, kilometer boards,
+  lighthouse path, keeper cottage, layby, crates, and barrels.
+- Original offline texture pipeline in `tools/generate_slice_textures.py`.
+  Twenty one WebP files total 8,555,642 bytes and 29.884 megapixels before
+  mipmaps, with a manifest and a per file licence ledger. Runtime canvas
+  fallbacks remain if a file cannot load.
+- Garage defaults to the Kaze GT in Crimson Gale with a larger rear three
+  quarter frame and a slimmer panel. Chase camera sits closer, cockpit
+  steering wheel size and color are corrected, and drift smoke is smaller
+  and less opaque.
+
+### Changed
+
+- Vegetation no longer uses plain blob canopies or plain Christmas tree
+  pines. Alpha cards, branched trunks, wind sway, planting masks, contact
+  shade, and far impostors carry the slice and lift the rest of the circuit.
+- Sky, fog, hemisphere fill, cliff, road, guardrail, and foliage colors were
+  retuned after five screenshot rounds. A daytime lighthouse beam cone that
+  read as a translucent diagonal beam was removed from the daylight frame.
+- Staging inventory at the hairpin apex is 235 draws and about 701k
+  triangles on High, and 174 draws and about 336k triangles on Low, in
+  software rendering. Production dist is about 9.5 MB.
+- Tests grow from 27 to 30 with slice range, texture manifest and licence
+  ledger, and Kaze GT inventory budget checks. AI full laps and drift catch
+  remain covered for every car.
+
+### Notes
+
+- Alpha candidate, not a clean alpha and not photoreal. The Kaze GT and
+  lighthouse hairpin sector are the fidelity slice; the other three cars and
+  sectors outside the hairpin remain older and simpler. Exit and garage
+  environment frames are weaker than approach and apex.
+- Poco X6 Pro High 60 FPS, p95 frame time, governor recovery, thermals,
+  Infinix Low, touch feel, handling feel, audio fatigue, and Windows feel
+  still need device playtesting. Staging numbers are budget evidence, not
+  device FPS claims.
+
 ## [0.2.0] - 2026-12-25
 
 Alpha candidate. The 0.1.0 prototype car and circuit presentation are

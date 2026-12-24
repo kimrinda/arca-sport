@@ -10,10 +10,10 @@ circuit that starts at a small harbor, crosses a tied arch estuary bridge,
 climbs basalt switchbacks through coffee and pine highland, rounds a
 lighthouse hairpin, and drops back to the rocky coast.
 
-![Arca Sport garage with a hero car at the Karang Selatan start line](docs/images/garage.jpg)
+![Kaze GT at the lighthouse hairpin fidelity slice](docs/images/hairpin.jpg)
 
-Staging capture with software rendering at Low quality. Device performance
-is measured separately with the in game performance overlay.
+Staging capture with software rendering. Device performance is measured
+separately with the in game performance overlay.
 
 ## The cars
 
@@ -82,21 +82,29 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-One spline is the source of truth for the road ribbon, terrain grading,
-planting masks, barriers, signs, scoring, and the minimap. The road is a
-13 column ribbon with crown, ruts, banking, worn markings, and baked edge
-shading. Vegetation is branched broadleaf, layered pine, and curved palm
-geometry instanced per region chunk with a far canopy level of detail,
-grass tufts near the road, and wind sway. The harbor, tied arch bridge,
-village, coffee terraces, and lighthouse are merged procedural geometry
-with canvas painted PBR textures and a readable sign atlas. Lighting is a
-fixed late afternoon sun with a texel snapped shadow camera that follows
-the car, baked ambient occlusion in vertex colors, an environment gradient
-for paint reflections, animated sea shader, and ACES tone mapping.
+Version 0.3.0 is a fidelity slice: the Kaze GT and the 600 meter lighthouse
+hairpin sector, track fraction 0.4805 to 0.7295, carry the new asset budget.
+The Kaze GT is 106,770 triangles and 39 draws on High, with Medium, Low, and
+ghost levels of detail. The hairpin gains authored WebP asphalt, gravel,
+cliff, ground, bark, foliage alpha cards, cottage facade, roof, tire wall,
+and sign textures, near vertical cliff cut faces with ledges and talus,
+drainage, curbs, tire marks, puddles, canopy shade, and denser planting.
+The other cars and sectors remain older and simpler by design until the
+slice proves itself on device.
 
-No model, texture, or audio files ship with the game. Cars, circuit,
-terrain, vegetation, buildings, signs, and sound are generated from
-original code at runtime. The production download is under 1 MB.
+One spline is the source of truth for the road ribbon, terrain grading,
+planting masks, barriers, signs, scoring, and the minimap. Vegetation uses
+branched trunks with alpha card canopies, pine whorls, palm crowns, shrubs,
+ferns, and grass tufts, instanced per region chunk with far impostors and
+wind sway. Lighting is a fixed late afternoon sun with a texel snapped
+shadow camera that follows the car, hemisphere and sky fill, baked ambient
+occlusion and canopy shade, environment reflections for paint, animated sea
+shader, and ACES tone mapping.
+
+All shipped assets are original. Twenty one slice textures are generated
+offline by `tools/generate_slice_textures.py` and recorded in
+[docs/LICENSES.md](docs/LICENSES.md). No downloaded models, textures, or
+audio files are used. Production dist is about 9.5 MB.
 
 ## Performance
 
@@ -110,9 +118,10 @@ particle density, and texture anisotropy together.
 - The design target is Poco X6 Pro High at a 60 FPS median with p95 frame
   time at or below 20 ms, Infinix Low stable above 30 FPS, and PC at
   60 FPS. Those are targets to verify on device, not measured claims.
-- Staging inventory at spawn is roughly 190 draw calls and 314k triangles
-  on Low in software rendering, with the world chunked so distant regions
-  and far canopy levels drop out of the frame.
+- Staging inventory at the hairpin apex is 235 draw calls and about 701k
+  triangles on High, and 174 draw calls and about 336k triangles on Low, in
+  software rendering. The world is chunked so distant regions and far
+  vegetation levels drop out of the frame.
 - Press O or use the garage button for the performance overlay: FPS, frame
   p50, p95, p99, simulation and submit milliseconds, draw calls, triangles,
   render size, governor scale, car, surface, speed, and slip angle.
@@ -128,11 +137,13 @@ npm run dev
 npm run build
 ```
 
-Tests cover car spec separation, AI full laps for all four cars, drift
+Thirty tests cover car spec separation, AI full laps for all four cars, drift
 initiation and catch, braking and top speed ordering, rear wheel drive
 versus all wheel drive behavior, gear shifts and exhaust pops, track
 query, lap sectors, drift scoring, ghost sampling, input recording round
-trip, run record sorting, deterministic simulation, and render scale math.
+trip, run record sorting, deterministic simulation, render scale math,
+hairpin slice range, texture manifest and licence ledger coverage, and
+Kaze GT triangle and draw inventory.
 
 Deployment uses GitHub Actions to test, build, and publish `dist` to
 GitHub Pages with Vite base `/arca-sport/`.
@@ -142,16 +153,18 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.2.0 is an alpha candidate: four cars, garage, four modes, local
-records and ghosts, results, five cameras, synth audio per engine, and a
-rebuilt circuit. There is no online leaderboard, traffic, damage model, or
-tuning parts yet. Visuals are stylized rather than photoreal, and handling
-feel, thermal behavior, and the 60 FPS High target still need Poco X6 Pro,
-Infinix, and Windows playtesting before this can be called a clean alpha.
+Version 0.3.0 is a fidelity slice alpha candidate, not a clean alpha. The
+Kaze GT and lighthouse hairpin sector are rebuilt first; the other three
+cars and the rest of the circuit are still the older presentation. There is
+no online leaderboard, traffic, damage model, or tuning parts yet. Visuals
+are stylized rather than photoreal, exit and garage environment frames are
+weaker than approach and apex, and Poco X6 Pro High 60 FPS, Infinix Low,
+thermals, touch feel, handling feel, and Windows feel still need device
+playtesting.
 
 ## Credits
 
 Arca Sport, Karang Selatan, Kaze GT, Alpen RS, Sakura RZ, and Vulcano V10
 are original. All shipped geometry, textures, signs, and audio are
-procedural and generated by this project. The only runtime dependency is
-Three.js.
+procedural and generated by this project, including the offline slice
+texture generator. The only runtime dependency is Three.js.

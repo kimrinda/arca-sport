@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync, statSync } from "node:fs";
 import test from "node:test";
 import {
   cloneCarState,
@@ -31,6 +32,7 @@ import {
   renderScaleForWidth
 } from "../src/sim/quality.js";
 import { TRACK_LENGTH, queryTrack, sampleAtDistance, sampleIndexAtDistance } from "../src/sim/track.js";
+import { carViewInventory } from "../src/render/carView.js";
 
 const idle: CarInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false };
 
@@ -526,4 +528,48 @@ test("render scale respects quality width targets and governor floor", () => {
   assert.equal(governor.scale, 0.75, "governor floor is the 1440 emergency step");
   for (let i = 0; i < 1800; i++) governor.update(8, 1 / 60);
   assert.equal(governor.scale, 1, "governor recovers to full width when frames are fast");
+});
+
+
+test("hairpin fidelity slice range is 600 meters around the lighthouse", () => {
+  const centerFraction = 0.605;
+  const startFraction = centerFraction - 300 / TRACK_LENGTH;
+  const endFraction = centerFraction + 300 / TRACK_LENGTH;
+  assert.ok(Math.abs((endFraction - startFraction) * TRACK_LENGTH - 600) < 0.001);
+  assert.ok(startFraction > 0.47 && startFraction < 0.49);
+  assert.ok(endFraction > 0.72 && endFraction < 0.74);
+});
+
+test("slice texture manifest stays inside the download budget and licence ledger", () => {
+  const manifest = JSON.parse(readFileSync("public/assets/slice/manifest.json", "utf8")) as {
+    generator: string;
+    totalBytes: number;
+    totalMegapixels: number;
+    files: Array<{ name: string; width: number; height: number; bytes: number; usage: string }>;
+  };
+  const ledger = readFileSync("docs/LICENSES.md", "utf8");
+  assert.equal(manifest.generator, "tools/generate_slice_textures.py");
+  assert.equal(manifest.files.length, 21);
+  assert.ok(manifest.totalBytes > 8_000_000 && manifest.totalBytes < 14_000_000);
+  assert.ok(manifest.totalMegapixels > 25 && manifest.totalMegapixels < 45);
+  let bytes = 0;
+  for (const file of manifest.files) {
+    assert.ok(file.width >= 512 && file.height >= 512, file.name);
+    assert.equal(statSync(`public/assets/slice/${file.name}`).size, file.bytes, file.name);
+    assert.ok(ledger.includes(file.name), `${file.name} missing from licence ledger`);
+    assert.ok(ledger.includes(`${file.width}x${file.height}`), `${file.name} dimensions missing`);
+    bytes += file.bytes;
+  }
+  assert.equal(bytes, manifest.totalBytes);
+});
+
+test("Kaze GT hero inventory fits the slice triangle and draw budget", () => {
+  const inventory = carViewInventory(["kaze-gt"])["kaze-gt"];
+  assert.ok(inventory.high.triangles >= 90_000 && inventory.high.triangles <= 120_000,
+    `Kaze High triangles ${inventory.high.triangles}`);
+  assert.ok(inventory.high.drawCalls <= 40, `Kaze High draws ${inventory.high.drawCalls}`);
+  assert.ok(inventory.medium.triangles < inventory.high.triangles * 0.55);
+  assert.ok(inventory.low.triangles < inventory.medium.triangles * 0.65);
+  assert.ok(inventory.ghost.triangles <= inventory.low.triangles);
+  assert.ok(inventory.ghost.drawCalls <= inventory.low.drawCalls);
 });

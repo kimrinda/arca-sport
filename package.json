@@ -18,5 +18,5 @@
     "test": "tsc -p tsconfig.test.json && node --test .test-dist/tests/sim.test.js"
   },
   "type": "module",
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

@@ -6,9 +6,9 @@ import * as THREE from "three";
 // gravel stones catch the late afternoon sun instead of reading as flat fill.
 
 export interface SurfaceSet {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
+  map: THREE.Texture;
+  roughnessMap: THREE.Texture;
+  normalMap: THREE.Texture;
 }
 
 export interface AtlasRect {
@@ -154,47 +154,59 @@ function blotches(p: Painter, count: number, color: string, minR: number, maxR: 
 }
 
 // Painted road furniture shared by asphalt and concrete. The road ribbon maps
-// u across 14.8 m, so the paved edge lines sit at u 0.125 and 0.875 and the
-// wheel polish bands near u 0.385 and 0.615. v tiles every 12 m of travel.
+// u across 14.8 m, so edge lines at plus and minus 5.32 m sit at u 0.1405
+// and 0.8595 and the wheel polish bands near u 0.385 and 0.615. v tiles
+// every 12 m of travel.
 function paintRoadMarkings(p: Painter, lineColor: string, dashColor: string): void {
   const s = p.size;
-  p.c.fillStyle = "rgba(12,13,14,0.20)";
-  p.c.fillRect(s * 0.335, 0, s * 0.10, s);
-  p.c.fillRect(s * 0.565, 0, s * 0.10, s);
-  p.r.fillStyle = "rgba(70,70,70,0.55)";
-  p.r.fillRect(s * 0.335, 0, s * 0.10, s);
-  p.r.fillRect(s * 0.565, 0, s * 0.10, s);
-  // Gravel shoulders outside the paint.
-  p.c.fillStyle = "#8a7558";
-  p.c.fillRect(0, 0, s * 0.115, s);
-  p.c.fillRect(s * 0.885, 0, s * 0.115, s);
-  speckle(p, 900, ["#a68d68", "#77644c", "#bfa57c", "#5f5142"], 1, 3.2, [0, 0, s * 0.115, s]);
-  speckle(p, 900, ["#a68d68", "#77644c", "#bfa57c", "#5f5142"], 1, 3.2, [s * 0.885, 0, s * 0.115, s]);
-  // Worn solid edge lines.
+  // Wheel polish as a soft gradient, wide and faint, so it never reads
+  // as two ruled dark stripes. Centers sit at u 0.385 and 0.615.
+  for (const cx of [0.385, 0.615]) {
+    const grad = p.c.createLinearGradient(s * (cx - 0.085), 0, s * (cx + 0.085), 0);
+    grad.addColorStop(0, "rgba(14,15,16,0)");
+    grad.addColorStop(0.5, "rgba(14,15,16,0.07)");
+    grad.addColorStop(1, "rgba(14,15,16,0)");
+    p.c.fillStyle = grad;
+    p.c.fillRect(s * (cx - 0.085), 0, s * 0.17, s);
+    const rough = p.r.createLinearGradient(s * (cx - 0.07), 0, s * (cx + 0.07), 0);
+    rough.addColorStop(0, "rgba(80,80,80,0)");
+    rough.addColorStop(0.5, "rgba(80,80,80,0.28)");
+    rough.addColorStop(1, "rgba(80,80,80,0)");
+    p.r.fillStyle = rough;
+    p.r.fillRect(s * (cx - 0.07), 0, s * 0.14, s);
+  }
+  // Gravel shoulders outside the paint, muted gray brown.
+  p.c.fillStyle = "#554e42";
+  p.c.fillRect(0, 0, s * 0.128, s);
+  p.c.fillRect(s * 0.872, 0, s * 0.128, s);
+  speckle(p, 1400, ["#665842", "#4a3f30", "#77664e", "#3d352a"], 0.5, 1.6, [0, 0, s * 0.128, s]);
+  speckle(p, 1400, ["#665842", "#4a3f30", "#77664e", "#3d352a"], 0.5, 1.6, [s * 0.872, 0, s * 0.128, s]);
+  // Worn solid edge lines at plus and minus 5.32 m (u 0.1405 and 0.8595),
+  // matching the geometry paint in the slice so lines do not double.
   p.c.fillStyle = lineColor;
-  p.c.fillRect(s * 0.118, 0, s * 0.014, s);
-  p.c.fillRect(s * 0.868, 0, s * 0.014, s);
+  p.c.fillRect(s * 0.1365, 0, s * 0.008, s);
+  p.c.fillRect(s * 0.8555, 0, s * 0.008, s);
   // Center dashes, two per tile.
   p.c.fillStyle = dashColor;
-  p.c.fillRect(s * 0.493, s * 0.04, s * 0.014, s * 0.34);
-  p.c.fillRect(s * 0.493, s * 0.54, s * 0.014, s * 0.34);
-  // Wear: knock the paint back with surface colored flecks.
-  p.c.globalAlpha = 0.5;
-  speckle(p, 500, ["#3c3f42", "#55534c"], 0.8, 2.2, [s * 0.11, 0, s * 0.03, s]);
-  speckle(p, 500, ["#3c3f42", "#55534c"], 0.8, 2.2, [s * 0.86, 0, s * 0.03, s]);
-  speckle(p, 260, ["#3c3f42", "#55534c"], 0.8, 2.0, [s * 0.485, 0, s * 0.03, s]);
+  p.c.fillRect(s * 0.496, s * 0.06, s * 0.008, s * 0.26);
+  p.c.fillRect(s * 0.496, s * 0.56, s * 0.008, s * 0.26);
+  // Wear: knock the paint back hard with surface colored flecks.
+  p.c.globalAlpha = 0.82;
+  speckle(p, 700, ["#36393d", "#4c4a44"], 0.8, 2.4, [s * 0.128, 0, s * 0.026, s]);
+  speckle(p, 700, ["#36393d", "#4c4a44"], 0.8, 2.4, [s * 0.847, 0, s * 0.026, s]);
+  speckle(p, 380, ["#36393d", "#4c4a44"], 0.8, 2.2, [s * 0.487, 0, s * 0.026, s]);
   p.c.globalAlpha = 1;
 }
 
 function buildAsphalt(anisotropy: number): SurfaceSet {
   return surfaceSet(512, 1101, anisotropy, 1.6, (p) => {
-    p.c.fillStyle = "#3b3e41";
+    p.c.fillStyle = "#30343a";
     p.c.fillRect(0, 0, p.size, p.size);
-    blotches(p, 26, "rgba(24,25,27,0.35)", 40, 130);
-    blotches(p, 18, "rgba(96,94,88,0.20)", 30, 90);
-    speckle(p, 5200, ["#44474a", "#33363a", "#4e5050", "#57544c", "#2c2f33"], 0.6, 1.6);
+    blotches(p, 22, "rgba(20,21,24,0.18)", 40, 130);
+    blotches(p, 16, "rgba(96,94,86,0.10)", 30, 90);
+    speckle(p, 9000, ["#3d4249", "#2a2e34", "#464b52", "#4a4740", "#23262b"], 0.4, 1.1);
     // Tar seams wandering along the direction of travel.
-    p.c.strokeStyle = "rgba(18,19,20,0.55)";
+    p.c.strokeStyle = "rgba(18,19,20,0.38)";
     p.h.strokeStyle = "rgba(40,40,40,0.8)";
     for (let i = 0; i < 7; i++) {
       let x = p.size * (0.18 + p.rng() * 0.64);
@@ -212,7 +224,7 @@ function buildAsphalt(anisotropy: number): SurfaceSet {
       p.c.stroke();
       p.h.stroke();
     }
-    paintRoadMarkings(p, "#ddd6c2", "#e3c26a");
+    paintRoadMarkings(p, "rgba(186,180,164,0.58)", "rgba(176,144,92,0.52)");
   });
 }
 
@@ -235,33 +247,60 @@ function buildConcrete(anisotropy: number): SurfaceSet {
     p.c.fillStyle = "rgba(70,70,64,0.5)";
     p.c.fillRect(p.size * 0.25, 0, 2, p.size);
     p.c.fillRect(p.size * 0.75, 0, 2, p.size);
-    paintRoadMarkings(p, "#e6dfca", "#e8e2d0");
+    paintRoadMarkings(p, "rgba(188,180,162,0.62)", "rgba(188,180,162,0.56)");
   });
 }
 
 function buildGravel(anisotropy: number): SurfaceSet {
-  return surfaceSet(512, 3303, anisotropy, 2.6, (p) => {
-    p.c.fillStyle = "#8d795c";
+  return surfaceSet(512, 3303, anisotropy, 1.05, (p) => {
+    p.c.fillStyle = "#6b6050";
     p.c.fillRect(0, 0, p.size, p.size);
-    blotches(p, 20, "rgba(104,86,62,0.35)", 40, 120);
-    // Packed wheel lines with a loose crown between them.
-    p.c.fillStyle = "rgba(96,80,58,0.55)";
-    p.c.fillRect(p.size * 0.32, 0, p.size * 0.13, p.size);
-    p.c.fillRect(p.size * 0.55, 0, p.size * 0.13, p.size);
-    p.h.fillStyle = "rgba(70,70,70,0.6)";
-    p.h.fillRect(p.size * 0.32, 0, p.size * 0.13, p.size);
-    p.h.fillRect(p.size * 0.55, 0, p.size * 0.13, p.size);
-    speckle(p, 5200, ["#b49b72", "#77644c", "#c9b183", "#5f5142", "#9c8663", "#6d6a63"], 1.2, 4.2);
-    speckle(p, 700, ["#d8c49a", "#4e4234"], 2.5, 5.5);
-    // Faint white edge stones instead of paint.
-    speckle(p, 420, ["#ddd6c2", "#c9c0a8"], 1.6, 3.4, [p.size * 0.105, 0, p.size * 0.035, p.size]);
-    speckle(p, 420, ["#ddd6c2", "#c9c0a8"], 1.6, 3.4, [p.size * 0.86, 0, p.size * 0.035, p.size]);
+    blotches(p, 22, "rgba(82,72,58,0.34)", 40, 120);
+    blotches(p, 14, "rgba(122,110,90,0.20)", 30, 90);
+    // Fine aggregate everywhere first, gray brown and muted. At road
+    // tile scale these radii land at 1 to 3 cm stones.
+    speckle(p, 15000, ["#7a6e5c", "#584e40", "#8a7c66", "#4c4438", "#6d6252", "#5f5c54"], 0.4, 1.15);
+    speckle(p, 2600, ["#94876e", "#40382e"], 0.8, 1.7);
+    // Compacted tire lines at the wheel bands: smoother, darker and
+    // flatter in the height field than the loose surface around them.
+    for (const cx of [0.385, 0.615]) {
+      const grad = p.c.createLinearGradient(p.size * (cx - 0.075), 0, p.size * (cx + 0.075), 0);
+      grad.addColorStop(0, "rgba(52,46,38,0)");
+      grad.addColorStop(0.5, "rgba(54,48,40,0.34)");
+      grad.addColorStop(1, "rgba(52,46,38,0)");
+      p.c.fillStyle = grad;
+      p.c.fillRect(p.size * (cx - 0.075), 0, p.size * 0.15, p.size);
+      const hg = p.h.createLinearGradient(p.size * (cx - 0.07), 0, p.size * (cx + 0.07), 0);
+      hg.addColorStop(0, "rgba(70,70,70,0)");
+      hg.addColorStop(0.5, "rgba(70,70,70,0.65)");
+      hg.addColorStop(1, "rgba(70,70,70,0)");
+      p.h.fillStyle = hg;
+      p.h.fillRect(p.size * (cx - 0.07), 0, p.size * 0.14, p.size);
+      // Polished compacted lines are a touch smoother to light.
+      p.r.fillStyle = "rgba(150,150,150,0.35)";
+      p.r.fillRect(p.size * (cx - 0.045), 0, p.size * 0.09, p.size);
+    }
+    // Loose crown between the tire lines stays paler and rougher.
+    const crown = p.c.createLinearGradient(p.size * 0.44, 0, p.size * 0.56, 0);
+    crown.addColorStop(0, "rgba(146,130,104,0)");
+    crown.addColorStop(0.5, "rgba(140,126,102,0.15)");
+    crown.addColorStop(1, "rgba(146,130,104,0)");
+    p.c.fillStyle = crown;
+    p.c.fillRect(p.size * 0.44, 0, p.size * 0.12, p.size);
+    speckle(p, 1600, ["#9a8a6e", "#6a5e4c"], 0.5, 1.3, [p.size * 0.45, 0, p.size * 0.10, p.size]);
+    // Edges blend into dirt and grass instead of ending at a ruled line.
+    for (const region of [[0, 0, p.size * 0.13, p.size], [p.size * 0.87, 0, p.size * 0.13, p.size]] as const) {
+      speckle(p, 1500, ["#5d6e42", "#6d7f4c", "#4c5c38", "#77664e"], 0.5, 1.6, [...region]);
+    }
+    // A few pale marker stones worn into the edge, small and sparse.
+    speckle(p, 260, ["#b8ae96", "#9c927c"], 0.7, 1.5, [p.size * 0.115, 0, p.size * 0.03, p.size]);
+    speckle(p, 260, ["#b8ae96", "#9c927c"], 0.7, 1.5, [p.size * 0.855, 0, p.size * 0.03, p.size]);
   });
 }
 
 function buildDirt(anisotropy: number): SurfaceSet {
   return surfaceSet(512, 4404, anisotropy, 2.2, (p) => {
-    p.c.fillStyle = "#7d5f42";
+    p.c.fillStyle = "#6d563e";
     p.c.fillRect(0, 0, p.size, p.size);
     blotches(p, 24, "rgba(94,68,44,0.4)", 40, 130);
     blotches(p, 12, "rgba(140,110,76,0.3)", 30, 90);
@@ -283,7 +322,7 @@ function buildDirt(anisotropy: number): SurfaceSet {
       p.r.fillStyle = "rgba(60,60,60,0.5)";
       p.r.fillRect(p.size * (cx - 0.035), 0, p.size * 0.07, p.size);
     }
-    speckle(p, 4200, ["#8f7050", "#684c34", "#a3805c", "#54402c", "#77644c"], 1, 3.6);
+    speckle(p, 7000, ["#7d6448", "#5c4630", "#8f7454", "#4c3a28", "#6a5a44"], 0.5, 1.9);
     // Grass flecks creeping in from the edges.
     speckle(p, 900, ["#5d7440", "#6d8548", "#4c6338"], 1, 3, [0, 0, p.size * 0.13, p.size]);
     speckle(p, 900, ["#5d7440", "#6d8548", "#4c6338"], 1, 3, [p.size * 0.87, 0, p.size * 0.13, p.size]);
@@ -293,18 +332,19 @@ function buildDirt(anisotropy: number): SurfaceSet {
 function buildGround(anisotropy: number): SurfaceSet {
   // Mostly luminance detail; biome color comes from terrain vertex colors.
   return surfaceSet(512, 5505, anisotropy, 1.8, (p) => {
-    p.c.fillStyle = "#b9bfae";
+    p.c.fillStyle = "#87976f";
     p.c.fillRect(0, 0, p.size, p.size);
-    blotches(p, 30, "rgba(140,150,120,0.35)", 40, 130);
-    blotches(p, 20, "rgba(210,205,180,0.30)", 30, 100);
-    speckle(p, 6000, ["#9aa58c", "#cdd2bd", "#8a9478", "#e2e0cc"], 0.8, 2.6);
+    blotches(p, 34, "rgba(58,80,50,0.44)", 40, 130);
+    blotches(p, 18, "rgba(158,152,112,0.18)", 30, 100);
+    blotches(p, 14, "rgba(44,62,42,0.36)", 24, 70);
+    speckle(p, 8000, ["#71855c", "#9cab84", "#5d7350", "#aab696"], 0.6, 2.0);
     // Short blade strokes.
     for (let i = 0; i < 2600; i++) {
       const x = p.rng() * p.size;
       const y = p.rng() * p.size;
       const len = 3 + p.rng() * 6;
       const lean = (p.rng() - 0.5) * 4;
-      p.c.strokeStyle = p.rng() < 0.5 ? "rgba(110,125,92,0.7)" : "rgba(190,198,168,0.7)";
+      p.c.strokeStyle = p.rng() < 0.5 ? "rgba(84,104,64,0.72)" : "rgba(148,160,120,0.62)";
       p.c.lineWidth = 1.2;
       p.c.beginPath();
       p.c.moveTo(x, y);
@@ -322,10 +362,10 @@ function buildGround(anisotropy: number): SurfaceSet {
 
 function buildRock(anisotropy: number): SurfaceSet {
   return surfaceSet(512, 6606, anisotropy, 3.0, (p) => {
-    p.c.fillStyle = "#6b6259";
+    p.c.fillStyle = "#7a7266";
     p.c.fillRect(0, 0, p.size, p.size);
     // Volcanic strata bands, slightly diagonal, wrapping in v.
-    const bands = ["#5d554d", "#776c60", "#4e4841", "#83766a", "#655a4e", "#57504a"];
+    const bands = ["#6d6458", "#8d8172", "#5f574e", "#9a8c78", "#776c5e", "#685e52"];
     let y = 0;
     let bi = 0;
     while (y < p.size) {
@@ -344,7 +384,7 @@ function buildRock(anisotropy: number): SurfaceSet {
       y += bh;
       bi++;
     }
-    speckle(p, 5200, ["#7d7266", "#4a443e", "#8d8072", "#3e3a35"], 1, 3.4);
+    speckle(p, 8000, ["#8d8172", "#5a534a", "#a2947e", "#4c463f"], 0.6, 2.2);
     // Fracture cracks.
     p.c.strokeStyle = "rgba(30,28,25,0.75)";
     p.h.strokeStyle = "rgba(30,30,30,0.9)";
@@ -368,7 +408,7 @@ function buildRock(anisotropy: number): SurfaceSet {
       p.h.stroke();
     }
     // Moss and lichen in the damp lower bands.
-    speckle(p, 800, ["#5d7440", "#71855a", "#a8b08a"], 1.4, 4, [0, p.size * 0.55, p.size, p.size * 0.45]);
+    speckle(p, 1400, ["#647c46", "#7d9464", "#aeb894"], 0.9, 2.8, [0, p.size * 0.45, p.size, p.size * 0.55]);
   });
 }
 
@@ -383,7 +423,7 @@ function buildBasalt(anisotropy: number): SurfaceSet {
       let x = row % 2 ? -40 : 0;
       while (x < p.size) {
         const w = 62 + p.rng() * 58;
-        const tone = 74 + Math.floor(p.rng() * 34);
+        const tone = 86 + Math.floor(p.rng() * 34);
         p.c.fillStyle = `rgb(${tone},${tone - 4},${tone - 10})`;
         p.c.fillRect(x + 3, row * rowH + 3, w - 6, rowH - 6);
         // Columnar vertical joints inside each block.
@@ -722,7 +762,7 @@ function buildAtlas(anisotropy: number): { texture: THREE.CanvasTexture; cells: 
     const c = cell("banner");
     ctx.fillStyle = "#10222b";
     ctx.fillRect(c.x, c.y, c.w, c.h);
-    ctx.fillStyle = "#f0b45c";
+    ctx.fillStyle = "#d99a4e";
     ctx.fillRect(c.x, c.y + c.h - 14, c.w, 8);
     ctx.fillRect(c.x, c.y + 6, c.w, 4);
     ctx.fillStyle = "#f4f1e6";
@@ -762,13 +802,13 @@ function buildAtlas(anisotropy: number): { texture: THREE.CanvasTexture; cells: 
 
   const chevron = (name: string, dir: number): void => {
     const c = cell(name);
-    ctx.fillStyle = "#17333d";
+    ctx.fillStyle = "#1a2e36";
     ctx.fillRect(c.x, c.y, c.w, c.h);
-    ctx.strokeStyle = "#f2e7c9";
-    ctx.lineWidth = 6;
+    ctx.strokeStyle = "#d5c9ac";
+    ctx.lineWidth = 5;
     ctx.strokeRect(c.x + 5, c.y + 5, c.w - 10, c.h - 10);
-    ctx.strokeStyle = "#ffb454";
-    ctx.lineWidth = 17;
+    ctx.strokeStyle = "#d99c4c";
+    ctx.lineWidth = 14;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     for (const off of [-30, 8]) {
@@ -788,7 +828,7 @@ function buildAtlas(anisotropy: number): { texture: THREE.CanvasTexture; cells: 
     const n = 4;
     for (let i = 0; i < n; i++) {
       for (let j = 0; j < n; j++) {
-        ctx.fillStyle = (i + j) % 2 ? "#191b1d" : "#ece7d8";
+        ctx.fillStyle = (i + j) % 2 ? "#2c2e30" : "#b3aea0";
         ctx.fillRect(c.x + (i * c.w) / n, c.y + (j * c.h) / n, c.w / n, c.h / n);
       }
     }
@@ -952,12 +992,12 @@ export function buildWorldTextures(anisotropy: number): WorldTextures {
 export function buildEnvironmentTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(512, 256);
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, "#4d84ad");
-  grad.addColorStop(0.38, "#9fc3d4");
-  grad.addColorStop(0.52, "#f2d9a8");
-  grad.addColorStop(0.56, "#c9b98f");
-  grad.addColorStop(0.72, "#5d6b4c");
-  grad.addColorStop(1, "#33392c");
+  grad.addColorStop(0, "#2f6cb2");
+  grad.addColorStop(0.38, "#8fc0dc");
+  grad.addColorStop(0.52, "#d3e4ec");
+  grad.addColorStop(0.56, "#a9bfb0");
+  grad.addColorStop(0.72, "#5c7050");
+  grad.addColorStop(1, "#2c3327");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
   // Sun sits west-southwest, matching the directional light azimuth.
@@ -981,4 +1021,305 @@ export function buildEnvironmentTexture(): THREE.CanvasTexture {
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   return texture;
+}
+
+// ---------------------------------------------------------------------------
+// Hairpin fidelity slice textures. Authored WebP files live under
+// public/assets/slice and load asynchronously. Every texture starts life
+// showing a procedural canvas fallback, so geometry never waits on the
+// network and a missing or failed file degrades to the canvas surface
+// instead of a blank or black material. Color and alpha maps are sRGB,
+// normal and roughness maps stay linear. Tiling sets repeat, cutout cards
+// and the sign board clamp.
+// ---------------------------------------------------------------------------
+
+export interface SliceTextures {
+  asphalt: SurfaceSet;
+  cliff: SurfaceSet;
+  ground: SurfaceSet;
+  bark: SurfaceSet;
+  canopy: THREE.Texture;
+  pine: THREE.Texture;
+  palm: THREE.Texture;
+  shrub: THREE.Texture;
+  grass: THREE.Texture;
+  facade: THREE.Texture;
+  roof: THREE.Texture;
+  tirewall: THREE.Texture;
+  signAtlas: THREE.Texture;
+  all: THREE.Texture[];
+  /** Resolves once every file has either loaded or fallen back. */
+  ready: Promise<{ loaded: string[]; fallback: string[] }>;
+}
+
+export const SLICE_TEXTURE_FILES = [
+  "asphalt-color.webp", "asphalt-normal.webp", "asphalt-rough.webp",
+  "cliff-color.webp", "cliff-normal.webp", "cliff-rough.webp",
+  "ground-color.webp", "ground-normal.webp",
+  "bark-color.webp", "bark-normal.webp",
+  "canopy-alpha.webp", "pine-alpha.webp", "palm-alpha.webp",
+  "shrub-alpha.webp", "grass-alpha.webp",
+  "facade-color.webp", "roof-color.webp", "tirewall-color.webp",
+  "sign-atlas.webp"
+] as const;
+
+type AlphaKind = "canopy" | "pine" | "palm" | "shrub" | "grass";
+
+// Procedural cutout foliage used until the authored alpha card arrives and
+// kept if it never does. Leaf clusters are painted with a dark underside and
+// warm lit tips so the fallback still reads as vegetation, not a green quad.
+function alphaFallbackCanvas(kind: AlphaKind, seed: number): HTMLCanvasElement {
+  const size = 512;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rng = mulberry(seed);
+  ctx.clearRect(0, 0, size, size);
+  const leaf = (x: number, y: number, w: number, h: number, angle: number, color: string): void => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, w, h, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+  const greens = (t: number): string => {
+    // t 0 shaded underside, 1 sunlit tip. Olive range, never neon.
+    const r = Math.round(34 + t * 52 + rng() * 16);
+    const g = Math.round(58 + t * 68 + rng() * 18);
+    const b = Math.round(29 + t * 30 + rng() * 11);
+    return `rgb(${r},${g},${b})`;
+  };
+  if (kind === "canopy" || kind === "shrub") {
+    const cx = size / 2;
+    const cy = kind === "canopy" ? size * 0.52 : size * 0.58;
+    const rx = kind === "canopy" ? size * 0.46 : size * 0.48;
+    const ry = kind === "canopy" ? size * 0.42 : size * 0.38;
+    for (let i = 0; i < 1500; i++) {
+      const a = rng() * Math.PI * 2;
+      const dist = Math.sqrt(rng());
+      const x = cx + Math.cos(a) * dist * rx;
+      const y = cy + Math.sin(a) * dist * ry;
+      const lit = clamp01(1 - (y / size) * 1.15 + (rng() - 0.5) * 0.35);
+      const w = 9 + rng() * 17;
+      leaf(x, y, w, w * (0.42 + rng() * 0.3), rng() * Math.PI, greens(lit * (1 - dist * 0.25)));
+    }
+    // Twig hints showing through the lower crown.
+    ctx.strokeStyle = "rgba(74,56,38,0.85)";
+    for (let i = 0; i < 9; i++) {
+      ctx.lineWidth = 3 + rng() * 3;
+      ctx.beginPath();
+      ctx.moveTo(cx + (rng() - 0.5) * 60, size * 0.98);
+      ctx.quadraticCurveTo(
+        cx + (rng() - 0.5) * 190, cy + ry * 0.45,
+        cx + (rng() - 0.5) * rx * 1.5, cy - rng() * ry * 0.7
+      );
+      ctx.stroke();
+    }
+  } else if (kind === "pine") {
+    // Whole whorled tree: trunk center, needle tiers shrinking upward.
+    ctx.strokeStyle = "rgba(84,60,40,0.95)";
+    ctx.lineWidth = 13;
+    ctx.beginPath();
+    ctx.moveTo(size / 2, size);
+    ctx.lineTo(size / 2, size * 0.10);
+    ctx.stroke();
+    for (let tier = 0; tier < 7; tier++) {
+      const t = tier / 6;
+      const tierY = size * (0.88 - t * 0.72);
+      const halfW = size * (0.47 - t * 0.33);
+      for (let spray = 0; spray < 30; spray++) {
+        const spread = (spray / 29 - 0.5) * 2;
+        const baseX = size / 2 + spread * halfW * 0.16;
+        const tipX = size / 2 + spread * halfW * (0.85 + rng() * 0.2);
+        const tipY = tierY + size * (0.05 + Math.abs(spread) * 0.07) + (rng() - 0.5) * 12;
+        const steps = 16;
+        for (let sIdx = 0; sIdx < steps; sIdx++) {
+          const u = sIdx / steps;
+          const x = baseX + (tipX - baseX) * u + (rng() - 0.5) * 12;
+          const y = tierY + (tipY - tierY) * u * u + (rng() - 0.5) * 9;
+          const lit = clamp01(0.30 + t * 0.5 - u * 0.25 + (rng() - 0.5) * 0.3);
+          const w = 12 - u * 5 + rng() * 5;
+          leaf(x, y, w, w * 0.30, Math.atan2(tipY - tierY, tipX - baseX) + (rng() - 0.5) * 0.6, greens(lit * 0.75));
+        }
+      }
+    }
+  } else if (kind === "palm") {
+    // Whole crown: feather fronds fanning from a center nut cluster, green
+    // above and a dry skirt hanging below.
+    const cx = size / 2;
+    const cy = size * 0.50;
+    for (let frond = 0; frond < 15; frond++) {
+      const a = (frond / 14) * Math.PI * 2 + rng() * 0.3;
+      const dry = Math.sin(a) > 0.55;
+      const len = size * (0.34 + rng() * 0.13);
+      const tipX = cx + Math.cos(a) * len;
+      const tipY = cy + Math.sin(a) * len * 0.82 + (dry ? size * 0.16 : -size * 0.03);
+      const midX = cx + Math.cos(a) * len * 0.55;
+      const midY = cy + Math.sin(a) * len * 0.4 - size * 0.07;
+      for (let i = 0; i < 30; i++) {
+        const t = i / 29;
+        const x = (1 - t) * (1 - t) * cx + 2 * (1 - t) * t * midX + t * t * tipX;
+        const y = (1 - t) * (1 - t) * cy + 2 * (1 - t) * t * midY + t * t * tipY;
+        const leafLen = (0.16 - Math.abs(t - 0.45) * 0.16) * size * (0.7 + rng() * 0.5);
+        for (const dir of [-1, 1]) {
+          const angle = a + dir * (0.95 - t * 0.3);
+          ctx.strokeStyle = dry
+            ? `rgba(${150 + Math.floor(rng() * 40)},${118 + Math.floor(rng() * 30)},62,0.9)`
+            : greens(clamp01(0.35 + t * 0.5 + (rng() - 0.5) * 0.3));
+          ctx.lineWidth = 4 - t * 1.8 + rng() * 1.6;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.quadraticCurveTo(
+            x + Math.cos(angle) * leafLen * 0.55, y + Math.sin(angle) * leafLen * 0.55,
+            x + Math.cos(angle) * leafLen, y + Math.sin(angle) * leafLen + leafLen * 0.18
+          );
+          ctx.stroke();
+        }
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = "rgb(122,96,58)";
+      ctx.beginPath();
+      ctx.arc(cx + (rng() - 0.5) * 56, cy + 12 + rng() * 26, 17 + rng() * 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // Grass: tapered blades fanning from a dense root line, straw tips.
+    for (let i = 0; i < 430; i++) {
+      const rootX = size * (0.06 + rng() * 0.88);
+      const height = size * (0.42 + rng() * 0.52);
+      const lean = (rootX - size / 2) * 0.55 + (rng() - 0.5) * 90;
+      const width = 2.4 + rng() * 3.2;
+      const lit = rng();
+      ctx.fillStyle = greens(0.25 + lit * 0.6);
+      ctx.beginPath();
+      ctx.moveTo(rootX - width, size);
+      ctx.quadraticCurveTo(rootX - width * 0.4 + lean * 0.4, size - height * 0.6, rootX + lean, size - height);
+      ctx.quadraticCurveTo(rootX + width * 0.4 + lean * 0.4, size - height * 0.6, rootX + width, size);
+      ctx.closePath();
+      ctx.fill();
+      if (rng() < 0.08) {
+        ctx.fillStyle = "rgba(176,154,96,0.55)";
+        ctx.beginPath();
+        ctx.ellipse(rootX + lean, size - height, 3.4, 9, lean * 0.004, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  return canvas;
+}
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+interface SliceLoadOptions {
+  srgb: boolean;
+  repeat: boolean;
+  repeatScale?: [number, number];
+}
+
+export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): SliceTextures {
+  const loader = new THREE.TextureLoader();
+  const base = import.meta.env.BASE_URL.endsWith("/")
+    ? import.meta.env.BASE_URL
+    : `${import.meta.env.BASE_URL}/`;
+  const loaded: string[] = [];
+  const fellBack: string[] = [];
+  const pending: Array<Promise<void>> = [];
+  const all: THREE.Texture[] = [];
+
+  const make = (
+    file: string,
+    fallbackImage: CanvasImageSource,
+    options: SliceLoadOptions
+  ): THREE.Texture => {
+    const texture: THREE.Texture = new THREE.Texture(fallbackImage as HTMLCanvasElement);
+    texture.wrapS = options.repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    texture.wrapT = options.repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.anisotropy = anisotropy;
+    if (options.srgb) texture.colorSpace = THREE.SRGBColorSpace;
+    if (options.repeatScale) texture.repeat.set(options.repeatScale[0], options.repeatScale[1]);
+    texture.needsUpdate = true;
+    texture.name = file;
+    all.push(texture);
+    pending.push(new Promise<void>((resolve) => {
+      loader.load(
+        `${base}assets/slice/${file}`,
+        (image) => {
+          // The authored image can be larger than the canvas fallback.
+          // Dispose the fallback GPU allocation first so Three reallocates
+          // at the new dimensions instead of issuing a subimage upload.
+          texture.dispose();
+          texture.image = image.image as HTMLImageElement;
+          texture.needsUpdate = true;
+          loaded.push(file);
+          resolve();
+        },
+        undefined,
+        () => {
+          // Keep the canvas fallback already bound to the texture.
+          fellBack.push(file);
+          resolve();
+        }
+      );
+    }));
+    return texture;
+  };
+
+  const tiling = { srgb: true, repeat: true } as const;
+  const linearTiling = { srgb: false, repeat: true } as const;
+  const cutout = { srgb: true, repeat: false } as const;
+
+  const asphalt: SurfaceSet = {
+    map: make("asphalt-color.webp", fallback.asphalt.map.image as HTMLCanvasElement, tiling),
+    normalMap: make("asphalt-normal.webp", fallback.asphalt.normalMap.image as HTMLCanvasElement, linearTiling),
+    roughnessMap: make("asphalt-rough.webp", fallback.asphalt.roughnessMap.image as HTMLCanvasElement, linearTiling)
+  };
+  const cliff: SurfaceSet = {
+    map: make("cliff-color.webp", fallback.rock.map.image as HTMLCanvasElement, tiling),
+    normalMap: make("cliff-normal.webp", fallback.rock.normalMap.image as HTMLCanvasElement, linearTiling),
+    roughnessMap: make("cliff-rough.webp", fallback.rock.roughnessMap.image as HTMLCanvasElement, linearTiling)
+  };
+  const ground: SurfaceSet = {
+    map: make("ground-color.webp", fallback.ground.map.image as HTMLCanvasElement, tiling),
+    normalMap: make("ground-normal.webp", fallback.ground.normalMap.image as HTMLCanvasElement, linearTiling),
+    roughnessMap: fallback.ground.roughnessMap
+  };
+  const bark: SurfaceSet = {
+    map: make("bark-color.webp", fallback.rock.map.image as HTMLCanvasElement, { srgb: true, repeat: true, repeatScale: [2, 3] }),
+    normalMap: make("bark-normal.webp", fallback.rock.normalMap.image as HTMLCanvasElement, { srgb: false, repeat: true, repeatScale: [2, 3] }),
+    roughnessMap: fallback.rock.roughnessMap
+  };
+  const canopy = make("canopy-alpha.webp", alphaFallbackCanvas("canopy", 41001), cutout);
+  const pine = make("pine-alpha.webp", alphaFallbackCanvas("pine", 42002), cutout);
+  const palm = make("palm-alpha.webp", alphaFallbackCanvas("palm", 43003), cutout);
+  const shrub = make("shrub-alpha.webp", alphaFallbackCanvas("shrub", 44004), cutout);
+  const grass = make("grass-alpha.webp", alphaFallbackCanvas("grass", 45005), cutout);
+  const facade = make("facade-color.webp", fallback.atlas.image as HTMLCanvasElement, cutout);
+  const roof = make("roof-color.webp", fallback.atlas.image as HTMLCanvasElement, { srgb: true, repeat: true, repeatScale: [2, 2] });
+  const tirewall = make("tirewall-color.webp", fallback.patch.image as HTMLCanvasElement, tiling);
+  const signAtlas = make("sign-atlas.webp", fallback.atlas.image as HTMLCanvasElement, cutout);
+
+  return {
+    asphalt,
+    cliff,
+    ground,
+    bark,
+    canopy,
+    pine,
+    palm,
+    shrub,
+    grass,
+    facade,
+    roof,
+    tirewall,
+    signAtlas,
+    all,
+    ready: Promise.all(pending).then(() => ({ loaded, fallback: fellBack }))
+  };
 }
