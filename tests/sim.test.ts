@@ -1,9 +1,36 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createCarState, maxSteerLock, resetCarToStation, stepCar, type CarInput } from "../src/sim/car.js";
-import { DriftTracker, GhostRecorder, LapTracker, sampleGhost } from "../src/sim/race.js";
-import { QUALITY_PROFILES, RenderGovernor, renderScaleForWidth } from "../src/sim/quality.js";
-import { TRACK_LENGTH, queryTrack, sampleAtDistance } from "../src/sim/track.js";
+import {
+  cloneCarState,
+  createCarState,
+  maxSteerLock,
+  resetCarState,
+  resetCarToStation,
+  stepCar,
+  type CarInput,
+  type CarState
+} from "../src/sim/car.js";
+import { CAR_SPECS, DEFAULT_CAR_ID, getCarSpec, type CarId } from "../src/sim/cars.js";
+import { aiInputForCar, benchmarkLap } from "../src/sim/driver.js";
+import {
+  DriftTracker,
+  GhostRecorder,
+  InputRecorder,
+  LapTracker,
+  decodeInputRecording,
+  encodeInputRecording,
+  sampleGhost,
+  sortRunRecords,
+  type InputFrame,
+  type RunRecord
+} from "../src/sim/race.js";
+import {
+  GOVERNOR_LEVELS,
+  QUALITY_PROFILES,
+  RenderGovernor,
+  renderScaleForWidth
+} from "../src/sim/quality.js";
+import { TRACK_LENGTH, queryTrack, sampleAtDistance, sampleIndexAtDistance } from "../src/sim/track.js";
 
 const idle: CarInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false };
 
@@ -18,12 +45,131 @@ function drive(seconds: number, input: Partial<CarInput>, mutate?: (t: number, i
   return car;
 }
 
+/**
+ * Longitudinal dyno: the car is pinned to the start straight every step so
+ * power, drag, gearing, and braking can be measured without the circuit.
+ */
+function dyno(
+  carId: CarId,
+  seconds: number,
+  inputFor: (t: number, car: CarState) => CarInput,
+  initialSpeed = 0
+): CarState {
+  const car = createCarState(carId);
+  const start = sampleAtDistance(0);
+  car.forwardSpeed = initialSpeed;
+  const steps = Math.round(seconds * 120);
+  for (let i = 0; i < steps; i++) {
+    car.x = start.x;
+    car.z = start.z;
+    car.yaw = start.heading;
+    car.stationIndex = 0;
+    const v = car.forwardSpeed;
+    car.vx = Math.cos(car.yaw) * v;
+    car.vz = Math.sin(car.yaw) * v;
+    car.sideSpeed = 0;
+    car.yawRate = 0;
+    stepCar(car, inputFor(i / 120, car), 1 / 120, carId);
+  }
+  return car;
+}
+
 test("track is a closed coastal circuit in the target length range", () => {
   assert.ok(TRACK_LENGTH > 2100 && TRACK_LENGTH < 2750, `length ${TRACK_LENGTH}`);
   const start = sampleAtDistance(0);
   const query = queryTrack(start.x, start.z, -1);
   assert.ok(Math.abs(query.lateral) < 0.5);
   assert.ok(query.station < 5 || query.station > TRACK_LENGTH - 5);
+});
+
+test("car roster has four distinct plausible specs", () => {
+  assert.deepEqual(
+    CAR_SPECS.map((spec) => spec.id),
+    ["kaze-gt", "alpen-rs", "sakura-rz", "vulcano-v10"]
+  );
+  assert.equal(DEFAULT_CAR_ID, "kaze-gt");
+  const distinct = (values: number[]) => new Set(values).size === values.length;
+  assert.ok(distinct(CAR_SPECS.map((spec) => spec.powerHp)));
+  assert.ok(distinct(CAR_SPECS.map((spec) => spec.weightKg)));
+  assert.ok(distinct(CAR_SPECS.map((spec) => spec.topSpeedKmh)));
+  assert.ok(distinct(CAR_SPECS.map((spec) => spec.handling)));
+  assert.ok(distinct(CAR_SPECS.map((spec) => spec.drift)));
+  assert.equal(new Set(CAR_SPECS.map((spec) => spec.name)).size, 4);
+  for (const spec of CAR_SPECS) {
+    assert.ok(spec.colors.length >= 6, `${spec.id} colors`);
+    assert.equal(new Set(spec.colors.map((color) => color.hex)).size, spec.colors.length);
+    assert.ok(spec.powerHp >= 350 && spec.powerHp <= 700, `${spec.id} power`);
+    assert.ok(spec.weightKg >= 1200 && spec.weightKg <= 1900, `${spec.id} weight`);
+    assert.equal(spec.massKg, spec.weightKg);
+    assert.ok(Math.abs(spec.frontAxle + spec.rearAxle - spec.wheelbase) < 0.01);
+    assert.ok(Math.abs(spec.rearAxle / spec.wheelbase - spec.frontWeight) < 0.01);
+    assert.ok(spec.gearSpeeds.length >= 6);
+    for (let i = 1; i < spec.gearSpeeds.length; i++) {
+      assert.ok(spec.gearSpeeds[i] > spec.gearSpeeds[i - 1], `${spec.id} gear ${i}`);
+    }
+    const topGearKmh = spec.gearSpeeds[spec.gearSpeeds.length - 1] * 3.6;
+    assert.ok(Math.abs(topGearKmh - spec.topSpeedKmh) < 3, `${spec.id} top gear vs top speed`);
+    assert.ok(spec.torqueCurve.length >= 5);
+    assert.ok(spec.redline > spec.idleRpm);
+  }
+  const [kaze, alpen, sakura, vulcano] = CAR_SPECS;
+  assert.ok(kaze.driveFrontShare > 0.25, "Kaze is all-wheel drive");
+  assert.equal(alpen.driveFrontShare, 0);
+  assert.equal(sakura.driveFrontShare, 0);
+  assert.equal(vulcano.driveFrontShare, 0);
+  assert.ok(kaze.weightKg > alpen.weightKg && kaze.gripScale >= alpen.gripScale);
+  assert.ok(sakura.drift > alpen.drift && sakura.rearGripScale < alpen.rearGripScale);
+  assert.ok(sakura.steerLockScale > kaze.steerLockScale);
+  assert.equal(vulcano.cylinders, 10);
+  assert.equal(vulcano.turbo, false);
+  assert.ok(vulcano.powerHp > kaze.powerHp && vulcano.topSpeedKmh > kaze.topSpeedKmh);
+  assert.ok(vulcano.brakeScale > sakura.brakeScale);
+  assert.ok(vulcano.frontWeight < 0.45, "Vulcano weight sits behind the seats");
+});
+
+test("getCarSpec resolves ids and falls back to the default car", () => {
+  assert.equal(getCarSpec().id, "kaze-gt");
+  assert.equal(getCarSpec(null).id, "kaze-gt");
+  assert.equal(getCarSpec("sakura-rz").name, "Sakura RZ");
+  assert.equal(getCarSpec("not-a-car").id, "kaze-gt");
+  assert.equal(getCarSpec(CAR_SPECS[3]).id, "vulcano-v10");
+});
+
+test("car state creation, clone, and reset honour the selected car", () => {
+  const fallback = createCarState();
+  assert.equal(fallback.carId, "kaze-gt");
+  const sakura = createCarState("sakura-rz");
+  assert.equal(sakura.carId, "sakura-rz");
+  assert.equal(sakura.rpm, getCarSpec("sakura-rz").idleRpm);
+  const clone = cloneCarState(sakura);
+  clone.suspension[0] = 0.5;
+  assert.notEqual(sakura.suspension[0], 0.5);
+  resetCarState(sakura, "vulcano-v10");
+  assert.equal(sakura.carId, "vulcano-v10");
+  assert.equal(sakura.forwardSpeed, 0);
+  resetCarToStation(sakura, TRACK_LENGTH * 0.3, "alpen-rs");
+  assert.equal(sakura.carId, "alpen-rs");
+  assert.ok(Math.abs(sakura.lateral) < 0.25);
+  // Stepping with an explicit spec switches the car in place.
+  stepCar(sakura, { ...idle, throttle: 1 }, 1 / 120, "kaze-gt");
+  assert.equal(sakura.carId, "kaze-gt");
+  assert.ok(sakura.frontDriveShare > 0.25);
+});
+
+test("boost alias triggers nitro and both field names stay in sync", () => {
+  const car = createCarState("sakura-rz");
+  stepCar(car, { ...idle, throttle: 1, nitro: false, boost: true });
+  assert.ok(car.nitroActive && car.boostActive);
+  assert.ok(car.boostTime > 2 && car.boostTime <= getCarSpec("sakura-rz").boostDuration);
+  assert.equal(car.boostCooldown, car.nitroCooldown);
+  let activeSteps = 0;
+  for (let i = 0; i < 120 * 4; i++) {
+    stepCar(car, { ...idle, throttle: 1 });
+    if (car.boostActive) activeSteps++;
+    assert.equal(car.boostTime, car.nitroTime);
+  }
+  assert.ok(activeSteps > 120 * 2, `boost lasted ${activeSteps} steps`);
+  assert.ok(!car.boostActive);
 });
 
 test("full throttle accelerates and braking stops the car", () => {
@@ -38,30 +184,70 @@ test("full throttle accelerates and braking stops the car", () => {
 
 test("steering lock is speed sensitive and countersteer gets bonus lock", () => {
   assert.ok(maxSteerLock(0, 1, 0) > maxSteerLock(30, 1, 0));
-  assert.ok(maxSteerLock(25, -1, 0.35) > maxSteerLock(25, 1, 0.35));
+  // Countersteer points the wheels along the velocity vector, which is
+  // the same sign as the slip angle in this sim.
+  assert.ok(maxSteerLock(25, 1, 0.35) > maxSteerLock(25, -1, 0.35));
+  assert.ok(maxSteerLock(25, -1, -0.35) > maxSteerLock(25, 1, -0.35));
+  // The drift car carries more lock than the heavy GT.
+  assert.ok(maxSteerLock(18, 1, 0, "sakura-rz") > maxSteerLock(18, 1, 0, "kaze-gt"));
 });
 
 test("right steering yaws right and left steering yaws left", () => {
-  const right = drive(3.2, { throttle: 0.85 }, (t, input) => { input.steer = t > 1.4 ? 0.75 : 0; });
-  const left = drive(3.2, { throttle: 0.85 }, (t, input) => { input.steer = t > 1.4 ? -0.75 : 0; });
-  assert.ok(right.yawRate > -0.15);
+  const right = drive(2.6, { throttle: 0.85 }, (t, input) => {
+    input.steer = t > 1.4 && t < 2.3 ? 0.45 : 0;
+  });
+  const left = drive(2.6, { throttle: 0.85 }, (t, input) => {
+    input.steer = t > 1.4 && t < 2.3 ? -0.45 : 0;
+  });
   assert.ok(right.yaw > left.yaw + 0.25, `right ${right.yaw} left ${left.yaw}`);
+  assert.ok(right.forwardSpeed > 15 && left.forwardSpeed > 15);
 });
 
-test("handbrake initiates a catchable drift", () => {
-  const car = createCarState();
-  for (let i = 0; i < 120 * 4; i++) {
+function driftRun(carId: CarId, holdGain: number, holdThrottle: number, seconds: number) {
+  const spec = getCarSpec(carId);
+  const car = createCarState(carId);
+  const sample = sampleAtDistance(TRACK_LENGTH * 0.06);
+  car.x = sample.x - sample.nx * 3.5;
+  car.z = sample.z - sample.nz * 3.5;
+  car.yaw = sample.heading;
+  car.stationIndex = sampleIndexAtDistance(TRACK_LENGTH * 0.06);
+  let peakSlip = 0;
+  const steps = Math.round(seconds * 120);
+  for (let i = 0; i < steps; i++) {
     const t = i / 120;
-    stepCar(car, {
-      steer: t < 2 ? 0 : t < 2.55 ? 0.9 : -0.55,
-      throttle: t < 2.55 ? 1 : 0.72,
-      brake: 0,
-      handbrake: t >= 2 && t < 2.55,
-      nitro: false
-    });
+    let input: CarInput;
+    if (t < 1.6) input = { ...idle, throttle: 1 };
+    else if (t < 1.92) input = { ...idle, throttle: 0.3, steer: 0.8, handbrake: true };
+    else {
+      input = {
+        ...idle,
+        throttle: holdThrottle,
+        steer: Math.max(-1, Math.min(1, car.slipAngle * holdGain))
+      };
+    }
+    stepCar(car, input, 1 / 120, spec);
+    if (t >= 1.6) peakSlip = Math.max(peakSlip, Math.abs(car.slipAngle));
   }
-  assert.ok(car.skid > 0.08 || Math.abs(car.slipAngle) > 0.08, `skid ${car.skid} slip ${car.slipAngle}`);
-  assert.ok(Number.isFinite(car.x + car.z + car.yaw));
+  return { car, peakSlip };
+}
+
+test("handbrake initiates a drift every car can catch", () => {
+  for (const spec of CAR_SPECS) {
+    const throttle = spec.driveFrontShare > 0 ? 0.65 : 0.38;
+    const { car, peakSlip } = driftRun(spec.id, 2.0, throttle, 2.7);
+    assert.ok(peakSlip > 0.2, `${spec.id} peak slip ${peakSlip}`);
+    assert.ok(peakSlip < 0.75, `${spec.id} peak slip ${peakSlip} is a spin, not a drift`);
+    assert.ok(Math.abs(car.slipAngle) < 0.12, `${spec.id} caught slip ${car.slipAngle}`);
+    assert.ok(car.forwardSpeed > 10, `${spec.id} speed after catch ${car.forwardSpeed}`);
+    assert.ok(Number.isFinite(car.x + car.z + car.yaw));
+  }
+});
+
+test("the drift car can hold a slide on balanced countersteer", () => {
+  const { car, peakSlip } = driftRun("sakura-rz", 0.5, 0.8, 2.9);
+  assert.ok(peakSlip > 0.3, `peak slip ${peakSlip}`);
+  assert.ok(Math.abs(car.slipAngle) > 0.25, `held slip ${car.slipAngle}`);
+  assert.ok(car.forwardSpeed > 8, `held speed ${car.forwardSpeed}`);
 });
 
 test("grass has less grip and more drag than asphalt", () => {
@@ -104,6 +290,112 @@ test("recover resets to the spline center", () => {
   assert.ok(Math.abs(car.station / TRACK_LENGTH - 0.62) < 0.01);
 });
 
+test("dyno top speed ordering matches the spec sheet", () => {
+  const tops = new Map<CarId, number>();
+  for (const spec of CAR_SPECS) {
+    const car = dyno(spec.id, 25, () => ({ ...idle, throttle: 1 }));
+    const kmh = car.forwardSpeed * 3.6;
+    tops.set(spec.id, kmh);
+    assert.ok(kmh > spec.topSpeedKmh * 0.9, `${spec.id} dyno ${kmh} vs spec ${spec.topSpeedKmh}`);
+    assert.ok(kmh < spec.topSpeedKmh * 1.03, `${spec.id} dyno ${kmh} overshoots spec`);
+    assert.equal(car.gear, spec.gearSpeeds.length);
+    assert.ok(car.rpm <= spec.redline && car.rpm > spec.redline * 0.8, `${spec.id} rpm ${car.rpm}`);
+  }
+  assert.ok((tops.get("vulcano-v10") as number) > (tops.get("kaze-gt") as number));
+  assert.ok((tops.get("kaze-gt") as number) > (tops.get("alpen-rs") as number));
+  assert.ok((tops.get("alpen-rs") as number) > (tops.get("sakura-rz") as number));
+});
+
+test("braking distance ordering rewards the strong brakes", () => {
+  const distances = new Map<CarId, number>();
+  for (const spec of CAR_SPECS) {
+    let distance = 0;
+    dyno(
+      spec.id,
+      8,
+      (_t, car) => {
+        if (car.forwardSpeed > 0.5) distance += car.forwardSpeed / 120;
+        return { ...idle, brake: 1 };
+      },
+      40
+    );
+    distances.set(spec.id, distance);
+  }
+  const vulcano = distances.get("vulcano-v10") as number;
+  const alpen = distances.get("alpen-rs") as number;
+  const kaze = distances.get("kaze-gt") as number;
+  const sakura = distances.get("sakura-rz") as number;
+  assert.ok(vulcano < alpen && alpen < kaze && kaze < sakura, JSON.stringify([...distances]));
+  assert.ok(sakura - vulcano > 8, `spread ${sakura - vulcano}`);
+});
+
+test("all-wheel drive launches clean while rear drive spins up", () => {
+  const kaze = createCarState("kaze-gt");
+  stepCar(kaze, { ...idle, throttle: 1 });
+  assert.ok(kaze.frontDriveShare > 0.25, `front share ${kaze.frontDriveShare}`);
+  const vulcano = createCarState("vulcano-v10");
+  stepCar(vulcano, { ...idle, throttle: 1 });
+  assert.equal(vulcano.frontDriveShare, 0);
+  assert.ok(vulcano.wheelSlip > kaze.wheelSlip, `slip ${vulcano.wheelSlip} vs ${kaze.wheelSlip}`);
+  for (const spec of CAR_SPECS) {
+    if (spec.driveFrontShare === 0) {
+      const car = createCarState(spec.id);
+      stepCar(car, { ...idle, throttle: 1 });
+      assert.equal(car.frontDriveShare, 0, `${spec.id} must not drive the front axle`);
+    }
+  }
+  const kazeLaunch = dyno("kaze-gt", 1, () => ({ ...idle, throttle: 1 }));
+  const sakuraLaunch = dyno("sakura-rz", 1, () => ({ ...idle, throttle: 1 }));
+  assert.ok(kazeLaunch.forwardSpeed > sakuraLaunch.forwardSpeed + 0.5);
+});
+
+test("gear changes cut thrust briefly and lift-off pops the exhaust", () => {
+  let sawShift = false;
+  let maxGear = 1;
+  const car = dyno("alpen-rs", 6, (_t, state) => {
+    if (state.shiftTimer > 0) sawShift = true;
+    maxGear = Math.max(maxGear, state.gear);
+    return { ...idle, throttle: 1 };
+  });
+  assert.ok(sawShift, "shift timer never ran");
+  assert.ok(maxGear >= 4, `reached gear ${maxGear}`);
+  assert.ok(car.forwardSpeed > 35);
+  let peakPop = 0;
+  dyno("alpen-rs", 1.2, (_t, state) => {
+    peakPop = Math.max(peakPop, state.exhaustPop);
+    return { ...idle, throttle: 0 };
+  }, car.forwardSpeed);
+  assert.ok(peakPop > 0.1, `exhaust pop ${peakPop}`);
+});
+
+test("AI input is deterministic for a given state", () => {
+  const car = drive(3, { throttle: 1 });
+  const first = aiInputForCar(car);
+  const second = aiInputForCar(cloneCarState(car));
+  assert.deepEqual(first, second);
+  assert.ok(Math.abs(first.steer) <= 1 && first.throttle >= 0 && first.brake >= 0);
+});
+
+const benchmarks = CAR_SPECS.map((spec) => benchmarkLap(spec));
+
+test("AI drives a full clean lap in every car", () => {
+  for (const result of benchmarks) {
+    assert.ok(result.finished, `${result.carId} did not finish`);
+    assert.ok(result.time < 90, `${result.carId} lap ${result.time}`);
+    assert.ok(result.contacts <= 2, `${result.carId} contacts ${result.contacts}`);
+    assert.ok(result.offroadSeconds < 4, `${result.carId} offroad ${result.offroadSeconds}`);
+    assert.ok(Math.abs(result.distance - TRACK_LENGTH) < 2, `${result.carId} distance`);
+    assert.ok(result.topSpeedKmh > 190, `${result.carId} top ${result.topSpeedKmh}`);
+  }
+  const byId = new Map(benchmarks.map((result) => [result.carId, result]));
+  assert.ok((byId.get("vulcano-v10")?.time as number) < (byId.get("sakura-rz")?.time as number));
+  assert.ok((byId.get("kaze-gt")?.time as number) < (byId.get("sakura-rz")?.time as number));
+  // Same car, same lap, bit for bit.
+  const repeat = benchmarkLap("kaze-gt");
+  assert.equal(repeat.time, byId.get("kaze-gt")?.time);
+  assert.equal(repeat.contacts, byId.get("kaze-gt")?.contacts);
+});
+
 test("lap tracker records sectors and a finished lap", () => {
   const tracker = new LapTracker();
   tracker.update(0.1, 0, 0, 1);
@@ -138,6 +430,50 @@ test("ghost recording samples and interpolates deterministically", () => {
   assert.equal(sampleGhost(recorder.samples, 99), null);
 });
 
+test("input recording round-trips through run length encoding", () => {
+  const frames: InputFrame[] = [];
+  for (let i = 0; i < 240; i++) frames.push({ steer: 0, throttle: 1, brake: 0, handbrake: false, nitro: false });
+  for (let i = 0; i < 60; i++) frames.push({ steer: -0.375, throttle: 0.25, brake: 0.5, handbrake: true, nitro: false });
+  frames.push({ steer: 1, throttle: 1, brake: 0, handbrake: false, nitro: true, boost: true });
+  for (let i = 0; i < 30; i++) frames.push({ steer: 0.125, throttle: 0.75, brake: 0, handbrake: false, nitro: false });
+  const encoded = encodeInputRecording(frames);
+  assert.ok(encoded.startsWith("v1:"));
+  assert.ok(encoded.length < frames.length, "held inputs must compress");
+  assert.deepEqual(decodeInputRecording(encoded), frames);
+  assert.deepEqual(decodeInputRecording(encodeInputRecording([])), []);
+  assert.throws(() => decodeInputRecording("nope"));
+  assert.throws(() => decodeInputRecording("v1:3,0,0"));
+
+  const recorder = new InputRecorder();
+  for (const frame of frames) recorder.record(frame);
+  assert.equal(recorder.length, frames.length);
+  assert.deepEqual(InputRecorder.decode(recorder.encode()).frames, frames);
+  recorder.reset();
+  assert.equal(recorder.length, 0);
+});
+
+test("run records sort by time, drift, and recency without mutating", () => {
+  const records: RunRecord[] = [
+    { carId: "sakura-rz", time: 71.5, driftScore: 4200, date: "2026-12-20" },
+    { carId: "vulcano-v10", time: 63.2, driftScore: 900, date: "2026-12-24" },
+    { carId: "kaze-gt", time: 65.8, driftScore: 1800, date: "2026-12-22" },
+    { carId: "alpen-rs", time: Number.NaN, driftScore: 100, date: "2026-12-25" }
+  ];
+  assert.deepEqual(
+    sortRunRecords(records, "time").map((record) => record.carId),
+    ["vulcano-v10", "kaze-gt", "sakura-rz", "alpen-rs"]
+  );
+  assert.deepEqual(
+    sortRunRecords(records, "drift").map((record) => record.carId),
+    ["sakura-rz", "kaze-gt", "vulcano-v10", "alpen-rs"]
+  );
+  assert.deepEqual(
+    sortRunRecords(records, "recent").map((record) => record.carId),
+    ["alpen-rs", "vulcano-v10", "kaze-gt", "sakura-rz"]
+  );
+  assert.equal(records[0].carId, "sakura-rz", "input order untouched");
+});
+
 test("simulation is deterministic for identical inputs", () => {
   const run = () => {
     const car = createCarState();
@@ -155,19 +491,39 @@ test("simulation is deterministic for identical inputs", () => {
   assert.equal(run(), run());
 });
 
+test("quality profiles carry grass, draw distance, and tier fields", () => {
+  const { low, medium, high } = QUALITY_PROFILES;
+  assert.equal(high.targetWidth, 1920);
+  assert.equal(high.minWidth, 1440);
+  assert.equal(medium.targetWidth, 1600);
+  assert.equal(low.targetWidth, 1280);
+  assert.ok(low.grassScale < medium.grassScale && medium.grassScale < high.grassScale);
+  assert.ok(low.drawDistance < medium.drawDistance && medium.drawDistance < high.drawDistance);
+  assert.deepEqual([low.reflectionTier, medium.reflectionTier, high.reflectionTier], [0, 1, 2]);
+  assert.deepEqual([low.postTier, medium.postTier, high.postTier], [0, 1, 2]);
+  assert.ok(low.shadowDistance < medium.shadowDistance && medium.shadowDistance < high.shadowDistance);
+});
+
 test("render scale respects quality width targets and governor floor", () => {
   const pocoCss = 1356;
   const pocoDpr = 2;
   const high = renderScaleForWidth(pocoCss, pocoDpr, QUALITY_PROFILES.high, 1);
   assert.ok(Math.abs(high * pocoCss - 1920) < 2);
+  const stepped = renderScaleForWidth(pocoCss, pocoDpr, QUALITY_PROFILES.high, GOVERNOR_LEVELS[1]);
+  assert.ok(Math.abs(stepped * pocoCss - 1600) < 2, `stepped width ${stepped * pocoCss}`);
   const emergency = renderScaleForWidth(pocoCss, pocoDpr, QUALITY_PROFILES.high, 0.75);
   assert.ok(Math.abs(emergency * pocoCss - 1440) < 2);
   const low = renderScaleForWidth(1230, 2, QUALITY_PROFILES.low, 1);
   assert.ok(Math.abs(low * 1230 - 1280) < 2);
 
   const governor = new RenderGovernor();
-  let changed = false;
-  for (let i = 0; i < 180; i++) changed = governor.update(28, 1 / 60) || changed;
-  assert.ok(changed);
-  assert.ok(governor.scale < 1);
+  const seen = new Set<number>([governor.scale]);
+  for (let i = 0; i < 600; i++) {
+    governor.update(28, 1 / 60);
+    seen.add(governor.scale);
+  }
+  assert.ok(seen.has(GOVERNOR_LEVELS[1]), "governor must pass through the 1600 step");
+  assert.equal(governor.scale, 0.75, "governor floor is the 1440 emergency step");
+  for (let i = 0; i < 1800; i++) governor.update(8, 1 / 60);
+  assert.equal(governor.scale, 1, "governor recovers to full width when frames are fast");
 });

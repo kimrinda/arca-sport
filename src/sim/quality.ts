@@ -9,6 +9,14 @@ export interface QualityProfile {
   vegetationScale: number;
   particleScale: number;
   anisotropy: number;
+  /** Grass blade density scale, 0 to 1. */
+  grassScale: number;
+  /** World draw distance in metres for props and vegetation. */
+  drawDistance: number;
+  /** 0 off, 1 cheap env reflection, 2 full reflection tier. */
+  reflectionTier: 0 | 1 | 2;
+  /** 0 off, 1 light post chain, 2 full post chain. */
+  postTier: 0 | 1 | 2;
 }
 
 export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
@@ -20,7 +28,11 @@ export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
     shadowDistance: 85,
     vegetationScale: 0.45,
     particleScale: 0.45,
-    anisotropy: 2
+    anisotropy: 2,
+    grassScale: 0.35,
+    drawDistance: 260,
+    reflectionTier: 0,
+    postTier: 0
   },
   medium: {
     name: "medium",
@@ -30,7 +42,11 @@ export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
     shadowDistance: 115,
     vegetationScale: 0.72,
     particleScale: 0.72,
-    anisotropy: 4
+    anisotropy: 4,
+    grassScale: 0.65,
+    drawDistance: 380,
+    reflectionTier: 1,
+    postTier: 1
   },
   high: {
     name: "high",
@@ -40,7 +56,11 @@ export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
     shadowDistance: 145,
     vegetationScale: 1,
     particleScale: 1,
-    anisotropy: 8
+    anisotropy: 8,
+    grassScale: 1,
+    drawDistance: 520,
+    reflectionTier: 2,
+    postTier: 2
   }
 };
 
@@ -52,15 +72,24 @@ export function renderScaleForWidth(cssWidth: number, devicePixelRatio: number, 
   return Math.max(0.35, Math.min(2, guardedWidth / safeCss));
 }
 
+/**
+ * Governor resolution steps as a share of the profile target width.
+ * On High these land exactly on 1920, then 1600, then the 1440 emergency
+ * floor; on Low the floor lands on its 960 minimum width.
+ */
+export const GOVERNOR_LEVELS = [1, 1600 / 1920, 1440 / 1920] as const;
+
 export class RenderGovernor {
   scale = 1;
+  private level = 0;
   private emaFrameMs = 16.7;
   private slowTime = 0;
   private fastTime = 0;
   private cooldown = 0;
 
   reset(): void {
-    this.scale = 1;
+    this.level = 0;
+    this.scale = GOVERNOR_LEVELS[0];
     this.emaFrameMs = 16.7;
     this.slowTime = 0;
     this.fastTime = 0;
@@ -83,14 +112,16 @@ export class RenderGovernor {
     }
 
     if (this.cooldown > 0) return false;
-    if (this.slowTime > 0.55 && this.scale > 0.75) {
-      this.scale = Math.max(0.75, this.scale - 0.09);
+    if (this.slowTime > 0.55 && this.level < GOVERNOR_LEVELS.length - 1) {
+      this.level++;
+      this.scale = GOVERNOR_LEVELS[this.level];
       this.slowTime = 0;
       this.cooldown = 0.8;
       return true;
     }
-    if (this.fastTime > 3.5 && this.scale < 1) {
-      this.scale = Math.min(1, this.scale + 0.045);
+    if (this.fastTime > 3.5 && this.level > 0) {
+      this.level--;
+      this.scale = GOVERNOR_LEVELS[this.level];
       this.fastTime = 0;
       this.cooldown = 1.2;
       return true;

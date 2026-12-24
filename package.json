@@ -1,1 +1,22 @@
-{"dependencies":{"three":"^0.188.0"},"description":"Original browser drift time attack on a coastal volcanic circuit, built with TypeScript and Three.js.","devDependencies":{"@types/node":"^26.6.12","@types/three":"^0.188.0","typescript":"^5.9.3","vite":"^8.4.6"},"name":"arca-sport","private":true,"scripts":{"build":"tsc -p tsconfig.json && vite build","dev":"vite","preview":"vite preview","test":"tsc -p tsconfig.test.json && node --test .test-dist/tests/sim.test.js"},"type":"module","version":"0.1.0"}
+{
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "description": "Original browser drift time attack with four hero cars on a coastal volcanic circuit, built with TypeScript and Three.js.",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6"
+  },
+  "name": "arca-sport",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json && vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/tests/sim.test.js"
+  },
+  "type": "module",
+  "version": "0.2.0"
+}

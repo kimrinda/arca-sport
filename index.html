@@ -3,24 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#10222b" />
+    <meta name="theme-color" content="#0d1b22" />
     <meta name="description" content="Original browser drift time attack on a coastal volcanic circuit, built with TypeScript and Three.js." />
     <meta property="og:title" content="Arca Sport" />
-    <meta property="og:description" content="Drive the Arunika S2 around Karang Selatan, a coastal volcanic drift circuit." />
+    <meta property="og:description" content="Four original hero cars on Karang Selatan, a coastal volcanic drift circuit." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://kimrinda.github.io/arca-sport/" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <title>Arca Sport</title>
+    <title>Arca Sport Alpha</title>
   </head>
   <body>
     <main id="app">
       <canvas id="game"></canvas>
+      <div id="vignette" aria-hidden="true"></div>
 
       <section id="hud" class="hidden" aria-live="polite">
         <div class="hud-top-left">
-          <div class="eyebrow">KARANG SELATAN</div>
+          <div class="eyebrow"><span id="hud-car">KAZE GT</span> · <span id="hud-mode">TIME ATTACK</span></div>
           <div id="lap-line">Lap 1 · Sector 1</div>
           <div id="lap-time">0:00.000</div>
+          <div id="delta-line"></div>
           <div id="best-line">Best --:--.---</div>
           <div id="sector-line">S1 -- · S2 -- · S3 --</div>
         </div>
@@ -36,68 +38,93 @@
 
         <div class="hud-bottom-right">
           <div id="speed"><span id="speed-value">0</span><small>km/h</small></div>
-          <div class="rpm-wrap">
-            <div id="rpm-bar"></div>
-          </div>
-          <div class="gear-row"><span id="gear">1</span><span id="nitro">NITRO READY</span></div>
+          <div class="rpm-wrap"><div id="rpm-bar"></div><div class="rpm-redline"></div></div>
+          <div class="gear-row"><span id="gear">1</span><span id="boost-label">BOOST READY</span></div>
+          <div class="boost-wrap"><div id="boost-bar"></div></div>
         </div>
 
         <div id="center-message" class="hidden"></div>
+        <div id="drift-popup" class="hidden"></div>
         <div id="perf" class="hidden"></div>
         <button id="pause-button" class="icon-button" type="button" aria-label="Pause">II</button>
       </section>
 
       <section id="touch-controls" class="hidden" aria-label="Touch driving controls">
         <div class="touch-left">
-          <button type="button" data-touch="left" aria-label="Steer left">‹</button>
-          <button type="button" data-touch="right" aria-label="Steer right">›</button>
+          <button type="button" data-touch="left" aria-label="Steer left">&#8249;</button>
+          <button type="button" data-touch="right" aria-label="Steer right">&#8250;</button>
         </div>
         <div class="touch-right">
           <button type="button" data-touch="handbrake" class="touch-small">DRIFT</button>
-          <button type="button" data-touch="nitro" class="touch-small">NITRO</button>
+          <button type="button" data-touch="nitro" class="touch-small">BOOST</button>
           <button type="button" data-touch="brake">BRAKE</button>
           <button type="button" data-touch="throttle" class="touch-gas">GAS</button>
         </div>
       </section>
 
       <section id="menu">
-        <div class="menu-panel">
-          <div class="menu-kicker">ARUNIKA S2 · COASTAL VOLCANIC CIRCUIT</div>
-          <h1>ARCA<br />SPORT</h1>
-          <p>One original coupe. One 2.4 km drift circuit from harbor switchbacks to the lighthouse hairpin.</p>
-          <div class="menu-actions">
-            <button id="start-button" class="primary" type="button">Drive</button>
-            <label class="quality-label">
-              Quality
+        <div class="menu-brand">
+          <div class="menu-kicker">KARANG SELATAN · COASTAL VOLCANIC CIRCUIT · ALPHA</div>
+          <h1>ARCA SPORT</h1>
+          <div class="menu-sub">Four hero cars. One 2.4 km harbor to lighthouse drift circuit.</div>
+        </div>
+
+        <div class="garage" id="garage">
+          <div class="garage-head">
+            <button id="car-prev" class="nav-arrow" type="button" aria-label="Previous car">&#8249;</button>
+            <div class="garage-title">
+              <div id="car-class">Japanese AWD twin turbo GT coupe</div>
+              <h2 id="car-name">Kaze GT</h2>
+              <div id="car-engine">Twin turbo flat six · AWD</div>
+            </div>
+            <button id="car-next" class="nav-arrow" type="button" aria-label="Next car">&#8250;</button>
+          </div>
+
+          <div id="car-cards" class="car-cards" role="tablist" aria-label="Choose car"></div>
+          <div id="color-row" class="color-row" aria-label="Paint color"></div>
+
+          <div class="stat-grid" id="stat-grid"></div>
+
+          <div class="mode-row" id="mode-row" role="tablist" aria-label="Choose mode">
+            <button type="button" data-mode="time" class="active">Time Attack</button>
+            <button type="button" data-mode="drift">Drift Score</button>
+            <button type="button" data-mode="free">Free Run</button>
+            <button type="button" data-mode="practice">Practice</button>
+          </div>
+          <div class="sector-row hidden" id="sector-row">
+            <span>Start sector</span>
+            <button type="button" data-sector="0" class="active">S1 Harbor</button>
+            <button type="button" data-sector="1">S2 Highland</button>
+            <button type="button" data-sector="2">S3 Lighthouse</button>
+          </div>
+
+          <button id="start-button" class="primary" type="button">Drive</button>
+
+          <div class="menu-tools">
+            <label class="quality-label">Quality
               <select id="quality-select" aria-label="Graphics quality">
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high" selected>High</option>
               </select>
             </label>
-            <button id="overlay-button" type="button">Performance overlay</button>
+            <button id="overlay-button" type="button">Performance</button>
+            <button id="mute-button" type="button">Sound on</button>
           </div>
-          <div class="controls-grid">
-            <span><b>W A S D</b> drive</span>
-            <span><b>Space</b> handbrake</span>
-            <span><b>Shift</b> nitro</span>
-            <span><b>R</b> recover</span>
-            <span><b>C</b> camera</span>
-            <span><b>Esc</b> pause</span>
-          </div>
-          <div class="menu-foot">Time Attack and Drift Score run together. Best lap ghost is stored on this device.</div>
+          <div class="controls-line">WASD drive · Space handbrake · Shift boost · R recover · C camera · Esc pause · Drag to orbit in garage</div>
+          <div id="garage-best" class="garage-best"></div>
         </div>
       </section>
 
       <section id="pause" class="hidden">
-        <div class="pause-panel">
+        <div class="sheet">
           <div class="menu-kicker">PAUSED</div>
-          <h2>Take a breath.</h2>
+          <h2 id="pause-title">Take a breath.</h2>
           <button id="resume-button" class="primary" type="button">Resume</button>
-          <button id="restart-button" type="button">Restart lap</button>
-          <button id="menu-button" type="button">Main menu</button>
-          <label class="quality-label">
-            Quality
+          <button id="restart-button" type="button">Restart run</button>
+          <button id="camera-button" type="button">Change camera</button>
+          <button id="menu-button" type="button">Garage</button>
+          <label class="quality-label">Quality
             <select id="pause-quality-select" aria-label="Graphics quality">
               <option value="low">Low</option>
               <option value="medium">Medium</option>
@@ -107,8 +134,20 @@
         </div>
       </section>
 
+      <section id="results" class="hidden">
+        <div class="sheet results-sheet">
+          <div class="menu-kicker" id="results-kicker">LAP COMPLETE</div>
+          <h2 id="results-title">1:02.431</h2>
+          <div id="results-grid" class="results-grid"></div>
+          <div id="results-records" class="results-records"></div>
+          <button id="results-continue" class="primary" type="button">Next lap</button>
+          <button id="results-retry" type="button">Retry run</button>
+          <button id="results-garage" type="button">Change car</button>
+        </div>
+      </section>
+
       <div id="toast" class="hidden"></div>
-      <div id="version">v0.1.0</div>
+      <div id="version">v0.2.0 Alpha</div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

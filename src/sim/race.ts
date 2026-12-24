@@ -245,3 +245,162 @@ export function formatTime(seconds: number | null): string {
   const rest = seconds - minutes * 60;
   return `${minutes}:${rest.toFixed(3).padStart(6, "0")}`;
 }
+
+// ---------------------------------------------------------------------------
+// Input recording for replays and run records for leaderboards.
+// A recording is one input frame per fixed sim step, run length encoded
+// after quantising axes to thousandths, so a held pedal costs one token.
+// Format: "v1:" then runs separated by ";" as
+// "count,steerMilli,throttleMilli,brakeMilli,flags" where flags bit 0 is
+// handbrake, bit 1 is nitro, and bit 2 is the boost alias flag.
+// ---------------------------------------------------------------------------
+
+export interface InputFrame {
+  steer: number;
+  throttle: number;
+  brake: number;
+  handbrake: boolean;
+  nitro: boolean;
+  boost?: boolean;
+}
+
+const clampAxis = (value: number, min: number, max: number) =>
+  Math.max(min, Math.min(max, Number.isFinite(value) ? value : 0));
+
+function quantizeFrame(frame: InputFrame): [number, number, number, number] {
+  const flags =
+    (frame.handbrake ? 1 : 0) | (frame.nitro ? 2 : 0) | (frame.boost ? 4 : 0);
+  return [
+    Math.round(clampAxis(frame.steer, -1, 1) * 1000),
+    Math.round(clampAxis(frame.throttle, 0, 1) * 1000),
+    Math.round(clampAxis(frame.brake, 0, 1) * 1000),
+    flags
+  ];
+}
+
+export function encodeInputRecording(frames: readonly InputFrame[]): string {
+  if (frames.length === 0) return "v1:";
+  const runs: string[] = [];
+  let current = quantizeFrame(frames[0]);
+  let count = 1;
+  for (let i = 1; i < frames.length; i++) {
+    const next = quantizeFrame(frames[i]);
+    if (
+      next[0] === current[0] &&
+      next[1] === current[1] &&
+      next[2] === current[2] &&
+      next[3] === current[3]
+    ) {
+      count++;
+    } else {
+      runs.push(`${count},${current[0]},${current[1]},${current[2]},${current[3]}`);
+      current = next;
+      count = 1;
+    }
+  }
+  runs.push(`${count},${current[0]},${current[1]},${current[2]},${current[3]}`);
+  return `v1:${runs.join(";")}`;
+}
+
+export function decodeInputRecording(data: string): InputFrame[] {
+  if (typeof data !== "string" || !data.startsWith("v1:")) {
+    throw new Error("Unsupported input recording format");
+  }
+  const body = data.slice(3);
+  if (body === "") return [];
+  const frames: InputFrame[] = [];
+  for (const run of body.split(";")) {
+    const parts = run.split(",").map((part) => Number(part));
+    if (parts.length !== 5 || parts.some((part) => !Number.isFinite(part))) {
+      throw new Error(`Malformed input recording run: ${run}`);
+    }
+    const [count, steer, throttle, brake, flags] = parts;
+    if (!Number.isInteger(count) || count <= 0 || count > 120 * 60 * 30) {
+      throw new Error(`Malformed input recording count: ${run}`);
+    }
+    for (let i = 0; i < count; i++) {
+      const frame: InputFrame = {
+        steer: clampAxis(steer / 1000, -1, 1),
+        throttle: clampAxis(throttle / 1000, 0, 1),
+        brake: clampAxis(brake / 1000, 0, 1),
+        handbrake: (flags & 1) !== 0,
+        nitro: (flags & 2) !== 0
+      };
+      if ((flags & 4) !== 0) frame.boost = true;
+      frames.push(frame);
+    }
+  }
+  return frames;
+}
+
+export class InputRecorder {
+  frames: InputFrame[] = [];
+
+  get length(): number {
+    return this.frames.length;
+  }
+
+  reset(): void {
+    this.frames = [];
+  }
+
+  record(frame: InputFrame): void {
+    const copy: InputFrame = {
+      steer: clampAxis(frame.steer, -1, 1),
+      throttle: clampAxis(frame.throttle, 0, 1),
+      brake: clampAxis(frame.brake, 0, 1),
+      handbrake: frame.handbrake === true,
+      nitro: frame.nitro === true
+    };
+    if (frame.boost !== undefined) copy.boost = frame.boost === true;
+    this.frames.push(copy);
+  }
+
+  encode(): string {
+    return encodeInputRecording(this.frames);
+  }
+
+  static decode(data: string): InputRecorder {
+    const recorder = new InputRecorder();
+    recorder.frames = decodeInputRecording(data);
+    return recorder;
+  }
+}
+
+export interface RunRecord {
+  id?: string;
+  carId: string;
+  colorName?: string;
+  /** Lap or run time in seconds. */
+  time: number;
+  driftScore?: number;
+  topSpeedKmh?: number;
+  /** ISO date string for when the run was set. */
+  date?: string;
+  mode?: string;
+}
+
+export type RunSortMode = "time" | "drift" | "recent";
+
+/**
+ * Sorted copy of run records. Time mode is fastest first with invalid
+ * times last, drift mode is highest score first breaking ties on time,
+ * recent mode is newest date first breaking ties on time.
+ */
+export function sortRunRecords(
+  records: readonly RunRecord[],
+  mode: RunSortMode = "time"
+): RunRecord[] {
+  const validTime = (record: RunRecord) =>
+    Number.isFinite(record.time) && record.time > 0 ? record.time : Number.POSITIVE_INFINITY;
+  return [...records].sort((a, b) => {
+    if (mode === "drift") {
+      const driftDelta = (b.driftScore ?? 0) - (a.driftScore ?? 0);
+      if (driftDelta !== 0) return driftDelta;
+    } else if (mode === "recent") {
+      const dateDelta = (b.date ?? "").localeCompare(a.date ?? "");
+      if (dateDelta !== 0) return dateDelta;
+    }
+    return validTime(a) - validTime(b);
+  });
+}
