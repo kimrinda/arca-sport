@@ -89,7 +89,7 @@ export const CAR_SPECS: CarSpec[] = [
     colors: [
       { name: "Storm Silver", hex: 0xb8bcc2 },
       { name: "Midnight Indigo", hex: 0x232a4a },
-      { name: "Crimson Gale", hex: 0x9e1b30 },
+      { name: "Crimson Gale", hex: 0x7e1224 },
       { name: "Pearl White", hex: 0xf2f0ea },
       { name: "Graphite", hex: 0x3a3d42 },
       { name: "Solar Amber", hex: 0xd98a1f },

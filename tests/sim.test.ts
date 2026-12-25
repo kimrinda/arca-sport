@@ -493,28 +493,32 @@ test("simulation is deterministic for identical inputs", () => {
   assert.equal(run(), run());
 });
 
-test("quality profiles carry grass, draw distance, and tier fields", () => {
-  const { low, medium, high } = QUALITY_PROFILES;
+test("desktop quality profiles carry grass, draw distance, and tier fields", () => {
+  const { low, medium, high, ultra } = QUALITY_PROFILES;
+  assert.equal(ultra.targetWidth, 2560);
   assert.equal(high.targetWidth, 1920);
-  assert.equal(high.minWidth, 1440);
   assert.equal(medium.targetWidth, 1600);
   assert.equal(low.targetWidth, 1280);
-  assert.ok(low.grassScale < medium.grassScale && medium.grassScale < high.grassScale);
-  assert.ok(low.drawDistance < medium.drawDistance && medium.drawDistance < high.drawDistance);
-  assert.deepEqual([low.reflectionTier, medium.reflectionTier, high.reflectionTier], [0, 1, 2]);
-  assert.deepEqual([low.postTier, medium.postTier, high.postTier], [0, 1, 2]);
-  assert.ok(low.shadowDistance < medium.shadowDistance && medium.shadowDistance < high.shadowDistance);
+  assert.ok(low.grassScale < medium.grassScale && medium.grassScale < high.grassScale && high.grassScale < ultra.grassScale);
+  assert.ok(low.drawDistance < medium.drawDistance && medium.drawDistance < high.drawDistance && high.drawDistance < ultra.drawDistance);
+  assert.deepEqual([low.reflectionTier, medium.reflectionTier, high.reflectionTier, ultra.reflectionTier], [0, 1, 2, 3]);
+  assert.deepEqual([low.postTier, medium.postTier, high.postTier, ultra.postTier], [0, 1, 2, 3]);
+  assert.ok(low.shadowDistance < medium.shadowDistance && medium.shadowDistance < high.shadowDistance && high.shadowDistance < ultra.shadowDistance);
+  assert.equal(ultra.shadowMap, 4096);
+  assert.equal(high.anisotropy, 16);
 });
 
 test("render scale respects quality width targets and governor floor", () => {
-  const pocoCss = 1356;
-  const pocoDpr = 2;
-  const high = renderScaleForWidth(pocoCss, pocoDpr, QUALITY_PROFILES.high, 1);
-  assert.ok(Math.abs(high * pocoCss - 1920) < 2);
-  const stepped = renderScaleForWidth(pocoCss, pocoDpr, QUALITY_PROFILES.high, GOVERNOR_LEVELS[1]);
-  assert.ok(Math.abs(stepped * pocoCss - 1600) < 2, `stepped width ${stepped * pocoCss}`);
-  const emergency = renderScaleForWidth(pocoCss, pocoDpr, QUALITY_PROFILES.high, 0.75);
-  assert.ok(Math.abs(emergency * pocoCss - 1440) < 2);
+  const desktopCss = 1920;
+  const desktopDpr = 1;
+  const high = renderScaleForWidth(desktopCss, desktopDpr, QUALITY_PROFILES.high, 1);
+  assert.ok(Math.abs(high * desktopCss - 1920) < 2);
+  const stepped = renderScaleForWidth(desktopCss, desktopDpr, QUALITY_PROFILES.high, GOVERNOR_LEVELS[1]);
+  assert.ok(Math.abs(stepped * desktopCss - 1632) < 2, `stepped width ${stepped * desktopCss}`);
+  const emergency = renderScaleForWidth(desktopCss, desktopDpr, QUALITY_PROFILES.high, GOVERNOR_LEVELS[3]);
+  assert.ok(Math.abs(emergency * desktopCss - 1152) < 2);
+  const ultra = renderScaleForWidth(2560, 1, QUALITY_PROFILES.ultra, 1);
+  assert.ok(Math.abs(ultra * 2560 - 2560) < 2);
   const low = renderScaleForWidth(1230, 2, QUALITY_PROFILES.low, 1);
   assert.ok(Math.abs(low * 1230 - 1280) < 2);
 
@@ -524,8 +528,9 @@ test("render scale respects quality width targets and governor floor", () => {
     governor.update(28, 1 / 60);
     seen.add(governor.scale);
   }
-  assert.ok(seen.has(GOVERNOR_LEVELS[1]), "governor must pass through the 1600 step");
-  assert.equal(governor.scale, 0.75, "governor floor is the 1440 emergency step");
+  assert.deepEqual(GOVERNOR_LEVELS, [1, 0.85, 0.7, 0.6]);
+  assert.ok(seen.has(GOVERNOR_LEVELS[1]), "governor must pass through the 0.85 step");
+  assert.equal(governor.scale, 0.6, "governor floor is the 0.6 emergency step");
   for (let i = 0; i < 1800; i++) governor.update(8, 1 / 60);
   assert.equal(governor.scale, 1, "governor recovers to full width when frames are fast");
 });
@@ -549,9 +554,13 @@ test("slice texture manifest stays inside the download budget and licence ledger
   };
   const ledger = readFileSync("docs/LICENSES.md", "utf8");
   assert.equal(manifest.generator, "tools/generate_slice_textures.py");
-  assert.equal(manifest.files.length, 21);
-  assert.ok(manifest.totalBytes > 8_000_000 && manifest.totalBytes < 14_000_000);
-  assert.ok(manifest.totalMegapixels > 25 && manifest.totalMegapixels < 45);
+  // 0.4.0 ships only the sign atlas from the slice pack. Every other slice
+  // role is overridden by the desktop photographic pack at runtime, so the
+  // retired files were dead download weight in dist.
+  assert.equal(manifest.files.length, 1);
+  assert.equal(manifest.files[0].name, "sign-atlas.webp");
+  assert.ok(manifest.totalBytes > 100_000 && manifest.totalBytes < 1_000_000);
+  assert.ok(manifest.totalMegapixels > 1 && manifest.totalMegapixels < 5);
   let bytes = 0;
   for (const file of manifest.files) {
     assert.ok(file.width >= 512 && file.height >= 512, file.name);
@@ -563,13 +572,17 @@ test("slice texture manifest stays inside the download budget and licence ledger
   assert.equal(bytes, manifest.totalBytes);
 });
 
-test("Kaze GT hero inventory fits the slice triangle and draw budget", () => {
-  const inventory = carViewInventory(["kaze-gt"])["kaze-gt"];
-  assert.ok(inventory.high.triangles >= 90_000 && inventory.high.triangles <= 120_000,
-    `Kaze High triangles ${inventory.high.triangles}`);
-  assert.ok(inventory.high.drawCalls <= 40, `Kaze High draws ${inventory.high.drawCalls}`);
-  assert.ok(inventory.medium.triangles < inventory.high.triangles * 0.55);
-  assert.ok(inventory.low.triangles < inventory.medium.triangles * 0.65);
-  assert.ok(inventory.ghost.triangles <= inventory.low.triangles);
-  assert.ok(inventory.ghost.drawCalls <= inventory.low.drawCalls);
+test("four desktop hero cars fit the Ultra triangle and draw budget", () => {
+  const inventory = carViewInventory(["kaze-gt", "alpen-rs", "sakura-rz", "vulcano-v10"]);
+  for (const [id, car] of Object.entries(inventory)) {
+    assert.ok(car.ultra.triangles >= 135_000 && car.ultra.triangles <= 235_000,
+      `${id} Ultra triangles ${car.ultra.triangles}`);
+    assert.ok(car.ultra.drawCalls <= 48, `${id} Ultra draws ${car.ultra.drawCalls}`);
+    assert.ok(car.high.triangles >= 85_000 && car.high.triangles < car.ultra.triangles,
+      `${id} High triangles ${car.high.triangles}`);
+    assert.ok(car.high.drawCalls <= 48, `${id} High draws ${car.high.drawCalls}`);
+    assert.ok(car.medium.triangles < car.high.triangles * 0.62, `${id} Medium LOD`);
+    assert.ok(car.low.triangles < car.medium.triangles * 0.65, `${id} Low LOD`);
+    assert.ok(car.ghost.triangles <= car.low.triangles, `${id} ghost LOD`);
+  }
 });

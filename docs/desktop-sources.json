@@ -1,0 +1,4108 @@
+{
+ "generated": "2026-12-25",
+ "purpose": "Provenance ledger for the CC0 photographic source pack behind Arca Sport desktop textures. Shipped derivatives live in public/assets/desktop and public/assets/desktop-v2; see docs/LICENSES.md for the per shipped file mapping. Raw source files listed here are not all shipped.",
+ "licenceSummary": "Every file is CC0 1.0 Universal from Poly Haven or ambientCG, verified per asset below. No attribution required. No real world brand assets.",
+ "totalFiles": 110,
+ "totalBytes": 66959908,
+ "totalMegabytes": 66.96,
+ "totalMebibytes": 63.86,
+ "totalMegapixels": 262.54,
+ "notes": [
+  "Diffuse and alpha color maps are sRGB. Normal, roughness and AO maps are linear data, use NoColorSpace in Three.js.",
+  "All normal maps are OpenGL convention (nor_gl / NormalGL), matching Three.js tangent space.",
+  "Alpha vegetation files are source model leaf atlases, not single centered card silhouettes, except grass-tuft which is a cropped tuft strip. Use UV subrects or instanced leaf and blade geometry with alphaTest around 0.45.",
+  "physicalTileMeters is the real world size of one tile from Poly Haven metadata, use it to set repeat so texel density stays consistent.",
+  "AO maps need a second UV channel or aoMap.channel set to 0 in Three.js r151+ style API; check project three version before wiring."
+ ],
+ "gaps": [
+  "No lawful CC0 palm frond alpha atlas found on Poly Haven or ambientCG; palm trunk bark is included, fronds still need original art or a future CC0 source.",
+  "No CC0 water normal map found on Poly Haven or ambientCG (search returned ice and wet ground only); keep procedural water normal or derive one in code.",
+  "No true alcantara; leather-suede is light suede leather that can be tinted dark, not branded alcantara."
+ ],
+ "files": [
+  {
+   "name": "asphalt-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 354304,
+   "sha256": "27e8a0f6d78768890b5ac1ce3a1a9251a31f5d035accf059456b8aa89d5b3a8e",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Hero road surface, coarse aggregate and tar cracks",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "asphalt_02",
+    "assetName": "Asphalt 02",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/asphalt_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/asphalt_02/asphalt_02_ao_1k.jpg",
+      "sourceBytes": 533336,
+      "sourceMd5": "db52e3eb4895bbf347246fe8d2d0ebe7"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "asphalt-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1889862,
+   "sha256": "2f55740a941ef2c8c325bb1925455e99d54b2e3d9359a86ae78db682feaea221",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Hero road surface, coarse aggregate and tar cracks",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "asphalt_02",
+    "assetName": "Asphalt 02",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/asphalt_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_02/asphalt_02_diff_2k.jpg",
+      "sourceBytes": 3075676,
+      "sourceMd5": "336af399fd98a39ab986d8b3bf73b4ff"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "asphalt-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 2026644,
+   "sha256": "89ab2b660b73e3e28b9c153d570696e606c298d524183ce20927a34e4508487e",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Hero road surface, coarse aggregate and tar cracks",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "asphalt_02",
+    "assetName": "Asphalt 02",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/asphalt_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_02/asphalt_02_nor_gl_2k.jpg",
+      "sourceBytes": 4943950,
+      "sourceMd5": "77ebd1cc0b020ccaa1c6b58f103d1f75"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "asphalt-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 361936,
+   "sha256": "8357d36d8c72b424dce29ae89158319235f9e2edaa152d8df065aa2db7b529c6",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Hero road surface, coarse aggregate and tar cracks",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "asphalt_02",
+    "assetName": "Asphalt 02",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/asphalt_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/asphalt_02/asphalt_02_rough_1k.jpg",
+      "sourceBytes": 544032,
+      "sourceMd5": "ec80a2929797c1b3ffc121c4f665585a"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "bark-broadleaf-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 321094,
+   "sha256": "933b21ecf36dd0450a07c46cb412103e4a331535b3724ea1251f33ecab1bbc15",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Broadleaf tree trunks",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "bark_brown_02",
+    "assetName": "Bark Brown 02",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/bark_brown_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/bark_brown_02/bark_brown_02_ao_1k.jpg",
+      "sourceBytes": 514586,
+      "sourceMd5": "6034e9a388be7d4774da4671993ebb61"
+     }
+    ],
+    "physicalTileMeters": [
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "bark-broadleaf-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1279250,
+   "sha256": "52800a54c49aa2d19160c36f0bd59ef06ab5d0681a75c111ff0db406b7ade2f4",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Broadleaf tree trunks",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "bark_brown_02",
+    "assetName": "Bark Brown 02",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/bark_brown_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/bark_brown_02/bark_brown_02_diff_2k.jpg",
+      "sourceBytes": 2356592,
+      "sourceMd5": "11a2a6039bb5b93f12dcf1689838545b"
+     }
+    ],
+    "physicalTileMeters": [
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "bark-broadleaf-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1543544,
+   "sha256": "2b847d0247b0c0e7745a74343b527e14863a6e7519ec104501b39502e14347dd",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Broadleaf tree trunks",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "bark_brown_02",
+    "assetName": "Bark Brown 02",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/bark_brown_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/bark_brown_02/bark_brown_02_nor_gl_2k.jpg",
+      "sourceBytes": 3707907,
+      "sourceMd5": "39db6c4574fb58de1ad164442e9d6287"
+     }
+    ],
+    "physicalTileMeters": [
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "bark-broadleaf-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 167444,
+   "sha256": "bcee0e40d42bf18837e292c8ed3844a0dbf1752b5a2b11a9e252f40ebe14ffd0",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Broadleaf tree trunks",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "bark_brown_02",
+    "assetName": "Bark Brown 02",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/bark_brown_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/bark_brown_02/bark_brown_02_rough_1k.jpg",
+      "sourceBytes": 337946,
+      "sourceMd5": "bbcde696e5b9418cdcb2abe638965417"
+     }
+    ],
+    "physicalTileMeters": [
+     1.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "bark-palm-ao.webp",
+   "width": 512,
+   "height": 1024,
+   "bytes": 57140,
+   "sha256": "e5ece08b2ef55757a2b8710c51d516aa963400fc7860d997090ff0718a557b47",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Palm trunks, fibrous banding",
+   "processing": "Source JPG re-encoded WebP q88, no resize. Downscaled to half width and height from 2k source, trunk is narrow on screen.",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "palm_tree_bark",
+    "assetName": "Palm Tree Bark",
+    "authors": [
+     "Dimitrios Savva",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/palm_tree_bark",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/palm_tree_bark/palm_tree_bark_ao_1k.jpg",
+      "sourceBytes": 1208149,
+      "sourceMd5": "67dbd237b1087a6f9ab3e5c09db7048e"
+     }
+    ],
+    "physicalTileMeters": [
+     1.3,
+     1.3
+    ]
+   }
+  },
+  {
+   "name": "bark-palm-color.webp",
+   "width": 1024,
+   "height": 2048,
+   "bytes": 743602,
+   "sha256": "5d99e85d070c21f117270e62385d5413c8f56a63a32c3b8f2fa51b79a77f6adf",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Palm trunks, fibrous banding",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change. Downscaled to half width and height from 2k source, trunk is narrow on screen.",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "palm_tree_bark",
+    "assetName": "Palm Tree Bark",
+    "authors": [
+     "Dimitrios Savva",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/palm_tree_bark",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/palm_tree_bark/palm_tree_bark_diff_2k.jpg",
+      "sourceBytes": 7622678,
+      "sourceMd5": "ce6ccdf926d67e1b1c629917635ae187"
+     }
+    ],
+    "physicalTileMeters": [
+     1.3,
+     1.3
+    ]
+   }
+  },
+  {
+   "name": "bark-palm-normal.webp",
+   "width": 1024,
+   "height": 2048,
+   "bytes": 420672,
+   "sha256": "625431745081b1912434a94a5fc8fd6408ce1339a9b62f21aa381ed47440f52c",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Palm trunks, fibrous banding",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize. Downscaled to half width and height from 2k source, trunk is narrow on screen.",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "palm_tree_bark",
+    "assetName": "Palm Tree Bark",
+    "authors": [
+     "Dimitrios Savva",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/palm_tree_bark",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/palm_tree_bark/palm_tree_bark_nor_gl_2k.jpg",
+      "sourceBytes": 6847879,
+      "sourceMd5": "613435764f3dea5301c5763733fb0c80"
+     }
+    ],
+    "physicalTileMeters": [
+     1.3,
+     1.3
+    ]
+   }
+  },
+  {
+   "name": "bark-palm-rough.webp",
+   "width": 512,
+   "height": 1024,
+   "bytes": 123886,
+   "sha256": "1d1ef9c310deb0e938c53e005cad0bcc1d470bff4e5b985d34420491ce1befd0",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Palm trunks, fibrous banding",
+   "processing": "Source JPG re-encoded WebP q88, no resize. Downscaled to half width and height from 2k source, trunk is narrow on screen.",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "palm_tree_bark",
+    "assetName": "Palm Tree Bark",
+    "authors": [
+     "Dimitrios Savva",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/palm_tree_bark",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/palm_tree_bark/palm_tree_bark_rough_1k.jpg",
+      "sourceBytes": 1350564,
+      "sourceMd5": "d413cc8189861ae878078c199f70a3ea"
+     }
+    ],
+    "physicalTileMeters": [
+     1.3,
+     1.3
+    ]
+   }
+  },
+  {
+   "name": "bark-pine-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 272898,
+   "sha256": "c750d44cc858a4ad917664766d2bbc6823e44de9e690f9fc10e723d6e73a2b01",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Pine trunks, flaky plates",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "pine_bark",
+    "assetName": "Pine Bark",
+    "authors": [
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/pine_bark",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/pine_bark/pine_bark_ao_1k.jpg",
+      "sourceBytes": 784749,
+      "sourceMd5": "84d55f7cd6b091853c5936b27119fd84"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "bark-pine-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 889580,
+   "sha256": "91d76d855169cb13a54e21d35ae82ea288f496e37c8af954335712f3ce91ee1c",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Pine trunks, flaky plates",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "pine_bark",
+    "assetName": "Pine Bark",
+    "authors": [
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/pine_bark",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/pine_bark/pine_bark_diff_2k.jpg",
+      "sourceBytes": 3167561,
+      "sourceMd5": "d10980446d36a65a73081cf61bc84992"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "bark-pine-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1690024,
+   "sha256": "d6719eb54c582a9356672a3cba85fc059813c548a6c673a39ab70b4b5eded3db",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Pine trunks, flaky plates",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "pine_bark",
+    "assetName": "Pine Bark",
+    "authors": [
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/pine_bark",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/pine_bark/pine_bark_nor_gl_2k.jpg",
+      "sourceBytes": 4637035,
+      "sourceMd5": "ee1de039967165665060653a0e12e571"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "bark-pine-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 100382,
+   "sha256": "55c91f02df47b3acc7d954cdfc4c5cdf83beec6497efc30b57988bf1debc71b3",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Pine trunks, flaky plates",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "pine_bark",
+    "assetName": "Pine Bark",
+    "authors": [
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/pine_bark",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/pine_bark/pine_bark_rough_1k.jpg",
+      "sourceBytes": 506697,
+      "sourceMd5": "f5ba950ee648056809153e0506f8a2e2"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "brick-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 103520,
+   "sha256": "227f09b09d89fd431f2a052e4344ae72aafcc24ddb06db35c717633b3e170b85",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Brick buildings and walls",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "brick_wall_001",
+    "assetName": "Brick Wall 001",
+    "authors": [
+     "Rob Tuytel",
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/brick_wall_001",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brick_wall_001/brick_wall_001_ao_1k.jpg",
+      "sourceBytes": 269071,
+      "sourceMd5": "aa63a3345a5217f34aae37a05344ce00"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "brick-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 889746,
+   "sha256": "99b1149cba8aebc8d325c4a20a5aadddf8fa45c2cb86069e90984dde05a7b652",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Brick buildings and walls",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "brick_wall_001",
+    "assetName": "Brick Wall 001",
+    "authors": [
+     "Rob Tuytel",
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/brick_wall_001",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_001/brick_wall_001_diffuse_2k.jpg",
+      "sourceBytes": 2043756,
+      "sourceMd5": "0f478f67d252a1fa7b351460a19965bd"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "brick-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1255766,
+   "sha256": "a980460a2400001f2192dd219efac50dbcecaeefad28b4ba85bab2c06799cd40",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Brick buildings and walls",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "brick_wall_001",
+    "assetName": "Brick Wall 001",
+    "authors": [
+     "Rob Tuytel",
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/brick_wall_001",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brick_wall_001/brick_wall_001_nor_gl_2k.jpg",
+      "sourceBytes": 1160617,
+      "sourceMd5": "b3c77c1e0dbbe0788d11b993296bb822"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "brick-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 69168,
+   "sha256": "ab515a319c45b8b71e5a8beefc0e69294d147814ce4938e4735242ef2d75dd3c",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Brick buildings and walls",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "brick_wall_001",
+    "assetName": "Brick Wall 001",
+    "authors": [
+     "Rob Tuytel",
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/brick_wall_001",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brick_wall_001/brick_wall_001_rough_1k.jpg",
+      "sourceBytes": 211093,
+      "sourceMd5": "618ceca60a4321aecc6d61eebe53d551"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "canopy-broadleaf-alpha.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 135392,
+   "sha256": "66541203786a53cc0b247b9209fb4ef13c8cf3b842885616513777981fc47924",
+   "alpha": true,
+   "tileable": false,
+   "intendedUse": "Broadleaf leaf alpha atlas, individual leaves for instanced leaf cards",
+   "processing": "Diffuse JPG RGB combined with separate Alpha or Opacity map as alpha channel, WebP q90 alpha_quality 100",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "island_tree_02",
+    "assetName": "Island Tree 02",
+    "authors": [
+     "Rob Tuytel",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/island_tree_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "leaves_diff",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/island_tree_02/island_tree_02_leaves_diff_2k.jpg",
+      "sourceBytes": 661175,
+      "sourceMd5": "9898a7bf79fe6214f7ca8c3b139c4116"
+     },
+     {
+      "map": "leaves_alpha",
+      "resolution": "2k",
+      "format": "png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/island_tree_02/island_tree_02_leaves_alpha_2k.png",
+      "sourceBytes": 139077,
+      "sourceMd5": "063774afef8fe1d35ce52d56bf41bf81"
+     }
+    ]
+   }
+  },
+  {
+   "name": "canopy-broadleaf-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 72582,
+   "sha256": "b4ff5b0083a394e00eda60f12e8a5c3d1db45554944aaef65e3f995b77b3192c",
+   "alpha": false,
+   "tileable": false,
+   "intendedUse": "Broadleaf leaf alpha atlas, individual leaves for instanced leaf cards",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "island_tree_02",
+    "assetName": "Island Tree 02",
+    "authors": [
+     "Rob Tuytel",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/island_tree_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "leaves_nor_gl",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_02/island_tree_02_leaves_nor_gl_1k.jpg",
+      "sourceBytes": 379443,
+      "sourceMd5": "a08ffb98b5ffb7dfa682e05a1639c642"
+     }
+    ]
+   }
+  },
+  {
+   "name": "carbon-fiber-color.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 12334,
+   "sha256": "316e9f49bb18476888bb629860a0ef178901f48af5f25c969b03649eb81106d0",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Carbon fiber weave for aero trim and interior, repeat many times for fine weave",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Fabric004",
+    "assetName": "Fabric 004",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Fabric004",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Fabric004_1K-JPG_Color.jpg",
+      "resolution": "1K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Fabric004_1K-JPG.zip",
+      "sourceBytes": 3046393,
+      "zipMember": "Fabric004_1K-JPG_Color.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "carbon-fiber-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 55962,
+   "sha256": "3406246d596d37b0c1df1f21afcead6b8335f2842a4abd3fe8cc2a2cc87a6c96",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Carbon fiber weave for aero trim and interior, repeat many times for fine weave",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Fabric004",
+    "assetName": "Fabric 004",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Fabric004",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Fabric004_1K-JPG_NormalGL.jpg",
+      "resolution": "1K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Fabric004_1K-JPG.zip",
+      "sourceBytes": 3046393,
+      "zipMember": "Fabric004_1K-JPG_NormalGL.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "carbon-fiber-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 68618,
+   "sha256": "942b9d1f75ae7f47940b9511ac0ee67dd53ffe643d4dec47f6dcdee54ee6c9a7",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Carbon fiber weave for aero trim and interior, repeat many times for fine weave",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Fabric004",
+    "assetName": "Fabric 004",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Fabric004",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Fabric004_1K-JPG_Roughness.jpg",
+      "resolution": "1K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Fabric004_1K-JPG.zip",
+      "sourceBytes": 3046393,
+      "zipMember": "Fabric004_1K-JPG_Roughness.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "cliff-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 95126,
+   "sha256": "67388bf11f8f1809e949150fe07cac7d17ea32d556ca592cd6eccc5ee2a4b4ab",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Coastal cliff face, layered sedimentary rock, warm orange tint",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "cliff_side",
+    "assetName": "Cliff Side",
+    "authors": [
+     "James Ray Cock",
+     "Jenelle van Heerden",
+     "Dario Barresi"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/cliff_side",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/cliff_side/cliff_side_ao_1k.jpg",
+      "sourceBytes": 412993,
+      "sourceMd5": "8fc1a4c2d7a79b1863e2940e32bb452c"
+     }
+    ],
+    "physicalTileMeters": [
+     1.83,
+     1.83
+    ]
+   }
+  },
+  {
+   "name": "cliff-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1038388,
+   "sha256": "59117f300b68679bcaa5c1b3ff727b57e5bda78a9df53dfb8aec60f64370f0b2",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Coastal cliff face, layered sedimentary rock, warm orange tint",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "cliff_side",
+    "assetName": "Cliff Side",
+    "authors": [
+     "James Ray Cock",
+     "Jenelle van Heerden",
+     "Dario Barresi"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/cliff_side",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cliff_side/cliff_side_diff_2k.jpg",
+      "sourceBytes": 3387348,
+      "sourceMd5": "6d129836144e271b30071281241e237d"
+     }
+    ],
+    "physicalTileMeters": [
+     1.83,
+     1.83
+    ]
+   }
+  },
+  {
+   "name": "cliff-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1106834,
+   "sha256": "1dd7c78ae7eb59391a14e4206f4b97bf2b84e805b33dba4ad71170bf580071bf",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Coastal cliff face, layered sedimentary rock, warm orange tint",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "cliff_side",
+    "assetName": "Cliff Side",
+    "authors": [
+     "James Ray Cock",
+     "Jenelle van Heerden",
+     "Dario Barresi"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/cliff_side",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cliff_side/cliff_side_nor_gl_2k.jpg",
+      "sourceBytes": 3585856,
+      "sourceMd5": "8209033c3ad15185977d91c92cf5866f"
+     }
+    ],
+    "physicalTileMeters": [
+     1.83,
+     1.83
+    ]
+   }
+  },
+  {
+   "name": "cliff-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 55232,
+   "sha256": "05adb9fba30d21fba62da30350cafd9eff7d01f582a7e85e310ef4f90e7970c9",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Coastal cliff face, layered sedimentary rock, warm orange tint",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "cliff_side",
+    "assetName": "Cliff Side",
+    "authors": [
+     "James Ray Cock",
+     "Jenelle van Heerden",
+     "Dario Barresi"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/cliff_side",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/cliff_side/cliff_side_rough_1k.jpg",
+      "sourceBytes": 422579,
+      "sourceMd5": "337e2fa00b23743f6686c7345cc9b227"
+     }
+    ],
+    "physicalTileMeters": [
+     1.83,
+     1.83
+    ]
+   }
+  },
+  {
+   "name": "concrete-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 89752,
+   "sha256": "93b164ac5fcd838a3eaafb26ed65e11ef4647f8fd5a1cb893811eaf9a31d77e1",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Pit, apron, sidewalk and barrier concrete",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "concrete_floor_worn_001",
+    "assetName": "Concrete Floor Worn 001",
+    "authors": [
+     "Dimitrios Savva",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/concrete_floor_worn_001",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_floor_worn_001/concrete_floor_worn_001_ao_1k.jpg",
+      "sourceBytes": 124987,
+      "sourceMd5": "b03dc724a630cfa899542912a42c9a4c"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "concrete-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 324640,
+   "sha256": "aeeffe3b8917224ea35b14d3e4cc93af9f0d1e1bf2ae1247786b60b08bf90e24",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Pit, apron, sidewalk and barrier concrete",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "concrete_floor_worn_001",
+    "assetName": "Concrete Floor Worn 001",
+    "authors": [
+     "Dimitrios Savva",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/concrete_floor_worn_001",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_floor_worn_001/concrete_floor_worn_001_diff_2k.jpg",
+      "sourceBytes": 482906,
+      "sourceMd5": "6a3645f19f2ac4b7f60f43419c5d09ec"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "concrete-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1031258,
+   "sha256": "16182a2ace316dc96488ecb68e84a64e3496da846a20ffa800fe5dc3a1ab5a1a",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Pit, apron, sidewalk and barrier concrete",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "concrete_floor_worn_001",
+    "assetName": "Concrete Floor Worn 001",
+    "authors": [
+     "Dimitrios Savva",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/concrete_floor_worn_001",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_floor_worn_001/concrete_floor_worn_001_nor_gl_2k.jpg",
+      "sourceBytes": 870609,
+      "sourceMd5": "210fbc9fe40492177e79fdb4afda268e"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "concrete-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 155584,
+   "sha256": "d6f91fcf5155c326201a2e02fc3c2efb0026bf40e294da31a26569274424d747",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Pit, apron, sidewalk and barrier concrete",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "concrete_floor_worn_001",
+    "assetName": "Concrete Floor Worn 001",
+    "authors": [
+     "Dimitrios Savva",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/concrete_floor_worn_001",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_floor_worn_001/concrete_floor_worn_001_rough_1k.jpg",
+      "sourceBytes": 181942,
+      "sourceMd5": "b158eae73029ac6a849481274a0e1b35"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "conifer-twig-alpha.webp",
+   "width": 1721,
+   "height": 2048,
+   "bytes": 408832,
+   "sha256": "9eb1e54b81441336cb5dc302a4eca7846eea2d45bedccf7b597507976fa9d2ee",
+   "alpha": true,
+   "tileable": false,
+   "intendedUse": "Conifer twig and needle alpha atlas, sprigs for pine and fir branch cards",
+   "processing": "Diffuse JPG RGB combined with separate Alpha or Opacity map as alpha channel, WebP q90 alpha_quality 100. Cropped left 16.0% trunk strip from source atlas.",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "fir_tree_01",
+    "assetName": "Fir Tree 01",
+    "authors": [
+     "Rob Tuytel",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/fir_tree_01",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "twig_diff",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/fir_tree_01/fir_tree_01_twig_diff_2k.jpg",
+      "sourceBytes": 1141996,
+      "sourceMd5": "6d023f52dab632b031a2ab8e5a27541f"
+     },
+     {
+      "map": "twig_alpha",
+      "resolution": "2k",
+      "format": "png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/fir_tree_01/fir_tree_01_twig_alpha_2k.png",
+      "sourceBytes": 996187,
+      "sourceMd5": "1d93929d869e5539ec245ae3eddb7243"
+     }
+    ]
+   }
+  },
+  {
+   "name": "conifer-twig-normal.webp",
+   "width": 861,
+   "height": 1024,
+   "bytes": 94398,
+   "sha256": "ae92e558e56783956e3f97d493c399e2c9467e140201cd61c8cc734dd9d1cb61",
+   "alpha": false,
+   "tileable": false,
+   "intendedUse": "Conifer twig and needle alpha atlas, sprigs for pine and fir branch cards",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize. Cropped left 16.0% trunk strip from source atlas.",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "fir_tree_01",
+    "assetName": "Fir Tree 01",
+    "authors": [
+     "Rob Tuytel",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/fir_tree_01",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "twig_nor_gl",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_twig_nor_gl_1k.jpg",
+      "sourceBytes": 472604,
+      "sourceMd5": "1ef6c0d7c2dc74cc073a8c33f58f3795"
+     }
+    ]
+   }
+  },
+  {
+   "name": "container-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 70370,
+   "sha256": "c5ccb440772f70ea4651f8234554d5bef7c9619a49b6193588c001360836ecc7",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Shipping container and painted corrugated metal, plain green, no text or logo in frame",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "container_side",
+    "assetName": "Container Side",
+    "authors": [
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/container_side",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/container_side/container_side_ao_1k.jpg",
+      "sourceBytes": 463252,
+      "sourceMd5": "91fb0bb5cfad3ad694af8d1aef6f6888"
+     }
+    ],
+    "physicalTileMeters": [
+     1.94,
+     1.94
+    ]
+   }
+  },
+  {
+   "name": "container-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 90240,
+   "sha256": "ea42f82472cb7809fa0710edc92ddf804ed53e37aeafff3ee235c1b6b16af909",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Shipping container and painted corrugated metal, plain green, no text or logo in frame",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "container_side",
+    "assetName": "Container Side",
+    "authors": [
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/container_side",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/container_side/container_side_diff_2k.jpg",
+      "sourceBytes": 1833036,
+      "sourceMd5": "6c9e41a68d17430477cf740aed4315c1"
+     }
+    ],
+    "physicalTileMeters": [
+     1.94,
+     1.94
+    ]
+   }
+  },
+  {
+   "name": "container-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 544788,
+   "sha256": "7d779a6a4a7865c1ecaa5b075db89b2a12bf6b806874c1cae970c1bd5ce1e3d2",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Shipping container and painted corrugated metal, plain green, no text or logo in frame",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "container_side",
+    "assetName": "Container Side",
+    "authors": [
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/container_side",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/container_side/container_side_nor_gl_2k.jpg",
+      "sourceBytes": 2632795,
+      "sourceMd5": "5e969a314c345a9437e4c92eae6c68a6"
+     }
+    ],
+    "physicalTileMeters": [
+     1.94,
+     1.94
+    ]
+   }
+  },
+  {
+   "name": "container-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 6212,
+   "sha256": "5ae0ea9cc31f6feb8f5baa72cd53e66e8c98425a7353cb6c8c8f027ade705e32",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Shipping container and painted corrugated metal, plain green, no text or logo in frame",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "container_side",
+    "assetName": "Container Side",
+    "authors": [
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/container_side",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/container_side/container_side_rough_1k.jpg",
+      "sourceBytes": 235685,
+      "sourceMd5": "356d2b9a3c19c2c8d0124e365acd274c"
+     }
+    ],
+    "physicalTileMeters": [
+     1.94,
+     1.94
+    ]
+   }
+  },
+  {
+   "name": "dirt-road-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 72192,
+   "sha256": "78457557ebc8373461298a04ef99688455bd67f9b3eef3884188ae2901aecd4c",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Dirt shoulder and access road, compacted earth",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "gravel_road",
+    "assetName": "Gravel Road",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/gravel_road",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/gravel_road/gravel_road_ao_1k.jpg",
+      "sourceBytes": 422803,
+      "sourceMd5": "8287bc609bc64d97d2fec30dafcf779f"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "dirt-road-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 723986,
+   "sha256": "f142ec7c890bd98717e791a1544f50885fcb4a8c1330877ef1f89fc00d53de68",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Dirt shoulder and access road, compacted earth",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "gravel_road",
+    "assetName": "Gravel Road",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/gravel_road",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel_road/gravel_road_diff_2k.jpg",
+      "sourceBytes": 2871851,
+      "sourceMd5": "5d024d27bc8ffa9decad93e4743de749"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "dirt-road-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1059546,
+   "sha256": "35bc6adbf319c1a3fc4b4e2d160cd8f8b68670d06dadd09e02d959830169cd11",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Dirt shoulder and access road, compacted earth",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "gravel_road",
+    "assetName": "Gravel Road",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/gravel_road",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel_road/gravel_road_nor_gl_2k.jpg",
+      "sourceBytes": 3613956,
+      "sourceMd5": "7c25211b3cf395df072ffad97c6c2550"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "dirt-road-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 47288,
+   "sha256": "963574557602b21b58486a79a6ce4b781e3e78417adcd704eccca6eee650be9b",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Dirt shoulder and access road, compacted earth",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "gravel_road",
+    "assetName": "Gravel Road",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/gravel_road",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/gravel_road/gravel_road_rough_1k.jpg",
+      "sourceBytes": 361584,
+      "sourceMd5": "2666aa6329169e7a8a24b892a977c2b1"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "fern-alpha.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 138696,
+   "sha256": "7a6634529ed583f23ff71b4bdf95195be83180a2113cf75c2d977da825fbb75b",
+   "alpha": true,
+   "tileable": false,
+   "intendedUse": "Fern frond alpha atlas, undergrowth",
+   "processing": "Diffuse JPG RGB combined with separate Alpha or Opacity map as alpha channel, WebP q90 alpha_quality 100",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "fern_02",
+    "assetName": "Fern 02",
+    "authors": [
+     "Rob Tuytel",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/fern_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/fern_02/fern_02_diff_2k.jpg",
+      "sourceBytes": 993703,
+      "sourceMd5": "ba8bbb9dc9ff55bdc081565cd926d776"
+     },
+     {
+      "map": "Alpha",
+      "resolution": "2k",
+      "format": "png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/fern_02/fern_02_alpha_2k.png",
+      "sourceBytes": 230089,
+      "sourceMd5": "ff18f7e8e869c58eac8f9c7d7c519f4a"
+     }
+    ]
+   }
+  },
+  {
+   "name": "fern-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 92092,
+   "sha256": "59eccd24397946dc7a164a8578b358afc2bd9ea026833e8cc759a90ee85a34a1",
+   "alpha": false,
+   "tileable": false,
+   "intendedUse": "Fern frond alpha atlas, undergrowth",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "fern_02",
+    "assetName": "Fern 02",
+    "authors": [
+     "Rob Tuytel",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/fern_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fern_02/fern_02_nor_gl_1k.jpg",
+      "sourceBytes": 367222,
+      "sourceMd5": "43aed63dff79554f6064627515afd9d7"
+     }
+    ]
+   }
+  },
+  {
+   "name": "forest-floor-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 445392,
+   "sha256": "78a35d38c6db391c8056cf07ef2272e3130b4f457cacab4486fd638a716645ae",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Forest floor under trees, moss and leaf litter",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "forest_leaves_02",
+    "assetName": "Forest Leaves 02",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/forest_leaves_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_leaves_02/forest_leaves_02_ao_1k.jpg",
+      "sourceBytes": 436343,
+      "sourceMd5": "77ec29d72658d790f5e6099dbf2917a9"
+     }
+    ],
+    "physicalTileMeters": [
+     3.001,
+     3.001
+    ]
+   }
+  },
+  {
+   "name": "forest-floor-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1808066,
+   "sha256": "a2c26d146e75c0095cad7ad95230aa1f019ba1eb7558356f9ccf2a5d0602ff6a",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Forest floor under trees, moss and leaf litter",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "forest_leaves_02",
+    "assetName": "Forest Leaves 02",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/forest_leaves_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_02/forest_leaves_02_diffuse_2k.jpg",
+      "sourceBytes": 1668009,
+      "sourceMd5": "b7837ba1c51fb0e11af36d6b4e225c20"
+     }
+    ],
+    "physicalTileMeters": [
+     3.001,
+     3.001
+    ]
+   }
+  },
+  {
+   "name": "forest-floor-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 2539238,
+   "sha256": "31410c2fead9f232a4877f032e9a353d3123ca959376e27fa34682cd5437d3a3",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Forest floor under trees, moss and leaf litter",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "forest_leaves_02",
+    "assetName": "Forest Leaves 02",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/forest_leaves_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_02/forest_leaves_02_nor_gl_2k.jpg",
+      "sourceBytes": 2323898,
+      "sourceMd5": "f974000a2ddc7dcd22bc84c37aa5d7ce"
+     }
+    ],
+    "physicalTileMeters": [
+     3.001,
+     3.001
+    ]
+   }
+  },
+  {
+   "name": "forest-floor-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 180614,
+   "sha256": "f900fc7af4b9a8ef94c942e61784d38f4af83ede2166a50156db243dcd34f5cd",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Forest floor under trees, moss and leaf litter",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "forest_leaves_02",
+    "assetName": "Forest Leaves 02",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/forest_leaves_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_leaves_02/forest_leaves_02_rough_1k.jpg",
+      "sourceBytes": 192523,
+      "sourceMd5": "578e637510d8fdd7acf97afc6f329e9d"
+     }
+    ],
+    "physicalTileMeters": [
+     3.001,
+     3.001
+    ]
+   }
+  },
+  {
+   "name": "grass-blade-alpha.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 150980,
+   "sha256": "568348c596b48ce083f466ec26e20da3668a8502de6defe1459952abf1b81cac",
+   "alpha": true,
+   "tileable": false,
+   "intendedUse": "Individual grass blade alpha atlas for instanced blades",
+   "processing": "Diffuse JPG RGB combined with separate Alpha or Opacity map as alpha channel, WebP q90 alpha_quality 100",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "grass_medium_02",
+    "assetName": "Grass Medium 02",
+    "authors": [
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/grass_medium_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/grass_medium_02/grass_medium_02_diff_2k.jpg",
+      "sourceBytes": 456989,
+      "sourceMd5": "3431e6de76f40f25bef48755f4c6a76a"
+     },
+     {
+      "map": "Alpha",
+      "resolution": "2k",
+      "format": "png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/grass_medium_02/grass_medium_02_alpha_2k.png",
+      "sourceBytes": 303260,
+      "sourceMd5": "3b2ba296de3cffad18e8119e6ca693e5"
+     }
+    ]
+   }
+  },
+  {
+   "name": "grass-blade-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 24332,
+   "sha256": "81da66d0c1ff27294a4fe8c7b4e982c03ee0c971561a43c77ea8782767c11504",
+   "alpha": false,
+   "tileable": false,
+   "intendedUse": "Individual grass blade alpha atlas for instanced blades",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "grass_medium_02",
+    "assetName": "Grass Medium 02",
+    "authors": [
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/grass_medium_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/grass_medium_02/grass_medium_02_nor_gl_1k.jpg",
+      "sourceBytes": 118146,
+      "sourceMd5": "90b4c27b0c0ff058bd37b88bb70784c1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "grass-leafy-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 463204,
+   "sha256": "92144d62dfb9f97c2acf2113519728c3f4acd49efa9b3296102ad4d5e04687de",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Grass verge and infield ground",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "leafy_grass",
+    "assetName": "Leafy Grass",
+    "authors": [
+     "Charlotte Baglioni"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/leafy_grass",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_ao_1k.jpg",
+      "sourceBytes": 1056302,
+      "sourceMd5": "c9d0077eefe28c5b18cf2fe78e945abb"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "grass-leafy-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1790178,
+   "sha256": "e4ba83e4a437e821e7abef31d5019e00328eb8afcaaa90e50e6e4e213ba191fb",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Grass verge and infield ground",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "leafy_grass",
+    "assetName": "Leafy Grass",
+    "authors": [
+     "Charlotte Baglioni"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/leafy_grass",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leafy_grass/leafy_grass_diff_2k.jpg",
+      "sourceBytes": 4766204,
+      "sourceMd5": "8014f4dace676a62ed71b3dd76119dae"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "grass-leafy-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 2517468,
+   "sha256": "05544b714103554ac3b9522458b36a9787f0a56d052c8142bb1ea4ae8fcfe374",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Grass verge and infield ground",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "leafy_grass",
+    "assetName": "Leafy Grass",
+    "authors": [
+     "Charlotte Baglioni"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/leafy_grass",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leafy_grass/leafy_grass_nor_gl_2k.jpg",
+      "sourceBytes": 6047262,
+      "sourceMd5": "ea5e91abe01dc5e5d7028c68c3bc9194"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "grass-leafy-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 105528,
+   "sha256": "e772027c5fef2f2a210e3fe1376cf610cb8a1829812a987c2aa9b8826ded1878",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Grass verge and infield ground",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "leafy_grass",
+    "assetName": "Leafy Grass",
+    "authors": [
+     "Charlotte Baglioni"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/leafy_grass",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_rough_1k.jpg",
+      "sourceBytes": 511385,
+      "sourceMd5": "05f6bb1383e12b327727d313c5899cf2"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "grass-tuft-alpha.webp",
+   "width": 2048,
+   "height": 482,
+   "bytes": 162120,
+   "sha256": "ecfcb0f22f127a83eddb48bf523305bc3fe1a9f415423de7e3f6e674b0163676",
+   "alpha": true,
+   "tileable": false,
+   "intendedUse": "Grass tuft alpha strip, cropped from source atlas tuft band",
+   "processing": "Diffuse JPG RGB combined with separate Alpha or Opacity map as alpha channel, WebP q90 alpha_quality 100. Cropped to bottom band from 76.5% of source atlas height.",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "grass_medium_01",
+    "assetName": "Grass Medium 01",
+    "authors": [
+     "Rob Tuytel",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/grass_medium_01",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/grass_medium_01/grass_medium_01_diff_2k.jpg",
+      "sourceBytes": 1166527,
+      "sourceMd5": "000814eb2149add70695cf71bfb52c4b"
+     },
+     {
+      "map": "Alpha",
+      "resolution": "2k",
+      "format": "png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/grass_medium_01/grass_medium_01_alpha_2k.png",
+      "sourceBytes": 1580653,
+      "sourceMd5": "0810166131307c1094d37e73a8490542"
+     }
+    ]
+   }
+  },
+  {
+   "name": "grass-tuft-normal.webp",
+   "width": 1024,
+   "height": 241,
+   "bytes": 76000,
+   "sha256": "bd5c991458b1d8bf67fe3162d1e9ccfbbbcd6d1723902e9ac785439bee2504b9",
+   "alpha": false,
+   "tileable": false,
+   "intendedUse": "Grass tuft alpha strip, cropped from source atlas tuft band",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize. Cropped to bottom band from 76.5% of source atlas height.",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "grass_medium_01",
+    "assetName": "Grass Medium 01",
+    "authors": [
+     "Rob Tuytel",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/grass_medium_01",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/grass_medium_01/grass_medium_01_nor_gl_1k.jpg",
+      "sourceBytes": 956166,
+      "sourceMd5": "fcf43dd1253f56e4c361079f34155c37"
+     }
+    ]
+   }
+  },
+  {
+   "name": "gravel-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 506508,
+   "sha256": "d0f9c396cf6ca67c992f8db27a3fc58c4808d1d9093b88d14684430400d6d021",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Gravel trap and runoff, reddish volcanic stones",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rocky_gravel",
+    "assetName": "Rocky Gravel",
+    "authors": [
+     "Dario Barresi",
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rocky_gravel",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rocky_gravel/rocky_gravel_ao_1k.jpg",
+      "sourceBytes": 1126945,
+      "sourceMd5": "1a9d3074dbee18b6e24d26ee66e27c49"
+     }
+    ],
+    "physicalTileMeters": [
+     1.81,
+     1.81
+    ]
+   }
+  },
+  {
+   "name": "gravel-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1798096,
+   "sha256": "a9aaa887c80da7a776b42246a8c434f6e540a96e005762725c8492edd6112490",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Gravel trap and runoff, reddish volcanic stones",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rocky_gravel",
+    "assetName": "Rocky Gravel",
+    "authors": [
+     "Dario Barresi",
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rocky_gravel",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_gravel/rocky_gravel_diff_2k.jpg",
+      "sourceBytes": 4832644,
+      "sourceMd5": "b78a49ef675dff9dcc62f4668854db23"
+     }
+    ],
+    "physicalTileMeters": [
+     1.81,
+     1.81
+    ]
+   }
+  },
+  {
+   "name": "gravel-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 2449110,
+   "sha256": "ce572c4ff3ba77814adf08e71d099be1409beac6528ae118ceed1923127b88a1",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Gravel trap and runoff, reddish volcanic stones",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rocky_gravel",
+    "assetName": "Rocky Gravel",
+    "authors": [
+     "Dario Barresi",
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rocky_gravel",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_gravel/rocky_gravel_nor_gl_2k.jpg",
+      "sourceBytes": 5922074,
+      "sourceMd5": "11de3f8b3a18e4211a46b55ef341bf82"
+     }
+    ],
+    "physicalTileMeters": [
+     1.81,
+     1.81
+    ]
+   }
+  },
+  {
+   "name": "gravel-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 83704,
+   "sha256": "c9eb958b4606eb211facfe68048ec2fef2079b94255c38e43cd89a35dae33cb0",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Gravel trap and runoff, reddish volcanic stones",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rocky_gravel",
+    "assetName": "Rocky Gravel",
+    "authors": [
+     "Dario Barresi",
+     "Dimitrios Savva"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rocky_gravel",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rocky_gravel/rocky_gravel_rough_1k.jpg",
+      "sourceBytes": 485767,
+      "sourceMd5": "ea8668e6687c631376e2400a3b03bb94"
+     }
+    ],
+    "physicalTileMeters": [
+     1.81,
+     1.81
+    ]
+   }
+  },
+  {
+   "name": "leaf-single-alpha.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 286266,
+   "sha256": "428732517923f667ad315d0c1988662189e261665304cade864f0a6d7343b786",
+   "alpha": true,
+   "tileable": false,
+   "intendedUse": "Single green leaf with opacity, scatter and close foliage cards",
+   "processing": "Diffuse JPG RGB combined with separate Alpha or Opacity map as alpha channel, WebP q90 alpha_quality 100",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Leaf001",
+    "assetName": "Leaf 001",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Leaf001",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Leaf001_2K-JPG_Color.jpg",
+      "resolution": "2K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Leaf001_2K-JPG.zip",
+      "sourceBytes": 15964649,
+      "zipMember": "Leaf001_2K-JPG_Color.jpg"
+     },
+     {
+      "map": "Leaf001_2K-JPG_Opacity.jpg",
+      "resolution": "2K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Leaf001_2K-JPG.zip",
+      "sourceBytes": 15964649,
+      "zipMember": "Leaf001_2K-JPG_Opacity.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "leaf-single-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 27928,
+   "sha256": "7472790e7b5189483cf30d457544a9f7845f1a83b28b2f8dc01565249ec4ed12",
+   "alpha": false,
+   "tileable": false,
+   "intendedUse": "Single green leaf with opacity, scatter and close foliage cards",
+   "processing": "Source JPG downscaled to 1024 and re-encoded WebP q88",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Leaf001",
+    "assetName": "Leaf 001",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Leaf001",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Leaf001_2K-JPG_AmbientOcclusion.jpg",
+      "resolution": "2K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Leaf001_2K-JPG.zip",
+      "sourceBytes": 15964649,
+      "zipMember": "Leaf001_2K-JPG_AmbientOcclusion.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "leaf-single-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 409846,
+   "sha256": "7cdb38e29a6e34f3271728f64744bb268790b406fd9aea46fce0685b1df3733d",
+   "alpha": false,
+   "tileable": false,
+   "intendedUse": "Single green leaf with opacity, scatter and close foliage cards",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Leaf001",
+    "assetName": "Leaf 001",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Leaf001",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Leaf001_2K-JPG_NormalGL.jpg",
+      "resolution": "2K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Leaf001_2K-JPG.zip",
+      "sourceBytes": 15964649,
+      "zipMember": "Leaf001_2K-JPG_NormalGL.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "leaf-single-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 46536,
+   "sha256": "0bf9e108a78c7e87580c9bbd21caefd4e5a1e0f5e6ff0f4842169d5c40163c66",
+   "alpha": false,
+   "tileable": false,
+   "intendedUse": "Single green leaf with opacity, scatter and close foliage cards",
+   "processing": "Source JPG downscaled to 1024 and re-encoded WebP q88",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Leaf001",
+    "assetName": "Leaf 001",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Leaf001",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Leaf001_2K-JPG_Roughness.jpg",
+      "resolution": "2K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Leaf001_2K-JPG.zip",
+      "sourceBytes": 15964649,
+      "zipMember": "Leaf001_2K-JPG_Roughness.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "leather-black-color.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 52606,
+   "sha256": "ac807a30bfa1d7b0a8b73b94b91fccad7c0aee086e6e0ece9f4a53ec06bf5d17",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Black smooth leather for seats and interior trim",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Leather026",
+    "assetName": "Leather 026",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Leather026",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Leather026_1K-JPG_Color.jpg",
+      "resolution": "1K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Leather026_1K-JPG.zip",
+      "sourceBytes": 6841165,
+      "zipMember": "Leather026_1K-JPG_Color.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "leather-black-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 287608,
+   "sha256": "43390c064c8fc42928d0ba3f47ebfface1217ea31d567a7a78415c158cd6c91a",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Black smooth leather for seats and interior trim",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Leather026",
+    "assetName": "Leather 026",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Leather026",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Leather026_1K-JPG_NormalGL.jpg",
+      "resolution": "1K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Leather026_1K-JPG.zip",
+      "sourceBytes": 6841165,
+      "zipMember": "Leather026_1K-JPG_NormalGL.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "leather-black-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 135006,
+   "sha256": "7ca8bc93fb8d36a13a54cd45961c2317c4900ff178cc6eca194b60512a56355a",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Black smooth leather for seats and interior trim",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Leather026",
+    "assetName": "Leather 026",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Leather026",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Leather026_1K-JPG_Roughness.jpg",
+      "resolution": "1K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Leather026_1K-JPG.zip",
+      "sourceBytes": 6841165,
+      "zipMember": "Leather026_1K-JPG_Roughness.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "leather-suede-color.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 197286,
+   "sha256": "7231add76e7d90558387f4d7b96551ae815c51fa03231bd9e7a19e0a71109160",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Light suede leather, alcantara like when tinted dark in material color",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Leather039",
+    "assetName": "Leather 039",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Leather039",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Leather039_1K-JPG_Color.jpg",
+      "resolution": "1K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Leather039_1K-JPG.zip",
+      "sourceBytes": 7783448,
+      "zipMember": "Leather039_1K-JPG_Color.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "leather-suede-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 283926,
+   "sha256": "50f0361e62511d3ffc3b2fc086a3bf094727de5b1dc95d055b241655c34c42ec",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Light suede leather, alcantara like when tinted dark in material color",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Leather039",
+    "assetName": "Leather 039",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Leather039",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Leather039_1K-JPG_NormalGL.jpg",
+      "resolution": "1K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Leather039_1K-JPG.zip",
+      "sourceBytes": 7783448,
+      "zipMember": "Leather039_1K-JPG_NormalGL.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "leather-suede-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 337010,
+   "sha256": "f13025fa03545152dafbd7c0cdbdc866ff15e6d91e2ad1c93a28ef359e25625e",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Light suede leather, alcantara like when tinted dark in material color",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "ambientCG",
+    "assetId": "Leather039",
+    "assetName": "Leather 039",
+    "authors": [
+     "ambientCG (Lennart Demes)"
+    ],
+    "sourceUrl": "https://ambientcg.com/view?id=Leather039",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://docs.ambientcg.com/license/",
+    "licenceVerifiedOnAssetPage": true,
+    "licenceNote": "ambientCG licence page states all ambientCG assets are CC0 1.0, including raw files in a video game",
+    "downloads": [
+     {
+      "map": "Leather039_1K-JPG_Roughness.jpg",
+      "resolution": "1K-JPG",
+      "format": "zip",
+      "url": "https://ambientcg.com/get?file=Leather039_1K-JPG.zip",
+      "sourceBytes": 7783448,
+      "zipMember": "Leather039_1K-JPG_Roughness.jpg"
+     }
+    ]
+   }
+  },
+  {
+   "name": "plaster-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 141404,
+   "sha256": "508cb277f1c46970e645453e18fadc188ef330b996cc85d07deef7e38dd3232c",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Coastal house and building walls",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "painted_plaster_wall",
+    "assetName": "Painted Plaster Wall",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/painted_plaster_wall",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/painted_plaster_wall/painted_plaster_wall_ao_1k.jpg",
+      "sourceBytes": 555806,
+      "sourceMd5": "53304166d9a6943d41c7bae037fba208"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "plaster-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1163040,
+   "sha256": "2dfef7fd6310bc79bfea4491dd36cd80c790f37062b832fa67b90a2c91796e77",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Coastal house and building walls",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "painted_plaster_wall",
+    "assetName": "Painted Plaster Wall",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/painted_plaster_wall",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/painted_plaster_wall/painted_plaster_wall_diff_2k.jpg",
+      "sourceBytes": 3132937,
+      "sourceMd5": "32f4f4e5ded7d20e55e337004d0d9691"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "plaster-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1470442,
+   "sha256": "da4a7a6679141ee38d02088ab261aace710e4e4e5a25d617aa69d3172f87b295",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Coastal house and building walls",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "painted_plaster_wall",
+    "assetName": "Painted Plaster Wall",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/painted_plaster_wall",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/painted_plaster_wall/painted_plaster_wall_nor_gl_2k.jpg",
+      "sourceBytes": 4048392,
+      "sourceMd5": "18faf9f7949aefdb3ae7cef7195cba04"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "plaster-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 17146,
+   "sha256": "f0f2cbc7489488947f6eadc7ffb12e76bbd83beed12895069f7099029e5b9393",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Coastal house and building walls",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "painted_plaster_wall",
+    "assetName": "Painted Plaster Wall",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/painted_plaster_wall",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/painted_plaster_wall/painted_plaster_wall_rough_1k.jpg",
+      "sourceBytes": 354762,
+      "sourceMd5": "e076a6360329a2bc18c7397dc50c074a"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "rock-face-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 234104,
+   "sha256": "7b92bdbe0551b79c31cceebff993a607e97a5af944ede58e83d215d0fb446ce5",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Volcanic rock cuts, boulders and retaining rock",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rock_face_03",
+    "assetName": "Rock Face 03",
+    "authors": [
+     "Dario Barresi",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rock_face_03",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_face_03/rock_face_03_ao_1k.jpg",
+      "sourceBytes": 689257,
+      "sourceMd5": "07e0ca4b418800f288cc1d0740c3b254"
+     }
+    ],
+    "physicalTileMeters": [
+     2.7,
+     2.7
+    ]
+   }
+  },
+  {
+   "name": "rock-face-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1272234,
+   "sha256": "3939c79bac1f8994ec4dad75cd7cc0615ce522a2e8feb7eb732227b555e94c0b",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Volcanic rock cuts, boulders and retaining rock",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rock_face_03",
+    "assetName": "Rock Face 03",
+    "authors": [
+     "Dario Barresi",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rock_face_03",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_diff_2k.jpg",
+      "sourceBytes": 3814362,
+      "sourceMd5": "657add9e8a8dffaeed19bdfc58078b59"
+     }
+    ],
+    "physicalTileMeters": [
+     2.7,
+     2.7
+    ]
+   }
+  },
+  {
+   "name": "rock-face-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1640130,
+   "sha256": "592754218b89a2ef14c4b7807214bb7e43710be35d89446c5abbd9acaf908068",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Volcanic rock cuts, boulders and retaining rock",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rock_face_03",
+    "assetName": "Rock Face 03",
+    "authors": [
+     "Dario Barresi",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rock_face_03",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_nor_gl_2k.jpg",
+      "sourceBytes": 4473242,
+      "sourceMd5": "279b33e71ae6275cafa24e6597024c98"
+     }
+    ],
+    "physicalTileMeters": [
+     2.7,
+     2.7
+    ]
+   }
+  },
+  {
+   "name": "rock-face-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 213998,
+   "sha256": "df7e355c1725b7d98e37571ca290d9bb136aaeed81ee7a3b2e05abb44bb4ac66",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Volcanic rock cuts, boulders and retaining rock",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rock_face_03",
+    "assetName": "Rock Face 03",
+    "authors": [
+     "Dario Barresi",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rock_face_03",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_face_03/rock_face_03_rough_1k.jpg",
+      "sourceBytes": 638904,
+      "sourceMd5": "bbb2c7dafde3f81808fa7404d4527a56"
+     }
+    ],
+    "physicalTileMeters": [
+     2.7,
+     2.7
+    ]
+   }
+  },
+  {
+   "name": "roof-clay-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 138208,
+   "sha256": "42ea40a2cceab5a463f835b7531db6496dd58f22b3fa54bc5c47b37b10eaaf20",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Terracotta house roofs",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "clay_roof_tiles_02",
+    "assetName": "Clay Roof Tiles 02",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/clay_roof_tiles_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clay_roof_tiles_02/clay_roof_tiles_02_ao_1k.jpg",
+      "sourceBytes": 577838,
+      "sourceMd5": "d3a385916cd071a2449445c8448f7184"
+     }
+    ],
+    "physicalTileMeters": [
+     2.5,
+     2.5
+    ]
+   }
+  },
+  {
+   "name": "roof-clay-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 955668,
+   "sha256": "0ae9d9ba309bacf62072269634616ce03d97b8e602fc2b1276b9855c98c99c35",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Terracotta house roofs",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "clay_roof_tiles_02",
+    "assetName": "Clay Roof Tiles 02",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/clay_roof_tiles_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/clay_roof_tiles_02/clay_roof_tiles_02_diff_2k.jpg",
+      "sourceBytes": 3459427,
+      "sourceMd5": "0a1350644116c58a19908b22f569bf8e"
+     }
+    ],
+    "physicalTileMeters": [
+     2.5,
+     2.5
+    ]
+   }
+  },
+  {
+   "name": "roof-clay-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1071976,
+   "sha256": "3505fe198ad0cd01bd133e1db884af8f3a1a40b29c5d4e623893a90eefc7f4d4",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Terracotta house roofs",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "clay_roof_tiles_02",
+    "assetName": "Clay Roof Tiles 02",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/clay_roof_tiles_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/clay_roof_tiles_02/clay_roof_tiles_02_nor_gl_2k.jpg",
+      "sourceBytes": 3526539,
+      "sourceMd5": "1ccc234195df3d48107490a7f7f03e59"
+     }
+    ],
+    "physicalTileMeters": [
+     2.5,
+     2.5
+    ]
+   }
+  },
+  {
+   "name": "roof-clay-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 31242,
+   "sha256": "761772ab5caf77fdf07cd0c81fbf03ee526625d3328ed6fcfca68c9a622f5a65",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Terracotta house roofs",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "clay_roof_tiles_02",
+    "assetName": "Clay Roof Tiles 02",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/clay_roof_tiles_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/clay_roof_tiles_02/clay_roof_tiles_02_rough_1k.jpg",
+      "sourceBytes": 341520,
+      "sourceMd5": "f26a67aa20fbdcb7b70b85ccf4153245"
+     }
+    ],
+    "physicalTileMeters": [
+     2.5,
+     2.5
+    ]
+   }
+  },
+  {
+   "name": "roof-metal-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 28090,
+   "sha256": "450692e051074570eb16bf9c90d30065937e5ac3b4fee752b966e4335b8a11f0",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Corrugated metal roofs and sheds, galvanized",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "corrugated_iron_02",
+    "assetName": "Corrugated Iron 02",
+    "authors": [
+     "Jenelle van Heerden",
+     "Sergej Majboroda"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/corrugated_iron_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/corrugated_iron_02/corrugated_iron_02_ao_1k.jpg",
+      "sourceBytes": 346331,
+      "sourceMd5": "df0dde1c9cf5ededa10a17433f3ea397"
+     }
+    ],
+    "physicalTileMeters": [
+     2.7,
+     2.7
+    ]
+   }
+  },
+  {
+   "name": "roof-metal-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 458852,
+   "sha256": "27892dfff54c6993b1cc50770b9037faea71a92f4035c714509e1e26321b3f08",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Corrugated metal roofs and sheds, galvanized",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "corrugated_iron_02",
+    "assetName": "Corrugated Iron 02",
+    "authors": [
+     "Jenelle van Heerden",
+     "Sergej Majboroda"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/corrugated_iron_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/corrugated_iron_02/corrugated_iron_02_diff_2k.jpg",
+      "sourceBytes": 2325335,
+      "sourceMd5": "88f0ec0310e41f408dd0092c8c53db58"
+     }
+    ],
+    "physicalTileMeters": [
+     2.7,
+     2.7
+    ]
+   }
+  },
+  {
+   "name": "roof-metal-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 193566,
+   "sha256": "85ab77cb69956a03046a9c5dcc32f845f6c9102914bab0170a82ae6c4dfce413",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Corrugated metal roofs and sheds, galvanized",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "corrugated_iron_02",
+    "assetName": "Corrugated Iron 02",
+    "authors": [
+     "Jenelle van Heerden",
+     "Sergej Majboroda"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/corrugated_iron_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/corrugated_iron_02/corrugated_iron_02_nor_gl_2k.jpg",
+      "sourceBytes": 2178443,
+      "sourceMd5": "7ce1e415161ddffdf06fb1f9a80bae5c"
+     }
+    ],
+    "physicalTileMeters": [
+     2.7,
+     2.7
+    ]
+   }
+  },
+  {
+   "name": "roof-metal-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 335526,
+   "sha256": "c15c1e851a1c225acb760f2587828392ab9f0e64339b7c59ef1e24de3edfd005",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Corrugated metal roofs and sheds, galvanized",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "corrugated_iron_02",
+    "assetName": "Corrugated Iron 02",
+    "authors": [
+     "Jenelle van Heerden",
+     "Sergej Majboroda"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/corrugated_iron_02",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/corrugated_iron_02/corrugated_iron_02_rough_1k.jpg",
+      "sourceBytes": 793854,
+      "sourceMd5": "b9805d0c5bb683b03ba14c0b4217e2a4"
+     }
+    ],
+    "physicalTileMeters": [
+     2.7,
+     2.7
+    ]
+   }
+  },
+  {
+   "name": "rubber-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 12746,
+   "sha256": "cd8dae78c936c8dee20f11aed23c1aeb558ee4e24bb0366b45b55d8134480d23",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Tire stacks, rubber mats and dark trim",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rubber_tiles",
+    "assetName": "Rubber Tiles",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rubber_tiles",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rubber_tiles/rubber_tiles_ao_1k.jpg",
+      "sourceBytes": 294901,
+      "sourceMd5": "4444c250917c3d52e7a78b55547830e6"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "rubber-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 108864,
+   "sha256": "4b6e0ff7a035cbf8579213ea6a20e703d3fa57bcfb6169166ad8479bc000e7ac",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Tire stacks, rubber mats and dark trim",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rubber_tiles",
+    "assetName": "Rubber Tiles",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rubber_tiles",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rubber_tiles/rubber_tiles_diff_2k.jpg",
+      "sourceBytes": 1685204,
+      "sourceMd5": "5bfab6657e8b95310d22cb40b81fe42e"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "rubber-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 358212,
+   "sha256": "4b4b0aa57888e3af191d7c632194acb9a267010aa5a45429781d58c89d2dd82f",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Tire stacks, rubber mats and dark trim",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rubber_tiles",
+    "assetName": "Rubber Tiles",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rubber_tiles",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rubber_tiles/rubber_tiles_nor_gl_2k.jpg",
+      "sourceBytes": 2359393,
+      "sourceMd5": "260d48a0422429cedb1eba6ee44b6c48"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "rubber-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 175662,
+   "sha256": "472f6d7f4cb7e00b518fa3657041971739ac5e9913597d98ff6d03b8e977ab2f",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Tire stacks, rubber mats and dark trim",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rubber_tiles",
+    "assetName": "Rubber Tiles",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rubber_tiles",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rubber_tiles/rubber_tiles_rough_1k.jpg",
+      "sourceBytes": 590975,
+      "sourceMd5": "d6b5978530f81121c2e9812c4732d8b0"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "rust-metal-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 59508,
+   "sha256": "2684159ed1b3ecb2ed50e26f767d43431269a790285bb39d2724dd65b1d26aaf",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Rusty sheet metal, barriers and props",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rusty_metal_04",
+    "assetName": "Rusty Metal 04",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rusty_metal_04",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rusty_metal_04/rusty_metal_04_ao_1k.jpg",
+      "sourceBytes": 346574,
+      "sourceMd5": "e2969fbf6e7941dbb08cfeb6db8bd719"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "rust-metal-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1051038,
+   "sha256": "445383a96f46f5a2a145d073b4899c1eac4dde7431c496bc0eac4eae0cd4540b",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Rusty sheet metal, barriers and props",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rusty_metal_04",
+    "assetName": "Rusty Metal 04",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rusty_metal_04",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rusty_metal_04/rusty_metal_04_diff_2k.jpg",
+      "sourceBytes": 3463347,
+      "sourceMd5": "4506564abb3ff16ff7a3dfecf0386ba8"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "rust-metal-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1084428,
+   "sha256": "eb47fa7a94eaf9cc3c4c6e9259ae8ca5e580aa25551ace2739c92a77c5334aaa",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Rusty sheet metal, barriers and props",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rusty_metal_04",
+    "assetName": "Rusty Metal 04",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rusty_metal_04",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rusty_metal_04/rusty_metal_04_nor_gl_2k.jpg",
+      "sourceBytes": 3582694,
+      "sourceMd5": "b524a2a880732090097c02371c9d21d7"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "rust-metal-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 240838,
+   "sha256": "03fa7afe64ca8f0c41b6867335b7c38313b4e049f00f92287045a636cb81f622",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Rusty sheet metal, barriers and props",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "rusty_metal_04",
+    "assetName": "Rusty Metal 04",
+    "authors": [
+     "Amal Kumar"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/rusty_metal_04",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rusty_metal_04/rusty_metal_04_rough_1k.jpg",
+      "sourceBytes": 686008,
+      "sourceMd5": "177da306d0543cc56c2df6b51e3d5a8b"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "sand-coast-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 497052,
+   "sha256": "7f734284951ca6b79c0554816643763d97a9d79cc65062e3ffccbb8f3ed02905",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Beach sand with pebbles at shoreline",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "coast_sand_03",
+    "assetName": "Coast Sand 03",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/coast_sand_03",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_sand_03/coast_sand_03_ao_1k.jpg",
+      "sourceBytes": 1131155,
+      "sourceMd5": "074f312027e416c5465012578fd39bb0"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "sand-coast-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1563420,
+   "sha256": "89f2b29cf5c4a9f29137319be65381ad728339d86df8fa3dee49c6f3165bc703",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Beach sand with pebbles at shoreline",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "coast_sand_03",
+    "assetName": "Coast Sand 03",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/coast_sand_03",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/coast_sand_03/coast_sand_03_diff_2k.jpg",
+      "sourceBytes": 4278557,
+      "sourceMd5": "9515eccb1cc53cb07615012076e0e5b2"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "sand-coast-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 2236216,
+   "sha256": "9e66fe50431bfc4d448088d09693f72c8fde663c1d870cf9ba08c6dee2e412da",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Beach sand with pebbles at shoreline",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "coast_sand_03",
+    "assetName": "Coast Sand 03",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/coast_sand_03",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/coast_sand_03/coast_sand_03_nor_gl_2k.jpg",
+      "sourceBytes": 5636070,
+      "sourceMd5": "db16a7a0ea5fe5a346f7b51422720bd6"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "sand-coast-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 161440,
+   "sha256": "a2b153e9bcf0a66fab7c99913d97f05ed8e08194ccb4ef75b387c8d0ffc5725a",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Beach sand with pebbles at shoreline",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "coast_sand_03",
+    "assetName": "Coast Sand 03",
+    "authors": [
+     "Rob Tuytel"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/coast_sand_03",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_sand_03/coast_sand_03_rough_1k.jpg",
+      "sourceBytes": 579986,
+      "sourceMd5": "83c9584242d5222476d2aae8074c8cd3"
+     }
+    ],
+    "physicalTileMeters": [
+     3.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "name": "shrub-alpha.webp",
+   "width": 2048,
+   "height": 1638,
+   "bytes": 210052,
+   "sha256": "158d83fb11ada8baad5b04eb566569d7fc83dc320fc415ea002723967f380f9e",
+   "alpha": true,
+   "tileable": false,
+   "intendedUse": "Shrub leaf alpha atlas, cropped to remove non leaf strip at bottom",
+   "processing": "Diffuse JPG RGB combined with separate Alpha or Opacity map as alpha channel, WebP q90 alpha_quality 100. Cropped to top 80% of source atlas.",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "shrub_01",
+    "assetName": "Shrub 01",
+    "authors": [
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/shrub_01",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/shrub_01/shrub_01_diff_2k.jpg",
+      "sourceBytes": 1651989,
+      "sourceMd5": "cd89f941ba9e5c60cbeee50e0b269e2c"
+     },
+     {
+      "map": "Alpha",
+      "resolution": "2k",
+      "format": "png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/shrub_01/shrub_01_alpha_2k.png",
+      "sourceBytes": 297762,
+      "sourceMd5": "dabea4c2ea5710c231d58cf94b85e6b3"
+     }
+    ]
+   }
+  },
+  {
+   "name": "shrub-normal.webp",
+   "width": 1024,
+   "height": 819,
+   "bytes": 175328,
+   "sha256": "41f2a2b9e8723e062dbd9fa494b7530711411492dc8afa06be9d32d00f85d756",
+   "alpha": false,
+   "tileable": false,
+   "intendedUse": "Shrub leaf alpha atlas, cropped to remove non leaf strip at bottom",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize. Cropped to top 80% of source atlas.",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "shrub_01",
+    "assetName": "Shrub 01",
+    "authors": [
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/shrub_01",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/shrub_01/shrub_01_nor_gl_1k.jpg",
+      "sourceBytes": 746497,
+      "sourceMd5": "985fa065ed411dc49e07d564330555ac"
+     }
+    ]
+   }
+  },
+  {
+   "name": "sky-coastal-afternoon-2k.hdr",
+   "width": 2048,
+   "height": 1024,
+   "bytes": 6398074,
+   "sha256": "9136ddcba4f57f41ff2ab9c9aa428bc51abaaa9c4da597187f9d719aa297bd9b",
+   "alpha": false,
+   "tileable": false,
+   "intendedUse": "Late afternoon coastal HDRI, low sun over ocean, partly cloudy; environment lighting and sky background",
+   "processing": "Copied byte for byte as provided, Radiance HDR equirectangular. 4k HDR source is 25033751 bytes if sharper sky background is wanted.",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "cape_hill",
+    "assetName": "Cape Hill",
+    "authors": [
+     "Greg Zaal",
+     "Rico Cilliers"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/cape_hill",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "hdri",
+      "resolution": "2k",
+      "format": "hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/cape_hill_2k.hdr",
+      "sourceBytes": 6398074,
+      "sourceMd5": "bc08342ff87c28f10c3f999a2464624d"
+     }
+    ]
+   }
+  },
+  {
+   "name": "stone-wall-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 158596,
+   "sha256": "062c23084ca04cc40ec177d706dd41e7d7334589b0e5e146b4edacdca9e30edc",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Stone retaining walls and house bases",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "stone_wall",
+    "assetName": "Stone Wall",
+    "authors": [
+     "Dario Barresi",
+     "Charlotte Baglioni"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/stone_wall",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/stone_wall/stone_wall_ao_1k.jpg",
+      "sourceBytes": 594347,
+      "sourceMd5": "e149063a67a8d60c790542297100d6ad"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "stone-wall-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1002088,
+   "sha256": "41735311803a45ed571b4b0433dd77cefa4effe2b0209d990ac7e091acbb6ea8",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Stone retaining walls and house bases",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "stone_wall",
+    "assetName": "Stone Wall",
+    "authors": [
+     "Dario Barresi",
+     "Charlotte Baglioni"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/stone_wall",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_wall/stone_wall_diff_2k.jpg",
+      "sourceBytes": 3180415,
+      "sourceMd5": "df58e460d6662a67cdee60c9aacdd023"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "stone-wall-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1408878,
+   "sha256": "fe7a0fe69e9298e4773c3c84e8a5c6be809df16c4dc832c468eba298fdd5356d",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Stone retaining walls and house bases",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "stone_wall",
+    "assetName": "Stone Wall",
+    "authors": [
+     "Dario Barresi",
+     "Charlotte Baglioni"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/stone_wall",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_wall/stone_wall_nor_gl_2k.jpg",
+      "sourceBytes": 4198819,
+      "sourceMd5": "c67918d84b0c5da26b03f46c0016075b"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "stone-wall-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 20850,
+   "sha256": "21508d590cd84514cf8bcf4e9df60dc9c0f5171a23295c2d89b402f6c54dd6d4",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Stone retaining walls and house bases",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "stone_wall",
+    "assetName": "Stone Wall",
+    "authors": [
+     "Dario Barresi",
+     "Charlotte Baglioni"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/stone_wall",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/stone_wall/stone_wall_rough_1k.jpg",
+      "sourceBytes": 301003,
+      "sourceMd5": "ddc708ee3b0730ec9c5e79c52990aff1"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "wood-planks-ao.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 112354,
+   "sha256": "b951a023865beb7fbc9d339b9646693881c21c33aacc0342a301902491e87c88",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Timber walls, fences, boardwalk and crates",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "wooden_planks",
+    "assetName": "Wooden Planks",
+    "authors": [
+     "Dario Barresi",
+     "Charlotte Baglioni"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "AO",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/wooden_planks/wooden_planks_ao_1k.jpg",
+      "sourceBytes": 530154,
+      "sourceMd5": "e3b05c3711ddc1e1d57d75f5629a1477"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "wood-planks-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 351606,
+   "sha256": "f6b6c6be410e58fde012bed741cc2b4bfbba6a8364e8438b730c3e97d2b2c7c2",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Timber walls, fences, boardwalk and crates",
+   "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "wooden_planks",
+    "assetName": "Wooden Planks",
+    "authors": [
+     "Dario Barresi",
+     "Charlotte Baglioni"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Diffuse",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wooden_planks/wooden_planks_diff_2k.jpg",
+      "sourceBytes": 1940468,
+      "sourceMd5": "501f2a9c15c15522d936c71d96375a1f"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "wood-planks-normal.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 876364,
+   "sha256": "acf821b413f390b33fd86add7c41d7a838f4248dcb1efcd1e93fd657a54c9030",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Timber walls, fences, boardwalk and crates",
+   "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "wooden_planks",
+    "assetName": "Wooden Planks",
+    "authors": [
+     "Dario Barresi",
+     "Charlotte Baglioni"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "nor_gl",
+      "resolution": "2k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wooden_planks/wooden_planks_nor_gl_2k.jpg",
+      "sourceBytes": 3135183,
+      "sourceMd5": "23900d992c5cf6fcaec60b126822fa38"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "wood-planks-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 15308,
+   "sha256": "22ab1a2350e68735b0a1dfd66d098ae98422b58628217feecdbf55f7444b88e9",
+   "alpha": false,
+   "tileable": true,
+   "intendedUse": "Timber walls, fences, boardwalk and crates",
+   "processing": "Source JPG re-encoded WebP q88, no resize",
+   "source": {
+    "provider": "Poly Haven",
+    "assetId": "wooden_planks",
+    "assetName": "Wooden Planks",
+    "authors": [
+     "Dario Barresi",
+     "Charlotte Baglioni"
+    ],
+    "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+    "licence": "CC0 1.0 Universal",
+    "licenceUrl": "https://polyhaven.com/license",
+    "licenceVerifiedOnAssetPage": true,
+    "downloads": [
+     {
+      "map": "Rough",
+      "resolution": "1k",
+      "format": "jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/wooden_planks/wooden_planks_rough_1k.jpg",
+      "sourceBytes": 233217,
+      "sourceMd5": "006e1ad8b5a59e783c25b3b36c3a9e9b"
+     }
+    ],
+    "physicalTileMeters": [
+     2.0,
+     2.0
+    ]
+   }
+  }
+ ]
+}

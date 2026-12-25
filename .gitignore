@@ -3,3 +3,5 @@ dist/
 .test-dist/
 *.log
 .DS_Store
+*.blend1
+__pycache__/

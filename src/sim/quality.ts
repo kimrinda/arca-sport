@@ -1,4 +1,4 @@
-export type QualityName = "low" | "medium" | "high";
+export type QualityName = "low" | "medium" | "high" | "ultra";
 
 export interface QualityProfile {
   name: QualityName;
@@ -9,58 +9,36 @@ export interface QualityProfile {
   vegetationScale: number;
   particleScale: number;
   anisotropy: number;
-  /** Grass blade density scale, 0 to 1. */
   grassScale: number;
-  /** World draw distance in metres for props and vegetation. */
   drawDistance: number;
-  /** 0 off, 1 cheap env reflection, 2 full reflection tier. */
-  reflectionTier: 0 | 1 | 2;
-  /** 0 off, 1 light post chain, 2 full post chain. */
-  postTier: 0 | 1 | 2;
+  reflectionTier: 0 | 1 | 2 | 3;
+  postTier: 0 | 1 | 2 | 3;
 }
 
 export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
   low: {
-    name: "low",
-    targetWidth: 1280,
-    minWidth: 960,
-    shadowMap: 1024,
-    shadowDistance: 85,
-    vegetationScale: 0.45,
-    particleScale: 0.45,
-    anisotropy: 2,
-    grassScale: 0.35,
-    drawDistance: 260,
-    reflectionTier: 0,
-    postTier: 0
+    name: "low", targetWidth: 1280, minWidth: 768, shadowMap: 1024,
+    shadowDistance: 90, vegetationScale: 0.42, particleScale: 0.45,
+    anisotropy: 4, grassScale: 0.32, drawDistance: 300,
+    reflectionTier: 0, postTier: 0
   },
   medium: {
-    name: "medium",
-    targetWidth: 1600,
-    minWidth: 1180,
-    shadowMap: 1536,
-    shadowDistance: 115,
-    vegetationScale: 0.72,
-    particleScale: 0.72,
-    anisotropy: 4,
-    grassScale: 0.65,
-    drawDistance: 380,
-    reflectionTier: 1,
-    postTier: 1
+    name: "medium", targetWidth: 1600, minWidth: 960, shadowMap: 2048,
+    shadowDistance: 150, vegetationScale: 0.78, particleScale: 0.75,
+    anisotropy: 8, grassScale: 0.7, drawDistance: 520,
+    reflectionTier: 1, postTier: 1
   },
   high: {
-    name: "high",
-    targetWidth: 1920,
-    minWidth: 1440,
-    shadowMap: 2048,
-    shadowDistance: 145,
-    vegetationScale: 1,
-    particleScale: 1,
-    anisotropy: 8,
-    grassScale: 1,
-    drawDistance: 520,
-    reflectionTier: 2,
-    postTier: 2
+    name: "high", targetWidth: 1920, minWidth: 1152, shadowMap: 4096,
+    shadowDistance: 220, vegetationScale: 1.18, particleScale: 1,
+    anisotropy: 16, grassScale: 1.25, drawDistance: 760,
+    reflectionTier: 2, postTier: 2
+  },
+  ultra: {
+    name: "ultra", targetWidth: 2560, minWidth: 1536, shadowMap: 4096,
+    shadowDistance: 300, vegetationScale: 1.55, particleScale: 1.35,
+    anisotropy: 16, grassScale: 1.8, drawDistance: 1050,
+    reflectionTier: 3, postTier: 3
   }
 };
 
@@ -69,15 +47,10 @@ export function renderScaleForWidth(cssWidth: number, devicePixelRatio: number, 
   const nativeWidth = safeCss * Math.max(1, Math.min(3, devicePixelRatio || 1));
   const desiredWidth = Math.min(nativeWidth, profile.targetWidth * governor);
   const guardedWidth = Math.max(Math.min(profile.minWidth, nativeWidth), desiredWidth);
-  return Math.max(0.35, Math.min(2, guardedWidth / safeCss));
+  return Math.max(0.35, Math.min(3, guardedWidth / safeCss));
 }
 
-/**
- * Governor resolution steps as a share of the profile target width.
- * On High these land exactly on 1920, then 1600, then the 1440 emergency
- * floor; on Low the floor lands on its 960 minimum width.
- */
-export const GOVERNOR_LEVELS = [1, 1600 / 1920, 1440 / 1920] as const;
+export const GOVERNOR_LEVELS = [1, 0.85, 0.7, 0.6] as const;
 
 export class RenderGovernor {
   scale = 1;
@@ -110,7 +83,6 @@ export class RenderGovernor {
       this.slowTime = 0;
       this.fastTime = 0;
     }
-
     if (this.cooldown > 0) return false;
     if (this.slowTime > 0.55 && this.level < GOVERNOR_LEVELS.length - 1) {
       this.level++;

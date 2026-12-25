@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 
 // Original procedural canvas textures for Karang Selatan. Every surface set
 // carries a color map, a roughness map and a normal map derived from a
@@ -60,14 +61,33 @@ function makeCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRe
   return [canvas, ctx];
 }
 
+// Staging diagnostics: nomip=1 and aniso=N let software-rendered
+// screenshot runs skip mipmap generation and anisotropic sampling,
+// which dominate first-frame cost on a CPU rasterizer. Normal play
+// never sets these, so shipped sampling stays quality driven.
+const stagingParams = typeof location !== "undefined"
+  ? new URLSearchParams(location.search) : null;
+
+// Single source for the late afternoon sun direction. world.ts builds its
+// directional light, sky shader and sea specular from this vector, and the
+// environment canvas below paints its sun blob at the equirect UV of the
+// same vector, so IBL highlights and cast shadows agree on azimuth.
+export const ENV_SUN_DIRECTION: readonly [number, number, number] = [-0.58, 0.47, 0.37];
+
+export function applyTextureSampling(texture: THREE.Texture, anisotropy: number): void {
+  const noMip = stagingParams?.get("nomip") === "1";
+  const override = Number(stagingParams?.get("aniso"));
+  texture.generateMipmaps = !noMip;
+  texture.minFilter = noMip ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = Number.isFinite(override) && override > 0 ? override : anisotropy;
+}
+
 function toTexture(canvas: HTMLCanvasElement, srgb: boolean, anisotropy: number): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.anisotropy = anisotropy;
+  applyTextureSampling(texture, anisotropy);
   if (srgb) texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
@@ -121,6 +141,10 @@ function surfaceSet(
 }
 
 function speckle(p: Painter, count: number, colors: string[], minR: number, maxR: number, region?: [number, number, number, number]): void {
+  // Counts were authored for 512 px fallbacks. Photographic desktop
+  // textures replace these within seconds, so scale the work down with
+  // the fallback size instead of painting detail nobody will see.
+  count = Math.max(24, Math.round(count * (p.size / 512) ** 2));
   const [rx, ry, rw, rh] = region ?? [0, 0, p.size, p.size];
   for (let i = 0; i < count; i++) {
     const x = rx + p.rng() * rw;
@@ -139,6 +163,7 @@ function speckle(p: Painter, count: number, colors: string[], minR: number, maxR
 }
 
 function blotches(p: Painter, count: number, color: string, minR: number, maxR: number): void {
+  count = Math.max(4, Math.round(count * (p.size / 512)));
   for (let i = 0; i < count; i++) {
     const x = p.rng() * p.size;
     const y = p.rng() * p.size;
@@ -199,7 +224,7 @@ function paintRoadMarkings(p: Painter, lineColor: string, dashColor: string): vo
 }
 
 function buildAsphalt(anisotropy: number): SurfaceSet {
-  return surfaceSet(512, 1101, anisotropy, 1.6, (p) => {
+  return surfaceSet(160, 1101, anisotropy, 1.6, (p) => {
     p.c.fillStyle = "#30343a";
     p.c.fillRect(0, 0, p.size, p.size);
     blotches(p, 22, "rgba(20,21,24,0.18)", 40, 130);
@@ -229,7 +254,7 @@ function buildAsphalt(anisotropy: number): SurfaceSet {
 }
 
 function buildConcrete(anisotropy: number): SurfaceSet {
-  return surfaceSet(512, 2202, anisotropy, 1.2, (p) => {
+  return surfaceSet(160, 2202, anisotropy, 1.2, (p) => {
     p.c.fillStyle = "#97917f";
     p.c.fillRect(0, 0, p.size, p.size);
     blotches(p, 22, "rgba(120,114,96,0.30)", 40, 120);
@@ -252,7 +277,7 @@ function buildConcrete(anisotropy: number): SurfaceSet {
 }
 
 function buildGravel(anisotropy: number): SurfaceSet {
-  return surfaceSet(512, 3303, anisotropy, 1.05, (p) => {
+  return surfaceSet(160, 3303, anisotropy, 1.05, (p) => {
     p.c.fillStyle = "#6b6050";
     p.c.fillRect(0, 0, p.size, p.size);
     blotches(p, 22, "rgba(82,72,58,0.34)", 40, 120);
@@ -299,7 +324,7 @@ function buildGravel(anisotropy: number): SurfaceSet {
 }
 
 function buildDirt(anisotropy: number): SurfaceSet {
-  return surfaceSet(512, 4404, anisotropy, 2.2, (p) => {
+  return surfaceSet(160, 4404, anisotropy, 2.2, (p) => {
     p.c.fillStyle = "#6d563e";
     p.c.fillRect(0, 0, p.size, p.size);
     blotches(p, 24, "rgba(94,68,44,0.4)", 40, 130);
@@ -331,7 +356,7 @@ function buildDirt(anisotropy: number): SurfaceSet {
 
 function buildGround(anisotropy: number): SurfaceSet {
   // Mostly luminance detail; biome color comes from terrain vertex colors.
-  return surfaceSet(512, 5505, anisotropy, 1.8, (p) => {
+  return surfaceSet(160, 5505, anisotropy, 1.8, (p) => {
     p.c.fillStyle = "#87976f";
     p.c.fillRect(0, 0, p.size, p.size);
     blotches(p, 34, "rgba(58,80,50,0.44)", 40, 130);
@@ -361,7 +386,7 @@ function buildGround(anisotropy: number): SurfaceSet {
 }
 
 function buildRock(anisotropy: number): SurfaceSet {
-  return surfaceSet(512, 6606, anisotropy, 3.0, (p) => {
+  return surfaceSet(160, 6606, anisotropy, 3.0, (p) => {
     p.c.fillStyle = "#7a7266";
     p.c.fillRect(0, 0, p.size, p.size);
     // Volcanic strata bands, slightly diagonal, wrapping in v.
@@ -414,7 +439,7 @@ function buildRock(anisotropy: number): SurfaceSet {
 
 function buildBasalt(anisotropy: number): SurfaceSet {
   // Columnar basalt block wall for retaining faces and quay edges.
-  return surfaceSet(512, 7707, anisotropy, 3.4, (p) => {
+  return surfaceSet(160, 7707, anisotropy, 3.4, (p) => {
     p.c.fillStyle = "#3f3b37";
     p.c.fillRect(0, 0, p.size, p.size);
     const rows = 5;
@@ -515,7 +540,8 @@ function signBoard(
 }
 
 function buildAtlas(anisotropy: number): { texture: THREE.CanvasTexture; cells: Record<string, AtlasRect> } {
-  const [canvas, ctx] = makeCanvas(ATLAS_SIZE, ATLAS_SIZE);
+  const [canvas, ctx] = makeCanvas(ATLAS_SIZE / 2, ATLAS_SIZE / 2);
+  ctx.scale(0.5, 0.5);
   const rng = mulberry(90210);
   ctx.fillStyle = "#22252a";
   ctx.fillRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
@@ -970,16 +996,23 @@ function buildCrack(anisotropy: number): THREE.CanvasTexture {
 }
 
 export function buildWorldTextures(anisotropy: number): WorldTextures {
-  const asphalt = buildAsphalt(anisotropy);
-  const concrete = buildConcrete(anisotropy);
-  const gravel = buildGravel(anisotropy);
-  const dirt = buildDirt(anisotropy);
-  const ground = buildGround(anisotropy);
-  const rock = buildRock(anisotropy);
-  const basalt = buildBasalt(anisotropy);
-  const { texture: atlas, cells } = buildAtlas(anisotropy);
-  const patch = buildPatch(anisotropy);
-  const crack = buildCrack(anisotropy);
+  const timing = typeof location !== "undefined" && location.search.includes("timing=1");
+  const timed = <T,>(label: string, fn: () => T): T => {
+    const start = performance.now();
+    const value = fn();
+    if (timing) console.info(`[arca-timing] texture ${label} ${Math.round(performance.now() - start)}ms`);
+    return value;
+  };
+  const asphalt = timed("asphalt", () => buildAsphalt(anisotropy));
+  const concrete = timed("concrete", () => buildConcrete(anisotropy));
+  const gravel = timed("gravel", () => buildGravel(anisotropy));
+  const dirt = timed("dirt", () => buildDirt(anisotropy));
+  const ground = timed("ground", () => buildGround(anisotropy));
+  const rock = timed("rock", () => buildRock(anisotropy));
+  const basalt = timed("basalt", () => buildBasalt(anisotropy));
+  const { texture: atlas, cells } = timed("atlas", () => buildAtlas(anisotropy));
+  const patch = timed("patch", () => buildPatch(anisotropy));
+  const crack = timed("crack", () => buildCrack(anisotropy));
   const all: THREE.Texture[] = [atlas, patch, crack];
   for (const set of [asphalt, concrete, gravel, dirt, ground, rock, basalt]) {
     all.push(set.map, set.roughnessMap, set.normalMap);
@@ -992,34 +1025,43 @@ export function buildWorldTextures(anisotropy: number): WorldTextures {
 export function buildEnvironmentTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(512, 256);
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, "#2f6cb2");
-  grad.addColorStop(0.38, "#8fc0dc");
-  grad.addColorStop(0.52, "#d3e4ec");
-  grad.addColorStop(0.56, "#a9bfb0");
-  grad.addColorStop(0.72, "#5c7050");
-  grad.addColorStop(1, "#2c3327");
+  grad.addColorStop(0, "#2c5f9c");
+  grad.addColorStop(0.36, "#7fb0cf");
+  grad.addColorStop(0.50, "#bccfd2");
+  grad.addColorStop(0.545, "#8fa393");
+  grad.addColorStop(0.72, "#46563d");
+  grad.addColorStop(1, "#232b20");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
-  // Sun sits west-southwest, matching the directional light azimuth.
-  const sunX = 512 * 0.86;
-  const sunY = 256 * 0.40;
-  const glow = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, 130);
-  glow.addColorStop(0, "rgba(255,240,205,1)");
-  glow.addColorStop(0.12, "rgba(255,214,150,0.85)");
-  glow.addColorStop(1, "rgba(255,190,110,0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, 512, 256);
-  // Sea sheen band opposite the hills.
-  const sea = ctx.createLinearGradient(0, 128, 0, 168);
-  sea.addColorStop(0, "rgba(90,150,165,0.55)");
-  sea.addColorStop(1, "rgba(90,150,165,0)");
+  // Sun blob at the equirect UV of ENV_SUN_DIRECTION, using the same
+  // direction to UV mapping Three uses for equirect env sampling:
+  // u = atan2(z, x) / 2pi + 0.5, v = asin(y) / pi + 0.5, canvas y flips v.
+  const [sx, sy, sz] = ENV_SUN_DIRECTION;
+  const sunLen = Math.hypot(sx, sy, sz);
+  const sunU = Math.atan2(sz, sx) / (Math.PI * 2) + 0.5;
+  const sunV = Math.asin(sy / sunLen) / Math.PI + 0.5;
+  const sunX = sunU * 512;
+  const sunY = (1 - sunV) * 256;
+  for (const wrapX of [sunX - 512, sunX, sunX + 512]) {
+    const glow = ctx.createRadialGradient(wrapX, sunY, 0, wrapX, sunY, 118);
+    glow.addColorStop(0, "rgba(255,238,198,0.95)");
+    glow.addColorStop(0.10, "rgba(255,208,138,0.72)");
+    glow.addColorStop(0.38, "rgba(255,186,104,0.20)");
+    glow.addColorStop(1, "rgba(255,180,100,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 512, 256);
+  }
+  // Sea sheen band opposite the hills, kept muted so harbor water and
+  // warehouse roofs do not blow out under IBL.
+  const sea = ctx.createLinearGradient(0, 128, 0, 166);
+  sea.addColorStop(0, "rgba(74,124,140,0.42)");
+  sea.addColorStop(1, "rgba(74,124,140,0)");
   ctx.fillStyle = sea;
-  ctx.fillRect(0, 128, 512, 40);
+  ctx.fillRect(0, 128, 512, 38);
   const texture = new THREE.CanvasTexture(canvas);
   texture.mapping = THREE.EquirectangularReflectionMapping;
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  applyTextureSampling(texture, 1);
   return texture;
 }
 
@@ -1047,19 +1089,19 @@ export interface SliceTextures {
   roof: THREE.Texture;
   tirewall: THREE.Texture;
   signAtlas: THREE.Texture;
+  /** Photographic ground layers for applyGroundBlend (desktop-v2). */
+  groundLayers: GroundLayers;
   all: THREE.Texture[];
   /** Resolves once every file has either loaded or fallen back. */
   ready: Promise<{ loaded: string[]; fallback: string[] }>;
 }
 
+// Shipped slice files. Since 0.4.0 only the sign atlas remains in
+// public/assets/slice: the desktop photographic pack overrides every
+// other slice role, so the retired files were never downloaded and only
+// inflated dist. Slice texture objects below still exist as canvas
+// fallback targets that desktop entries swap in place.
 export const SLICE_TEXTURE_FILES = [
-  "asphalt-color.webp", "asphalt-normal.webp", "asphalt-rough.webp",
-  "cliff-color.webp", "cliff-normal.webp", "cliff-rough.webp",
-  "ground-color.webp", "ground-normal.webp",
-  "bark-color.webp", "bark-normal.webp",
-  "canopy-alpha.webp", "pine-alpha.webp", "palm-alpha.webp",
-  "shrub-alpha.webp", "grass-alpha.webp",
-  "facade-color.webp", "roof-color.webp", "tirewall-color.webp",
   "sign-atlas.webp"
 ] as const;
 
@@ -1069,7 +1111,7 @@ type AlphaKind = "canopy" | "pine" | "palm" | "shrub" | "grass";
 // kept if it never does. Leaf clusters are painted with a dark underside and
 // warm lit tips so the fallback still reads as vegetation, not a green quad.
 function alphaFallbackCanvas(kind: AlphaKind, seed: number): HTMLCanvasElement {
-  const size = 512;
+  const size = 256;
   const [canvas, ctx] = makeCanvas(size, size);
   const rng = mulberry(seed);
   ctx.clearRect(0, 0, size, size);
@@ -1229,6 +1271,18 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
   const fellBack: string[] = [];
   const pending: Array<Promise<void>> = [];
   const all: THREE.Texture[] = [];
+  let progressDone = 0;
+  // Expected total before the desktop manifest resolves: sign atlas,
+  // 39 desktop entries, 10 ground layers. Corrected once it lands.
+  let progressTotal = 50;
+  const sliceTasks: Array<{ file: string; texture: THREE.Texture }> = [];
+  const reportProgress = (label = "circuit textures") => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("arca-texture-progress", {
+        detail: { done: progressDone, total: progressTotal, label }
+      }));
+    }
+  };
 
   const make = (
     file: string,
@@ -1238,36 +1292,13 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     const texture: THREE.Texture = new THREE.Texture(fallbackImage as HTMLCanvasElement);
     texture.wrapS = options.repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
     texture.wrapT = options.repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-    texture.generateMipmaps = true;
-    texture.minFilter = THREE.LinearMipmapLinearFilter;
-    texture.magFilter = THREE.LinearFilter;
-    texture.anisotropy = anisotropy;
+    applyTextureSampling(texture, anisotropy);
     if (options.srgb) texture.colorSpace = THREE.SRGBColorSpace;
     if (options.repeatScale) texture.repeat.set(options.repeatScale[0], options.repeatScale[1]);
     texture.needsUpdate = true;
     texture.name = file;
     all.push(texture);
-    pending.push(new Promise<void>((resolve) => {
-      loader.load(
-        `${base}assets/slice/${file}`,
-        (image) => {
-          // The authored image can be larger than the canvas fallback.
-          // Dispose the fallback GPU allocation first so Three reallocates
-          // at the new dimensions instead of issuing a subimage upload.
-          texture.dispose();
-          texture.image = image.image as HTMLImageElement;
-          texture.needsUpdate = true;
-          loaded.push(file);
-          resolve();
-        },
-        undefined,
-        () => {
-          // Keep the canvas fallback already bound to the texture.
-          fellBack.push(file);
-          resolve();
-        }
-      );
-    }));
+    sliceTasks.push({ file, texture });
     return texture;
   };
 
@@ -1305,6 +1336,270 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
   const tirewall = make("tirewall-color.webp", fallback.patch.image as HTMLCanvasElement, tiling);
   const signAtlas = make("sign-atlas.webp", fallback.atlas.image as HTMLCanvasElement, cutout);
 
+  // Desktop CC0 photographic overrides. The manifest is generated with
+  // the asset ledger; missing manifest or files keep the authored slice
+  // and canvas fallbacks, so the game never depends on one texture host.
+  const desktopTargets: Record<string, THREE.Texture[]> = {
+    roadAsphaltColor: [fallback.asphalt.map],
+    roadAsphaltNormal: [fallback.asphalt.normalMap],
+    roadAsphaltRough: [fallback.asphalt.roughnessMap],
+    asphaltDetailColor: [asphalt.map],
+    asphaltDetailNormal: [asphalt.normalMap],
+    asphaltDetailRough: [asphalt.roughnessMap],
+    roadConcreteColor: [fallback.concrete.map],
+    roadConcreteNormal: [fallback.concrete.normalMap],
+    roadConcreteRough: [fallback.concrete.roughnessMap],
+    roadGravelColor: [fallback.gravel.map],
+    roadGravelNormal: [fallback.gravel.normalMap],
+    roadGravelRough: [fallback.gravel.roughnessMap],
+    roadDirtColor: [fallback.dirt.map],
+    roadDirtNormal: [fallback.dirt.normalMap],
+    roadDirtRough: [fallback.dirt.roughnessMap],
+    groundColor: [fallback.ground.map, ground.map],
+    groundNormal: [fallback.ground.normalMap, ground.normalMap],
+    groundRough: [fallback.ground.roughnessMap, ground.roughnessMap],
+    rockColor: [fallback.rock.map],
+    rockNormal: [fallback.rock.normalMap],
+    rockRough: [fallback.rock.roughnessMap],
+    cliffColor: [cliff.map],
+    cliffNormal: [cliff.normalMap],
+    cliffRough: [cliff.roughnessMap],
+    basaltColor: [fallback.basalt.map],
+    basaltNormal: [fallback.basalt.normalMap],
+    basaltRough: [fallback.basalt.roughnessMap],
+    barkColor: [bark.map],
+    barkNormal: [bark.normalMap],
+    canopyAlpha: [canopy],
+    pineAlpha: [pine],
+    palmAlpha: [palm],
+    shrubAlpha: [shrub],
+    grassAlpha: [grass],
+    facadeColor: [facade],
+    roofColor: [roof],
+    signAtlas: [signAtlas],
+    atlasColor: [fallback.atlas],
+    tirewallColor: [tirewall]
+  };
+  // Slice files that a desktop entry overrides are never downloaded or
+  // uploaded at all. The manifest fetch decides, so slice loads start
+  // only after it resolves; canvas fallbacks cover the gap either way.
+  const sliceRoleByFile: Record<string, string> = {
+    "asphalt-color.webp": "asphaltDetailColor",
+    "asphalt-normal.webp": "asphaltDetailNormal",
+    "asphalt-rough.webp": "asphaltDetailRough",
+    "cliff-color.webp": "cliffColor",
+    "cliff-normal.webp": "cliffNormal",
+    "cliff-rough.webp": "cliffRough",
+    "ground-color.webp": "groundColor",
+    "ground-normal.webp": "groundNormal",
+    "bark-color.webp": "barkColor",
+    "bark-normal.webp": "barkNormal",
+    "canopy-alpha.webp": "canopyAlpha",
+    "pine-alpha.webp": "pineAlpha",
+    "palm-alpha.webp": "palmAlpha",
+    "shrub-alpha.webp": "shrubAlpha",
+    "grass-alpha.webp": "grassAlpha",
+    "facade-color.webp": "facadeColor",
+    "roof-color.webp": "roofColor",
+    "tirewall-color.webp": "tirewallColor"
+  };
+  const desktopImageCache = new Map<string, Promise<HTMLImageElement | null>>();
+  pending.push((async () => {
+    let entries: Array<{ role: string; file: string; srgb?: boolean; repeat?: boolean }> = [];
+    try {
+      const response = await fetch(`${base}assets/desktop/manifest.json`, { cache: "force-cache" });
+      if (response.ok) {
+        const manifest = await response.json() as { assets?: typeof entries };
+        entries = (manifest.assets ?? []).filter((entry) =>
+          desktopTargets[entry.role] || entry.role === "skyHdri" || entry.file.endsWith(".hdr"));
+      }
+    } catch {
+      entries = [];
+    }
+    const overridden = new Set(entries.map((entry) => entry.role));
+    const sliceToLoad = sliceTasks.filter((task) => !overridden.has(sliceRoleByFile[task.file] ?? ""));
+    // Ten desktop-v2 ground layers load in parallel below and
+    // count toward the same bar, so it cannot read 100 percent
+    // while the ground is still streaming.
+    progressTotal = Math.max(1, sliceToLoad.length + entries.length + 10);
+    reportProgress("desktop textures");
+    const sliceLoads = sliceToLoad.map((task) => new Promise<void>((resolve) => {
+      loader.load(
+        `${base}assets/slice/${task.file}`,
+        (image) => {
+          task.texture.dispose();
+          task.texture.image = image.image as HTMLImageElement;
+          task.texture.needsUpdate = true;
+          loaded.push(task.file);
+          progressDone++;
+          reportProgress();
+          resolve();
+        },
+        undefined,
+        () => {
+          fellBack.push(task.file);
+          progressDone++;
+          reportProgress();
+          resolve();
+        }
+      );
+    }));
+    try {
+      await Promise.all([...sliceLoads, ...entries.map((entry) => new Promise<void>((resolve) => {
+        if (entry.role === "skyHdri" || entry.file.endsWith(".hdr")) {
+          new HDRLoader().load(
+            `${base}assets/desktop/${entry.file}`,
+            (texture) => {
+              texture.mapping = THREE.EquirectangularReflectionMapping;
+              texture.colorSpace = THREE.LinearSRGBColorSpace;
+              loaded.push(`desktop/${entry.file}`);
+              progressDone++;
+              reportProgress("desktop sky");
+              // Find the sun texel so the sky dome and IBL can rotate
+              // the photo sun onto the directional light azimuth.
+              // Without this the HDRI sun sat east-southeast while
+              // shadows fell from the west-southwest.
+              let sunU: number | undefined;
+              const image = texture.image as {
+                data?: ArrayLike<number>; width?: number; height?: number;
+              } | undefined;
+              if (image?.data && image.width && image.height) {
+                let best = -1;
+                let bestX = 0;
+                const stride = Math.max(1, Math.floor(image.width / 512));
+                for (let y = 0; y < image.height; y += 2) {
+                  for (let x = 0; x < image.width; x += stride) {
+                    const i = (y * image.width + x) * 4;
+                    const lum = image.data[i] + image.data[i + 1] + image.data[i + 2];
+                    if (lum > best) { best = lum; bestX = x; }
+                  }
+                }
+                sunU = (bestX + 0.5) / image.width;
+              }
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("arca-sky-hdri", {
+                  detail: { texture, sunU }
+                }));
+              }
+              resolve();
+            },
+            undefined,
+            () => {
+              fellBack.push(`desktop/${entry.file}`);
+              progressDone++;
+              reportProgress("desktop sky");
+              resolve();
+            }
+          );
+          return;
+        }
+        // Rock and basalt roles share the same rock-face files. Cache
+        // the decoded image per file so duplicates neither download
+        // nor decode twice; each role still gets its own texture.
+        let imagePromise = desktopImageCache.get(entry.file);
+        if (!imagePromise) {
+          imagePromise = new Promise<HTMLImageElement | null>((resolveImage) => {
+            loader.load(
+              `${base}assets/desktop/${entry.file}`,
+              (image) => resolveImage(image.image as HTMLImageElement),
+              undefined,
+              () => resolveImage(null)
+            );
+          });
+          desktopImageCache.set(entry.file, imagePromise);
+        }
+        void imagePromise.then((imageElement) => {
+          if (imageElement) {
+            for (const texture of desktopTargets[entry.role]) {
+              texture.dispose();
+              texture.image = imageElement;
+              texture.wrapS = entry.repeat === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+              texture.wrapT = entry.repeat === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+              texture.colorSpace = entry.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+              applyTextureSampling(texture, anisotropy);
+              texture.needsUpdate = true;
+              if (!all.includes(texture)) all.push(texture);
+            }
+            loaded.push(`desktop/${entry.file}`);
+          } else {
+            fellBack.push(`desktop/${entry.file}`);
+          }
+          progressDone++;
+          reportProgress("desktop textures");
+          resolve();
+        });
+      }))]);
+    } catch {
+      // Optional desktop pack absent. Slice and canvas fallbacks remain.
+    }
+  })());
+
+  // Ground photographic layers (desktop-v2). Each texture starts on a
+  // canvas or slice fallback image and swaps in place when its file
+  // arrives, the same contract as the slice and desktop sets above,
+  // so blend materials built at construction time never wait and a
+  // missing pack degrades to the old single map read through the
+  // same shader. Color maps carry height in alpha; normals linear.
+  const groundLayer = (
+    file: string,
+    fallbackImage: CanvasImageSource,
+    srgb: boolean
+  ): THREE.Texture => {
+    const texture: THREE.Texture = new THREE.Texture(fallbackImage as HTMLCanvasElement);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    applyTextureSampling(texture, anisotropy);
+    texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    texture.needsUpdate = true;
+    texture.name = `desktop-v2/${file}`;
+    all.push(texture);
+    pending.push(new Promise<void>((resolve) => {
+      loader.load(
+        `${base}assets/desktop-v2/${file}`,
+        (image) => {
+          texture.dispose();
+          texture.image = image.image as HTMLImageElement;
+          texture.wrapS = THREE.RepeatWrapping;
+          texture.wrapT = THREE.RepeatWrapping;
+          texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+          applyTextureSampling(texture, anisotropy);
+          texture.needsUpdate = true;
+          loaded.push(`desktop-v2/${file}`);
+          progressDone++;
+          reportProgress("ground layers");
+          resolve();
+        },
+        undefined,
+        () => {
+          fellBack.push(`desktop-v2/${file}`);
+          progressDone++;
+          reportProgress("ground layers");
+          resolve();
+        }
+      );
+    }));
+    return texture;
+  };
+  const groundLayers: GroundLayers = {
+    grass: groundLayer("grass-color.webp", fallback.ground.map.image as HTMLCanvasElement, true),
+    forest: groundLayer("forest-color.webp", fallback.ground.map.image as HTMLCanvasElement, true),
+    dirt: groundLayer("dirt-color.webp", fallback.dirt.map.image as HTMLCanvasElement, true),
+    scree: groundLayer("scree-color.webp", fallback.gravel.map.image as HTMLCanvasElement, true),
+    cliff: groundLayer("cliff-color.webp", cliff.map.image as HTMLCanvasElement, true),
+    concrete: groundLayer("concrete-color.webp", fallback.concrete.map.image as HTMLCanvasElement, true),
+    grassNormal: groundLayer("grass-normal.webp", fallback.ground.normalMap.image as HTMLCanvasElement, false),
+    forestNormal: groundLayer("forest-normal.webp", fallback.ground.normalMap.image as HTMLCanvasElement, false),
+    cliffNormal: groundLayer("cliff-normal.webp", cliff.normalMap.image as HTMLCanvasElement, false),
+    gravelNormal: groundLayer("gravel-normal.webp", fallback.gravel.normalMap.image as HTMLCanvasElement, false),
+    all: []
+  };
+  groundLayers.all = [
+    groundLayers.grass, groundLayers.forest, groundLayers.dirt,
+    groundLayers.scree, groundLayers.cliff, groundLayers.concrete,
+    groundLayers.grassNormal, groundLayers.forestNormal,
+    groundLayers.cliffNormal, groundLayers.gravelNormal
+  ];
+
   return {
     asphalt,
     cliff,
@@ -1319,7 +1614,452 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     roof,
     tirewall,
     signAtlas,
+    groundLayers,
     all,
     ready: Promise.all(pending).then(() => ({ loaded, fallback: fellBack }))
   };
+}
+
+// ---------------------------------------------------------------------------
+// Ground photographic blend (asset cycle v2).
+//
+// Six CC0 photographic layers from public/assets/desktop-v2 (grass,
+// forest floor, dirt, scree, cliff strata, concrete; height in the
+// color alpha channel) plus four detail normals, blended in one
+// MeshStandardMaterial shader injection. Weights come from geometry
+// slope, world height, macro noise, moisture, road distance, baked
+// AO and layer bias (per-vertex aGround on gate geometry), and from
+// vertex color read either as a register tint (gate overlay, slice
+// skins) or as a biome decode (main terrain and shoulder apron,
+// whose vertex colors are full surface colors). Cliff samples a
+// triplanar dominant pair of planes so strata never stretch on
+// risers. Grass and forest sample a second rotated scale mixed by
+// macro noise against tiling. Wet flat low ground drops roughness
+// into puddle sheen. Draw architecture is untouched: the same
+// merged meshes carry a richer material.
+//
+// Usage: applyGroundBlend(material, sliceTextures.groundLayers,
+// { kind: "ground", mode: "biome" }). The material keeps its lights,
+// shadows, fog and env response. Its map, normalMap, roughnessMap
+// and vertexColors are taken over by the blend; material.color is
+// ignored because diffuse is authored in the shader. Geometry needs
+// a color attribute (missing color reads as neutral) and, when
+// options.data is set, a vec4 aGround attribute:
+// x road distance in metres, y moisture 0..1, z baked AO, w layer
+// bias (+1 scree lead, -1 planted lead).
+// ---------------------------------------------------------------------------
+
+export interface GroundLayers {
+  grass: THREE.Texture;
+  forest: THREE.Texture;
+  dirt: THREE.Texture;
+  scree: THREE.Texture;
+  cliff: THREE.Texture;
+  concrete: THREE.Texture;
+  grassNormal: THREE.Texture;
+  forestNormal: THREE.Texture;
+  cliffNormal: THREE.Texture;
+  gravelNormal: THREE.Texture;
+  all: THREE.Texture[];
+}
+
+export type GroundKind = "ground" | "cliff" | "dirt" | "basalt" | "dark";
+
+export interface GroundBlendOptions {
+  kind?: GroundKind;
+  /** tint: vertex color is a register tint. biome: full surface color. */
+  mode?: "tint" | "biome";
+  /** Geometry carries the vec4 aGround attribute. */
+  data?: boolean;
+}
+
+const GROUND_KIND_INDEX: Record<GroundKind, number> = {
+  ground: 0, cliff: 1, dirt: 2, basalt: 3, dark: 4
+};
+
+// Base layer weights per kind: A grass/forest/dirt/scree,
+// B cliff/concrete/moisture boost/puddle boost.
+const GROUND_KIND_BASE: Record<GroundKind, [number[], number[]]> = {
+  ground: [[1.25, 0.50, 0.10, 0.04], [0.0, 0.0, 0.0, 0.0]],
+  cliff: [[0.06, 0.10, 0.08, 0.30], [1.25, 0.0, -0.10, 0.0]],
+  dirt: [[0.20, 0.12, 1.0, 0.34], [0.0, 0.0, 0.05, 0.10]],
+  basalt: [[0.03, 0.05, 0.10, 0.10], [0.15, 1.15, -0.15, 0.25]],
+  dark: [[0.05, 0.55, 0.75, 0.12], [0.0, 0.0, 0.55, 0.80]]
+};
+
+const GROUND_VERTEX_DECL = /* glsl */`
+#ifndef USE_COLOR
+attribute vec3 color;
+#endif
+#if ARCA_GROUND_DATA
+attribute vec4 aGround;
+#endif
+varying vec3 vArcaWorld;
+varying vec3 vArcaNormal;
+varying vec3 vArcaTint;
+varying vec4 vArcaData;
+`;
+
+const GROUND_VERTEX_MAIN = /* glsl */`
+#include <begin_vertex>
+{
+  vec4 arcaWorldPos = modelMatrix * vec4(transformed, 1.0);
+  vec3 arcaWorldNormal = mat3(modelMatrix) * objectNormal;
+  #ifdef USE_INSTANCING
+    arcaWorldPos = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+    arcaWorldNormal = mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal;
+  #endif
+  vArcaWorld = arcaWorldPos.xyz;
+  vArcaNormal = arcaWorldNormal;
+  vArcaTint = color;
+  #if ARCA_GROUND_DATA
+    vArcaData = aGround;
+  #else
+    vArcaData = vec4(40.0, 0.45, 1.0, 0.0);
+  #endif
+}
+`;
+
+const GROUND_FRAGMENT_DECL = /* glsl */`
+uniform sampler2D uArcaGrass;
+uniform sampler2D uArcaForest;
+uniform sampler2D uArcaDirt;
+uniform sampler2D uArcaScree;
+uniform sampler2D uArcaCliff;
+uniform sampler2D uArcaConcrete;
+uniform sampler2D uArcaGrassN;
+uniform sampler2D uArcaForestN;
+uniform sampler2D uArcaCliffN;
+uniform sampler2D uArcaGravelN;
+uniform float uArcaKind;
+uniform float uArcaMode;
+uniform vec4 uArcaBaseA;
+uniform vec4 uArcaBaseB;
+varying vec3 vArcaWorld;
+varying vec3 vArcaNormal;
+varying vec3 vArcaTint;
+varying vec4 vArcaData;
+float arcaHash(vec2 p) {
+  // Sin free hash: the blend evaluates noise several times per
+  // pixel and software rasterizers pay full price for sin.
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float arcaNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(arcaHash(i), arcaHash(i + vec2(1.0, 0.0)), f.x),
+    mix(arcaHash(i + vec2(0.0, 1.0)), arcaHash(i + vec2(1.0, 1.0)), f.x),
+    f.y);
+}
+float arcaFbm(vec2 p) {
+  return arcaNoise(p) * 0.55 + arcaNoise(p * 2.13 + 5.2) * 0.30
+    + arcaNoise(p * 4.41 + 9.7) * 0.15;
+}
+vec2 arcaRot(vec2 p) {
+  return vec2(p.x * 0.798 - p.y * 0.603, p.x * 0.603 + p.y * 0.798);
+}
+`;
+
+const GROUND_FRAGMENT_MAIN = /* glsl */`
+float arcaRoughness = 0.95;
+vec3 arcaTangentNormal = vec3(0.0, 0.0, 1.0);
+vec3 arcaCliffNormalW = vec3(0.0, 1.0, 0.0);
+float arcaCliffBlend = 0.0;
+float arcaNormalStrength = 1.0;
+{
+  vec3 wp = vArcaWorld;
+  vec3 gN = normalize(vArcaNormal);
+  if (!gl_FrontFacing) gN = -gN;
+  float slope = clamp(1.0 - gN.y, 0.0, 1.0);
+  float steep = smoothstep(0.16, 0.52, slope);
+  float cliffness = smoothstep(0.36, 0.70, slope);
+  float edge = clamp(fwidth(slope) * 9.0, 0.0, 1.0);
+  float camDist = length(cameraPosition - wp);
+  float nMacro = arcaFbm(wp.xz * 0.043 + 3.1);
+  float nMid = arcaFbm(wp.xz * 0.145 + 7.7);
+  float nFine = arcaNoise(wp.xz * 0.46 + 1.3);
+  float roadDist = vArcaData.x;
+  float ao = clamp(vArcaData.z, 0.40, 1.05);
+  float bias = vArcaData.w;
+  float isBasalt = 1.0 - step(0.5, abs(uArcaKind - 3.0));
+  float isDark = 1.0 - step(0.5, abs(uArcaKind - 4.0));
+
+  vec3 tint = vArcaTint;
+  float tintLum = dot(tint, vec3(0.3333));
+  if (tintLum < 0.01) { tint = vec3(0.85); tintLum = 0.85; }
+  vec3 tintOut;
+  float greenReg = 0.0;
+  float brownReg = 0.0;
+  float paleReg = 0.0;
+  float darkReg = 0.0;
+  float grayReg = 0.0;
+  if (uArcaMode > 0.5) {
+    // Biome decode: vertex color is the authored surface color.
+    greenReg = clamp((tint.g - max(tint.r, tint.b)) * 6.0, 0.0, 1.0);
+    brownReg = clamp((tint.r - tint.b) * 5.0, 0.0, 1.0) * (1.0 - greenReg * 0.7);
+    grayReg = clamp(1.0 - (max(tint.r, max(tint.g, tint.b))
+      - min(tint.r, min(tint.g, tint.b))) * 9.0, 0.0, 1.0);
+    darkReg = smoothstep(0.105, 0.035, tintLum);
+    vec3 hue = tint / max(tintLum, 0.02);
+    tintOut = mix(vec3(1.0), hue * 0.88, 0.30)
+      * clamp(0.82 + tintLum * 1.1, 0.80, 1.02);
+  } else {
+    // Register tint: photo leads, vertex hue and shade steer it.
+    greenReg = clamp((tint.g - max(tint.r, tint.b)) * 3.0, 0.0, 1.0);
+    brownReg = clamp((tint.r - tint.b) * 2.4, 0.0, 1.0);
+    paleReg = clamp((tintLum - 0.82) * 3.0, 0.0, 1.0);
+    darkReg = clamp((0.62 - tintLum) * 2.2, 0.0, 1.0);
+    tintOut = mix(vec3(1.0), tint, 0.68);
+  }
+
+  float moisture = clamp(
+    vArcaData.y + (nMacro - 0.5) * 0.52
+    + smoothstep(7.0, 1.0, wp.y) * 0.18
+    - steep * 0.30 + uArcaBaseB.z + darkReg * 0.18, 0.0, 1.0);
+
+  vec4 wA = uArcaBaseA;
+  vec4 wB = uArcaBaseB;
+  // Forest floor where moisture, macro patch and canopy shade agree.
+  wA.y *= 0.30 + moisture * 1.35 + nMacro * 0.55;
+  wA.y += greenReg * darkReg * 0.55 + clamp(0.88 - ao, 0.0, 0.5) * 1.1
+    + max(-bias, 0.0) * 0.45;
+  // Grass holds flat to moderate, drained ground.
+  wA.x *= (1.0 - steep * 0.88) * (1.18 - moisture * 0.55);
+  wA.x += greenReg * (1.0 - darkReg) * 0.35 * (1.0 - steep)
+    + max(-bias, 0.0) * 0.20;
+  // Dry macro patches expose dirt through the grass.
+  float dry = smoothstep(0.56, 0.82, nMacro + (0.5 - moisture) * 0.38);
+  wA.z += dry * 0.18 * (1.0 - steep) + brownReg * 0.35
+    + smoothstep(0.20, 0.48, slope) * (1.0 - cliffness) * 0.32;
+  // Shoulder transition: dirt then scree toward the road edge,
+  // feathered by noise so the band never rules a line.
+  float shoulder = smoothstep(17.0, 11.0, roadDist + (nMid - 0.5) * 3.0)
+    * (1.0 - isBasalt);
+  wA.z += shoulder * 0.60;
+  wA.w += smoothstep(12.5, 9.6, roadDist + (nFine - 0.5) * 1.6)
+    * 0.40 * (1.0 - isBasalt);
+  // Scree on mid slopes, convex breaks and talus bias.
+  wA.w += steep * (1.0 - cliffness) * 0.70 + edge * 0.45
+    + paleReg * brownReg * 0.55 + max(bias, 0.0) * 0.95;
+  // Cliff strata take genuinely steep faces on every kind; basalt
+  // retaining registers turn to jointed stone instead of concrete.
+  wB.x += cliffness * 2.3 + steep * steep * 0.75 + isBasalt * steep * 1.5;
+  wB.y *= (1.0 - steep * 0.92);
+  wB.y += grayReg * smoothstep(5.0, 2.0, wp.y) * 1.9 * (1.0 - steep);
+  wA.x *= (1.0 - isDark * 0.7);
+  wA = max(wA, vec4(0.0));
+  wB = max(wB, vec4(0.0));
+
+  // Layer samples at registered physical tile sizes. Grass and
+  // forest get a second rotated scale against tiling; cliff gets a
+  // triplanar dominant pair so strata stay horizontal on risers.
+  vec2 uvGrass = wp.xz / 3.2;
+  vec4 sGrass = mix(
+    texture2D(uArcaGrass, uvGrass),
+    texture2D(uArcaGrass, arcaRot(wp.xz) * 0.116 + 0.37),
+    smoothstep(0.36, 0.64, nMid));
+  vec2 uvForest = wp.xz / 3.6;
+  vec4 sForest = mix(
+    texture2D(uArcaForest, uvForest),
+    texture2D(uArcaForest, arcaRot(wp.xz) * 0.103 + 0.71),
+    smoothstep(0.36, 0.64, nMacro));
+  vec4 sDirt = texture2D(uArcaDirt, wp.xz / 2.8);
+  vec4 sScree = texture2D(uArcaScree, wp.xz / 2.4);
+  vec4 sConcrete = texture2D(uArcaConcrete, wp.xz / 3.4);
+  vec3 axN = abs(gN);
+  vec2 uvCliffSide = axN.x > axN.z ? vec2(wp.z, wp.y) / 2.9
+    : vec2(wp.x, wp.y) / 2.9;
+  float sideW = smoothstep(0.22, 0.58, max(axN.x, axN.z));
+  vec4 sCliff = mix(
+    texture2D(uArcaCliff, wp.xz / 2.9),
+    texture2D(uArcaCliff, uvCliffSide),
+    sideW);
+  sGrass.rgb *= vec3(0.90, 0.99, 0.82);
+  sForest.rgb *= vec3(0.86, 0.97, 0.80);
+  sDirt.rgb *= 1.02;
+  sScree.rgb *= 1.22;
+  sCliff.rgb *= 1.04;
+  sConcrete.rgb *= 1.12;
+
+  // Height sharpened blend: stones, leaves and strata lips keep
+  // their silhouette through transitions instead of crossfade mush.
+  wA.x *= exp((sGrass.a - 0.62) * 2.0);
+  wA.y *= exp((sForest.a - 0.62) * 2.0);
+  wA.z *= exp((sDirt.a - 0.62) * 2.0);
+  wA.w *= exp((sScree.a - 0.62) * 2.0);
+  wB.x *= exp((sCliff.a - 0.62) * 2.0);
+  wB.y *= exp((sConcrete.a - 0.62) * 2.0);
+  float wSum = max(wA.x + wA.y + wA.z + wA.w + wB.x + wB.y, 0.0001);
+  vec4 nA = wA / wSum;
+  vec2 nB = wB.xy / wSum;
+
+  vec3 col = sGrass.rgb * nA.x + sForest.rgb * nA.y + sDirt.rgb * nA.z
+    + sScree.rgb * nA.w + sCliff.rgb * nB.x + sConcrete.rgb * nB.y;
+  float rough = 0.96 * nA.x + 0.97 * nA.y + 0.94 * nA.z + 0.95 * nA.w
+    + 0.93 * nB.x + 0.86 * nB.y;
+
+  // Macro albedo variation and dry straw shift break the repeat at
+  // chase distance where detail texels are long gone.
+  col *= 0.84 + nMacro * 0.30;
+  col *= 0.92 + nMid * 0.16;
+  col = mix(col, col * vec3(1.08, 1.00, 0.78), dry * 0.30 * nA.x);
+  // Canopy dapple and leaf litter flecks under forest and shade.
+  float dapple = arcaFbm(wp.xz * 0.30 + 13.7);
+  col *= 1.0 - smoothstep(0.55, 0.86, dapple) * 0.26
+    * clamp(nA.y + (0.92 - ao), 0.0, 1.0);
+  float litter = smoothstep(0.70, 0.92, arcaNoise(wp.xz * 6.5 + 4.2))
+    * smoothstep(46.0, 16.0, camDist);
+  col = mix(col, vec3(0.20, 0.13, 0.06),
+    litter * 0.45 * clamp(nA.y + (1.0 - ao) * 0.8, 0.0, 1.0));
+  // Strata seams and fracture moss on the cliff register.
+  float seamD = min(fract(wp.y / 0.85 + nMid * 0.30),
+    1.0 - fract(wp.y / 0.85 + nMid * 0.30)) * 0.85;
+  col *= 1.0 - smoothstep(0.055, 0.012, seamD) * 0.20 * nB.x;
+  float crack = smoothstep(0.58, 0.36, sCliff.a);
+  col = mix(col, col * vec3(0.55, 0.82, 0.50),
+    crack * moisture * 0.50 * nB.x);
+  // Concrete slab joints on flat apron, block courses on steep
+  // basalt retaining faces.
+  vec2 slabD = vec2(
+    min(fract(wp.x / 4.6), 1.0 - fract(wp.x / 4.6)) * 4.6,
+    min(fract(wp.z / 4.6), 1.0 - fract(wp.z / 4.6)) * 4.6);
+  col *= 1.0 - smoothstep(0.040, 0.010, min(slabD.x, slabD.y))
+    * 0.30 * nB.y * (1.0 - steep);
+  float courseD = min(fract(wp.y / 0.55), 1.0 - fract(wp.y / 0.55)) * 0.55;
+  float axisCoord = axN.x > axN.z ? wp.z : wp.x;
+  float rowOff = mod(floor(wp.y / 0.55), 2.0) * 0.55;
+  float blockD = min(fract((axisCoord + rowOff) / 1.1),
+    1.0 - fract((axisCoord + rowOff) / 1.1)) * 1.1;
+  float wallJoint = max(smoothstep(0.030, 0.008, courseD),
+    smoothstep(0.025, 0.008, blockD));
+  col *= 1.0 - wallJoint * 0.40 * isBasalt * steep;
+  col = mix(col, col * vec3(0.60, 0.85, 0.55),
+    wallJoint * moisture * 0.35 * isBasalt * steep);
+  // Contact and drainage darkening, baked AO, wet soil.
+  col *= ao;
+  col *= 1.0 - smoothstep(1.3, 0.25, abs(roadDist - 10.9)) * 0.12
+    * (1.0 - isBasalt);
+  col *= 1.0 - moisture * 0.10;
+  col *= 1.0 - edge * 0.10;
+  rough -= moisture * 0.12;
+  // Puddles pool on wet flat low ground and in dark channels.
+  float pool = smoothstep(0.70, 0.90,
+      moisture + (nMid - 0.5) * 0.34 + uArcaBaseB.w * 0.22)
+    * (1.0 - steep) * smoothstep(10.0, 3.5, wp.y + isDark * -4.0);
+  col *= 1.0 - pool * 0.36;
+  rough = mix(rough, 0.12, pool * 0.85);
+
+  // Detail normals at registered scale, weighted like the color.
+  vec3 nGrass = texture2D(uArcaGrassN, uvGrass).rgb * 2.0 - 1.0;
+  vec3 nForest = texture2D(uArcaForestN, uvForest).rgb * 2.0 - 1.0;
+  vec3 nGravel = texture2D(uArcaGravelN, wp.xz / 2.4).rgb * 2.0 - 1.0;
+  vec3 nCliff = texture2D(uArcaCliffN, uvCliffSide).rgb * 2.0 - 1.0;
+  float detailFade = smoothstep(44.0, 15.0, camDist);
+  vec3 nDetail = texture2D(uArcaGrassN, arcaRot(wp.xz) / 0.85).rgb
+    * 2.0 - 1.0;
+  vec2 perturbXY = nGrass.xy * (nA.x * 0.85)
+    + nForest.xy * (nA.y * 0.90)
+    + nGravel.xy * ((nA.z + nA.w) * 1.0 + nB.y * 0.35)
+    + nDetail.xy * (0.38 * detailFade * (nA.x + nA.y * 0.6));
+  arcaTangentNormal = normalize(vec3(perturbXY, 1.0));
+  // Cliff normal in world space from its dominant plane axes.
+  vec3 cliffAxisU = axN.x > axN.z ? vec3(0.0, 0.0, sign(gN.x))
+    : vec3(sign(gN.z), 0.0, 0.0);
+  vec3 cliffAxisN = axN.x > axN.z ? vec3(sign(gN.x), 0.0, 0.0)
+    : vec3(0.0, 0.0, sign(gN.z));
+  arcaCliffNormalW = normalize(
+    cliffAxisU * (nCliff.x * 1.15)
+    + vec3(0.0, 1.0, 0.0) * (nCliff.y * 1.15)
+    + cliffAxisN * max(nCliff.z, 0.25));
+  arcaCliffBlend = clamp(nB.x * sideW * 1.15, 0.0, 0.92);
+  arcaNormalStrength = mix(1.0, 0.45, smoothstep(60.0, 230.0, camDist))
+    * (1.0 - pool * 0.72);
+  arcaRoughness = clamp(rough, 0.05, 1.0);
+  diffuseColor.rgb = col * tintOut;
+}
+`;
+
+const GROUND_NORMAL_MAIN = /* glsl */`
+{
+  vec3 q0 = dFdx(vArcaWorld);
+  vec3 q1 = dFdy(vArcaWorld);
+  vec2 st0 = dFdx(vArcaWorld.xz);
+  vec2 st1 = dFdy(vArcaWorld.xz);
+  vec3 gNw = normalize(vArcaNormal);
+  if (!gl_FrontFacing) gNw = -gNw;
+  vec3 q1perp = cross(q1, gNw);
+  vec3 q0perp = cross(gNw, q0);
+  vec3 tVec = q1perp * st0.x + q0perp * st1.x;
+  vec3 bVec = q1perp * st0.y + q0perp * st1.y;
+  float det = max(dot(tVec, tVec), dot(bVec, bVec));
+  float invDet = det == 0.0 ? 0.0 : inversesqrt(det);
+  vec3 perturb = arcaTangentNormal;
+  perturb.xy *= arcaNormalStrength;
+  vec3 worldNormal = normalize(
+    tVec * (perturb.x * invDet)
+    + bVec * (perturb.y * invDet)
+    + gNw * perturb.z);
+  worldNormal = normalize(mix(worldNormal,
+    normalize(mix(gNw, arcaCliffNormalW, arcaNormalStrength)),
+    arcaCliffBlend));
+  normal = normalize((viewMatrix * vec4(worldNormal, 0.0)).xyz);
+}
+`;
+
+/**
+ * Dress a MeshStandardMaterial with the photographic ground blend.
+ * Safe to call once at construction, before first render. The same
+ * layer textures can back any number of materials; kind and mode
+ * select the register. See the section comment for the contract.
+ */
+export function applyGroundBlend(
+  material: THREE.MeshStandardMaterial,
+  layers: GroundLayers,
+  options: GroundBlendOptions = {}
+): void {
+  const kind = options.kind ?? "ground";
+  const mode = options.mode ?? "tint";
+  const data = options.data ?? false;
+  material.map = null;
+  material.normalMap = null;
+  material.roughnessMap = null;
+  material.vertexColors = false;
+  material.color.setRGB(1, 1, 1);
+  material.defines = {
+    ...(material.defines ?? {}),
+    ARCA_GROUND_DATA: data ? 1 : 0
+  };
+  const [baseA, baseB] = GROUND_KIND_BASE[kind];
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uArcaGrass = { value: layers.grass };
+    shader.uniforms.uArcaForest = { value: layers.forest };
+    shader.uniforms.uArcaDirt = { value: layers.dirt };
+    shader.uniforms.uArcaScree = { value: layers.scree };
+    shader.uniforms.uArcaCliff = { value: layers.cliff };
+    shader.uniforms.uArcaConcrete = { value: layers.concrete };
+    shader.uniforms.uArcaGrassN = { value: layers.grassNormal };
+    shader.uniforms.uArcaForestN = { value: layers.forestNormal };
+    shader.uniforms.uArcaCliffN = { value: layers.cliffNormal };
+    shader.uniforms.uArcaGravelN = { value: layers.gravelNormal };
+    shader.uniforms.uArcaKind = { value: GROUND_KIND_INDEX[kind] };
+    shader.uniforms.uArcaMode = { value: mode === "biome" ? 1 : 0 };
+    shader.uniforms.uArcaBaseA = { value: new THREE.Vector4(...baseA) };
+    shader.uniforms.uArcaBaseB = { value: new THREE.Vector4(...baseB) };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>\n${GROUND_VERTEX_DECL}`)
+      .replace("#include <begin_vertex>", GROUND_VERTEX_MAIN);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>\n${GROUND_FRAGMENT_DECL}`)
+      .replace("#include <map_fragment>", GROUND_FRAGMENT_MAIN)
+      .replace("#include <roughnessmap_fragment>",
+        "float roughnessFactor = arcaRoughness;")
+      .replace("#include <normal_fragment_maps>", GROUND_NORMAL_MAIN);
+  };
+  material.customProgramCacheKey = () =>
+    `arca-ground-v2-${kind}-${mode}-${data ? 1 : 0}`;
+  material.needsUpdate = true;
 }

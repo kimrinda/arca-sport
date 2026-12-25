@@ -1,0 +1,241 @@
+{
+ "generated": "2026-12-25",
+ "purpose": "Desktop fidelity texture overrides loaded by src/render/textures.ts. Raw CC0 sources and per file provenance are recorded in docs/desktop-sources.json and docs/LICENSES.md. Composites in final/ are derived by tools/generate_desktop_textures.py.",
+ "licenceSummary": "Every photographic source is CC0 1.0 Universal from Poly Haven or ambientCG, verified per asset. Composites are original derivations for Arca Sport.",
+ "assets": [
+  {
+   "role": "roadAsphaltColor",
+   "file": "final/road-asphalt-color.webp",
+   "srgb": true,
+   "repeat": true
+  },
+  {
+   "role": "roadAsphaltNormal",
+   "file": "final/road-asphalt-normal.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "roadAsphaltRough",
+   "file": "final/road-asphalt-rough.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "asphaltDetailColor",
+   "file": "final/asphalt-detail-color.webp",
+   "srgb": true,
+   "repeat": true
+  },
+  {
+   "role": "asphaltDetailNormal",
+   "file": "asphalt-normal.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "asphaltDetailRough",
+   "file": "asphalt-rough.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "roadConcreteColor",
+   "file": "final/road-concrete-color.webp",
+   "srgb": true,
+   "repeat": true
+  },
+  {
+   "role": "roadConcreteNormal",
+   "file": "final/road-concrete-normal.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "roadConcreteRough",
+   "file": "final/road-concrete-rough.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "roadGravelColor",
+   "file": "final/road-gravel-color.webp",
+   "srgb": true,
+   "repeat": true
+  },
+  {
+   "role": "roadGravelNormal",
+   "file": "final/road-gravel-normal.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "roadGravelRough",
+   "file": "final/road-gravel-rough.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "roadDirtColor",
+   "file": "final/road-dirt-color.webp",
+   "srgb": true,
+   "repeat": true
+  },
+  {
+   "role": "roadDirtNormal",
+   "file": "final/road-dirt-normal.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "roadDirtRough",
+   "file": "final/road-dirt-rough.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "groundColor",
+   "file": "final/ground-color.webp",
+   "srgb": true,
+   "repeat": true
+  },
+  {
+   "role": "groundNormal",
+   "file": "grass-leafy-normal.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "groundRough",
+   "file": "grass-leafy-rough.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "rockColor",
+   "file": "rock-face-color.webp",
+   "srgb": true,
+   "repeat": true
+  },
+  {
+   "role": "rockNormal",
+   "file": "rock-face-normal.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "rockRough",
+   "file": "rock-face-rough.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "cliffColor",
+   "file": "final/cliff-color.webp",
+   "srgb": true,
+   "repeat": true
+  },
+  {
+   "role": "cliffNormal",
+   "file": "cliff-normal.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "cliffRough",
+   "file": "cliff-rough.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "basaltColor",
+   "file": "rock-face-color.webp",
+   "srgb": true,
+   "repeat": true
+  },
+  {
+   "role": "basaltNormal",
+   "file": "rock-face-normal.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "basaltRough",
+   "file": "rock-face-rough.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "barkColor",
+   "file": "bark-broadleaf-color.webp",
+   "srgb": true,
+   "repeat": true
+  },
+  {
+   "role": "barkNormal",
+   "file": "bark-broadleaf-normal.webp",
+   "srgb": false,
+   "repeat": true
+  },
+  {
+   "role": "canopyAlpha",
+   "file": "final/canopy-alpha.webp",
+   "srgb": true,
+   "repeat": false
+  },
+  {
+   "role": "pineAlpha",
+   "file": "final/pine-alpha.webp",
+   "srgb": true,
+   "repeat": false
+  },
+  {
+   "role": "palmAlpha",
+   "file": "final/palm-alpha.webp",
+   "srgb": true,
+   "repeat": false
+  },
+  {
+   "role": "shrubAlpha",
+   "file": "final/shrub-alpha.webp",
+   "srgb": true,
+   "repeat": false
+  },
+  {
+   "role": "grassAlpha",
+   "file": "final/grass-alpha.webp",
+   "srgb": true,
+   "repeat": false
+  },
+  {
+   "role": "facadeColor",
+   "file": "final/facade-color.webp",
+   "srgb": true,
+   "repeat": false
+  },
+  {
+   "role": "roofColor",
+   "file": "final/roof-color.webp",
+   "srgb": true,
+   "repeat": true
+  },
+  {
+   "role": "atlasColor",
+   "file": "final/atlas-color.webp",
+   "srgb": true,
+   "repeat": false
+  },
+  {
+   "role": "tirewallColor",
+   "file": "final/tirewall-color.webp",
+   "srgb": true,
+   "repeat": true
+  },
+  {
+   "role": "skyHdri",
+   "file": "sky-coastal-afternoon-2k.hdr",
+   "srgb": false,
+   "repeat": false
+  }
+ ]
+}

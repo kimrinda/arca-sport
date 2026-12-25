@@ -5,20 +5,33 @@ volcanic circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
+Version 0.4.0 is a desktop alpha. A desktop browser with a discrete or
+recent integrated GPU is recommended. High is the default desktop
+profile, Ultra is opt in, and Medium and Low remain available for weaker
+hardware and touch devices. The full game download is about 86
+MB. Textures and authored models stream in progressively over canvas and
+procedural fallbacks, so the garage appears before every asset has
+arrived, but a fast connection helps on first load.
+
 Pick a car in the garage, then attack **Karang Selatan**, a 2.4 km closed
 circuit that starts at a small harbor, crosses a tied arch estuary bridge,
 climbs basalt switchbacks through coffee and pine highland, rounds a
 lighthouse hairpin, and drops back to the rocky coast.
 
-![Kaze GT at the lighthouse hairpin fidelity slice](docs/images/hairpin.jpg)
+![Kaze GT in the coffee highland sector](docs/images/coffee.jpg)
 
-Staging capture with software rendering. Device performance is measured
+![Kaze GT in the garage](docs/images/garage.jpg)
+
+Staging captures with software rendering. Device performance is measured
 separately with the in game performance overlay.
 
 ## The cars
 
 All four cars are original designs with no real world badges. Each one has
 its own geometry, paint colors, engine sound, gearing, and handling tune.
+The Kaze GT carries the authored model budget in this release; the other
+three cars use the earlier procedural construction with the same material
+and lighting treatment.
 
 | Car | Class | Engine | Drive | Power | Character |
 | --- | --- | --- | --- | --- | --- |
@@ -59,7 +72,8 @@ its own geometry, paint colors, engine sound, gearing, and handling tune.
 | Garage car and paint | Arrow keys, Q and E | D pad | Tap cards and swatches |
 
 Cameras: chase, far chase, hood, cockpit with a working steering wheel,
-and bumper. Drag in the garage to orbit the car, scroll to zoom.
+and bumper. Drag in the garage to orbit the car, scroll to zoom. Pause
+settings cover quality, post processing, reflections, and grass density.
 
 Tip: turn in, tap the handbrake, countersteer against the slide, then feed
 the throttle back in as the nose points at the exit. The chase camera
@@ -82,49 +96,48 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.3.0 is a fidelity slice: the Kaze GT and the 600 meter lighthouse
-hairpin sector, track fraction 0.4805 to 0.7295, carry the new asset budget.
-The Kaze GT is 106,770 triangles and 39 draws on High, with Medium, Low, and
-ghost levels of detail. The hairpin gains authored WebP asphalt, gravel,
-cliff, ground, bark, foliage alpha cards, cottage facade, roof, tire wall,
-and sign textures, near vertical cliff cut faces with ledges and talus,
-drainage, curbs, tire marks, puddles, canopy shade, and denser planting.
-The other cars and sectors remain older and simpler by design until the
-slice proves itself on device.
+Version 0.4.0 moves the presentation to a desktop budget. The Kaze GT,
+vegetation species, and building kit are authored models made for this
+project in Blender and shipped as GLB levels of detail with impostors.
+The harbor, coffee highland, spawn, and lighthouse hairpin sectors carry
+the authored placement: a regraded coffee corridor with terraces and a
+farmhouse clearing, forest carpet backdrops, harbor street fabric, and a
+six layer photographic ground blend (grass, forest floor, dirt, scree,
+cliff, concrete) driven by slope, moisture, curvature, and road distance.
+Road, rock, bark, carbon, and leather surfaces use photographic CC0
+texture sets recorded in [docs/LICENSES.md](docs/LICENSES.md). A CC0 sky
+HDRI drives the sky dome and image based lighting, aligned to the fixed
+late afternoon sun.
 
 One spline is the source of truth for the road ribbon, terrain grading,
-planting masks, barriers, signs, scoring, and the minimap. Vegetation uses
-branched trunks with alpha card canopies, pine whorls, palm crowns, shrubs,
-ferns, and grass tufts, instanced per region chunk with far impostors and
-wind sway. Lighting is a fixed late afternoon sun with a texel snapped
-shadow camera that follows the car, hemisphere and sky fill, baked ambient
-occlusion and canopy shade, environment reflections for paint, animated sea
-shader, and ACES tone mapping.
+planting masks, barriers, signs, scoring, and the minimap. Authored
+instances are placed in progressive waves, merged per material and cell,
+and culled by distance and quality. Post processing is tiered: bloom,
+color grade, SMAA or MSAA, and a staggered reflection probe for paint and
+glass. Every texture and model has a canvas or procedural fallback, so a
+failed asset request degrades the frame instead of breaking the game.
 
-All shipped assets are original. Twenty one slice textures are generated
-offline by `tools/generate_slice_textures.py` and recorded in
-[docs/LICENSES.md](docs/LICENSES.md). No downloaded models, textures, or
-audio files are used. Production dist is about 9.5 MB.
+Visuals are stylized rather than photoreal. The authored sectors and the
+Kaze GT lead; sectors outside the authored gate and the other three cars
+are visibly simpler. There is no online leaderboard, traffic, damage
+model, or tuning parts yet.
 
 ## Performance
 
 Quality profiles change render width, shadow size and distance, vegetation
-and grass density, draw distance, reflection detail, post vignette,
-particle density, and texture anisotropy together.
+and grass density, draw distance, reflection detail, post tier, particle
+density, and texture anisotropy together. Ultra targets 2560 px render
+width, High 1920 px, Medium 1600 px, Low 1280 px. An adaptive governor
+steps render scale through 1, 0.85, 0.7, and 0.6 under sustained frame
+pressure and recovers when there is headroom. Touch devices start on Low.
 
-- High targets 1920 px render width. The adaptive governor steps down to
-  1600 px under sustained frame pressure and 1440 px in an emergency, then
-  recovers when there is headroom. Medium targets 1600 px, Low 1280 px.
-- The design target is Poco X6 Pro High at a 60 FPS median with p95 frame
-  time at or below 20 ms, Infinix Low stable above 30 FPS, and PC at
-  60 FPS. Those are targets to verify on device, not measured claims.
-- Staging inventory at the hairpin apex is 235 draw calls and about 701k
-  triangles on High, and 174 draw calls and about 336k triangles on Low, in
-  software rendering. The world is chunked so distant regions and far
-  vegetation levels drop out of the frame.
-- Press O or use the garage button for the performance overlay: FPS, frame
-  p50, p95, p99, simulation and submit milliseconds, draw calls, triangles,
-  render size, governor scale, car, surface, speed, and slip angle.
+Staging inventory in software rendering is about 425 draw calls and 1.9
+million triangles in the garage on High. Those are budget measurements,
+not frame rate claims. Real GPU frame rate, thermals, and driving feel
+still need desktop playtesting. Press O or use the garage button for the
+performance overlay: FPS, frame p50, p95, p99, simulation and submit
+milliseconds, draw calls, triangles, render size, governor scale, car,
+surface, speed, and slip angle.
 
 ## Development
 
@@ -137,13 +150,14 @@ npm run dev
 npm run build
 ```
 
-Thirty tests cover car spec separation, AI full laps for all four cars, drift
-initiation and catch, braking and top speed ordering, rear wheel drive
-versus all wheel drive behavior, gear shifts and exhaust pops, track
+Thirty tests cover car spec separation, AI full laps for all four cars,
+drift initiation and catch, braking and top speed ordering, rear wheel
+drive versus all wheel drive behavior, gear shifts and exhaust pops, track
 query, lap sectors, drift scoring, ghost sampling, input recording round
 trip, run record sorting, deterministic simulation, render scale math,
-hairpin slice range, texture manifest and licence ledger coverage, and
-Kaze GT triangle and draw inventory.
+texture manifest and licence ledger coverage, and car triangle and draw
+inventory. Authored GLB files can be checked with
+`python3 tools/validate_authored_assets.py`.
 
 Deployment uses GitHub Actions to test, build, and publish `dist` to
 GitHub Pages with Vite base `/arca-sport/`.
@@ -153,18 +167,20 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.3.0 is a fidelity slice alpha candidate, not a clean alpha. The
-Kaze GT and lighthouse hairpin sector are rebuilt first; the other three
-cars and the rest of the circuit are still the older presentation. There is
-no online leaderboard, traffic, damage model, or tuning parts yet. Visuals
-are stylized rather than photoreal, exit and garage environment frames are
-weaker than approach and apex, and Poco X6 Pro High 60 FPS, Infinix Low,
-thermals, touch feel, handling feel, and Windows feel still need device
-playtesting.
+Version 0.4.0 is a desktop alpha, not a clean alpha. Known limits: the
+download is large for a browser game, first load streams tens of megabytes
+of textures and models, startup world construction can pause briefly on
+slower machines, the authored presentation covers the harbor, coffee,
+spawn, and hairpin sectors more deeply than the rest of the circuit, only
+the Kaze GT has the authored hero model, and desktop GPU frame rate and
+handling feel are still being playtested.
 
 ## Credits
 
 Arca Sport, Karang Selatan, Kaze GT, Alpen RS, Sakura RZ, and Vulcano V10
-are original. All shipped geometry, textures, signs, and audio are
-procedural and generated by this project, including the offline slice
-texture generator. The only runtime dependency is Three.js.
+are original, with no real world badges, logos, or copied body designs.
+Authored models, signs, and audio synthesis were made for this project.
+Photographic surface textures and the sky HDRI are CC0 1.0 from Poly
+Haven and ambientCG, recorded per file in
+[docs/LICENSES.md](docs/LICENSES.md). The only runtime dependency is
+Three.js.

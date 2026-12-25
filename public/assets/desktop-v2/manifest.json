@@ -1,0 +1,217 @@
+{
+  "generated": "2026-12-25",
+  "purpose": "Ground photographic layers for the blend shader in src/render/textures.ts. Color maps are sRGB with a height field in alpha (0.35..1.0). Normals are linear OpenGL tangent space. All repeat wrap.",
+  "licenceSummary": "Every photographic source is CC0 1.0 Universal from Poly Haven, verified per asset in docs/desktop-sources.json. Grades, AO bake and height fields are original derivations for Arca Sport. No attribution required.",
+  "generator": "tools/generate_ground_v2.py",
+  "layers": [
+    {
+      "file": "grass-color.webp",
+      "width": 2048,
+      "height": 2048,
+      "bytes": 4341498,
+      "sha256": "9bc209fdf4046b378ca67ac81c1efa5d029841f521796ab840dc13cadb9724eb",
+      "layer": "grass",
+      "tileMeters": 3.2,
+      "texelsPerMeter": 640,
+      "source": "grass-leafy-color.webp",
+      "provenance": "Poly Haven leafy_grass, CC0 1.0, source tile 2.0 m",
+      "grade": {
+        "gains": [
+          0.58,
+          0.78,
+          0.58
+        ],
+        "saturation": 1.16,
+        "contrast": 1.08,
+        "brightness": 1.0,
+        "aoBake": 0.55
+      },
+      "meanRgb": [
+        76.6,
+        86.8,
+        37.9
+      ]
+    },
+    {
+      "file": "forest-color.webp",
+      "width": 2048,
+      "height": 2048,
+      "bytes": 3851442,
+      "sha256": "c4d91d08d24f3b6a4516ba10f037f066a3e6fd901b96520bcdf2bd6a6fbc6b9d",
+      "layer": "forest",
+      "tileMeters": 3.6,
+      "texelsPerMeter": 569,
+      "source": "forest-floor-color.webp",
+      "provenance": "Poly Haven forest_leaves_02, CC0 1.0, source tile 3.0 m",
+      "grade": {
+        "gains": [
+          0.55,
+          0.68,
+          0.66
+        ],
+        "saturation": 1.06,
+        "contrast": 1.1,
+        "brightness": 1.0,
+        "aoBake": 0.62
+      },
+      "meanRgb": [
+        61.1,
+        57.9,
+        24.7
+      ]
+    },
+    {
+      "file": "dirt-color.webp",
+      "width": 1536,
+      "height": 1536,
+      "bytes": 586132,
+      "sha256": "1f4b2896b93ba95afa41ebcbe5174a984772b02e5277f37f2341dd385d2ff21f",
+      "layer": "dirt",
+      "tileMeters": 2.8,
+      "texelsPerMeter": 549,
+      "source": "dirt-road-color.webp",
+      "provenance": "Poly Haven gravel_road, CC0 1.0, source tile 2.0 m",
+      "grade": {
+        "gains": [
+          0.8,
+          0.84,
+          0.84
+        ],
+        "saturation": 0.96,
+        "contrast": 1.07,
+        "brightness": 1.0,
+        "aoBake": 0.35
+      },
+      "meanRgb": [
+        94.2,
+        71.7,
+        50.3
+      ]
+    },
+    {
+      "file": "scree-color.webp",
+      "width": 1536,
+      "height": 1536,
+      "bytes": 1258328,
+      "sha256": "2a3dab190adfeb5da52aba053b5aa3d89c0b4c12d5251e8fe6b555236185c9ce",
+      "layer": "scree",
+      "tileMeters": 2.4,
+      "texelsPerMeter": 640,
+      "source": "gravel-color.webp",
+      "provenance": "Poly Haven rocky_gravel, CC0 1.0, source tile 1.81 m",
+      "grade": {
+        "gains": [
+          0.88,
+          1.0,
+          1.24
+        ],
+        "saturation": 0.82,
+        "contrast": 1.09,
+        "brightness": 0.97,
+        "aoBake": 0.6
+      },
+      "meanRgb": [
+        64.7,
+        49.1,
+        35.9
+      ]
+    },
+    {
+      "file": "cliff-color.webp",
+      "width": 2048,
+      "height": 2048,
+      "bytes": 1411542,
+      "sha256": "9b00764fdccb129272863d9acc0be22263b2876d4b866e0357343c018538a9e6",
+      "layer": "cliff",
+      "tileMeters": 2.9,
+      "texelsPerMeter": 706,
+      "source": "cliff-color.webp",
+      "provenance": "Poly Haven cliff_side, CC0 1.0, source tile 1.83 m",
+      "grade": {
+        "gains": [
+          0.84,
+          1.0,
+          1.28
+        ],
+        "saturation": 0.84,
+        "contrast": 1.1,
+        "brightness": 1.0,
+        "aoBake": 0.3
+      },
+      "meanRgb": [
+        99.7,
+        80.8,
+        64.7
+      ]
+    },
+    {
+      "file": "concrete-color.webp",
+      "width": 1536,
+      "height": 1536,
+      "bytes": 614578,
+      "sha256": "4fe9ce2f10f07f0cd2621e4ae4d3b6bc35482d45e5bb5e9f6e1e5575922ff13d",
+      "layer": "concrete",
+      "tileMeters": 3.4,
+      "texelsPerMeter": 452,
+      "source": "concrete-color.webp",
+      "provenance": "Poly Haven concrete_floor_worn_001, CC0 1.0, source tile 3.0 m",
+      "grade": {
+        "gains": [
+          1.16,
+          1.15,
+          1.12
+        ],
+        "saturation": 0.72,
+        "contrast": 1.06,
+        "brightness": 1.04,
+        "aoBake": 0.3
+      },
+      "meanRgb": [
+        100.4,
+        100.4,
+        94.9
+      ]
+    }
+  ],
+  "normals": [
+    {
+      "file": "grass-normal.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 493582,
+      "sha256": "522fbac98f63bd3d8b137993072c172abe8ce544473344a7e5445dce3aef9fc2",
+      "source": "grass-leafy-normal.webp",
+      "provenance": "Poly Haven leafy_grass OpenGL normal, CC0 1.0, via repo desktop pack"
+    },
+    {
+      "file": "forest-normal.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 529856,
+      "sha256": "66a89fedb698c1fa12f5bd88dafe74ada83808a01c8cf1a8de36a55170d5bc29",
+      "source": "forest-floor-normal.webp",
+      "provenance": "Poly Haven forest_leaves_02 OpenGL normal, CC0 1.0"
+    },
+    {
+      "file": "cliff-normal.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 242842,
+      "sha256": "cfaf4d34e6371e8572f4a167f59bb7402f564d41b4cb69a4ba64f1e3472c0adf",
+      "source": "cliff-normal.webp",
+      "provenance": "Poly Haven cliff_side OpenGL normal, CC0 1.0, via repo desktop pack"
+    },
+    {
+      "file": "gravel-normal.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 526270,
+      "sha256": "23a88acb40c6d76aef1a9f4910428b62bd088549c81aaa170365ce680000d66c",
+      "source": "gravel-normal.webp",
+      "provenance": "Poly Haven rocky_gravel OpenGL normal, CC0 1.0"
+    }
+  ],
+  "totalBytes": 13856070,
+  "totalMegapixels": 23.86,
+  "gpuMegabytesWithMips": 127.2
+}

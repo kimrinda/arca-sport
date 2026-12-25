@@ -19,6 +19,9 @@ export class SynthAudio {
   private windGain: GainNode | null = null;
   private rumbleGain: GainNode | null = null;
   private seaGain: GainNode | null = null;
+  private intakeGain: GainNode | null = null;
+  private intakeFilter: BiquadFilterNode | null = null;
+  private spaceSend: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private spec: CarSpec = getCarSpec();
   private lastThrottle = 0;
@@ -46,6 +49,25 @@ export class SynthAudio {
       compressor.attack.value = 0.004;
       compressor.release.value = 0.18;
       this.master.connect(compressor).connect(ctx.destination);
+      // Generated coastal space: short stereo impulse, no recorded audio.
+      const impulseLength = Math.floor(ctx.sampleRate * 1.65);
+      const impulse = ctx.createBuffer(2, impulseLength, ctx.sampleRate);
+      for (let channel = 0; channel < 2; channel++) {
+        const data = impulse.getChannelData(channel);
+        let smooth = 0;
+        for (let i = 0; i < impulseLength; i++) {
+          const decay = Math.pow(1 - i / impulseLength, 2.7);
+          smooth = smooth * 0.72 + (Math.random() * 2 - 1) * 0.28;
+          data[i] = smooth * decay * 0.55;
+        }
+      }
+      const convolver = ctx.createConvolver();
+      convolver.buffer = impulse;
+      const spaceReturn = ctx.createGain();
+      spaceReturn.gain.value = 0.16;
+      this.spaceSend = ctx.createGain();
+      this.spaceSend.gain.value = 0.55;
+      this.spaceSend.connect(convolver).connect(spaceReturn).connect(this.master);
 
       const noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
       const data = noiseBuffer.getChannelData(0);
@@ -86,6 +108,7 @@ export class SynthAudio {
       this.engineSub.connect(subGain).connect(this.engineFilter);
       this.engineHarm.connect(harmGain).connect(this.engineFilter);
       this.engineFilter.connect(this.engineGain).connect(this.master);
+      if (this.spaceSend) this.engineGain.connect(this.spaceSend);
       this.engineOsc.start();
       this.engineSub.start();
       this.engineHarm.start();
@@ -99,6 +122,16 @@ export class SynthAudio {
       this.turboOsc.connect(this.turboGain).connect(this.master);
       this.turboOsc.start();
 
+      // Intake roar follows load and rpm, separate from exhaust harmonics.
+      this.intakeFilter = ctx.createBiquadFilter();
+      this.intakeFilter.type = "bandpass";
+      this.intakeFilter.frequency.value = 620;
+      this.intakeFilter.Q.value = 0.72;
+      this.intakeGain = ctx.createGain();
+      this.intakeGain.gain.value = 0.0001;
+      loopNoise(0.86).connect(this.intakeFilter).connect(this.intakeGain).connect(this.master);
+      if (this.spaceSend) this.intakeGain.connect(this.spaceSend);
+
       // Tire scrub and loose surface spray.
       this.tireFilter = ctx.createBiquadFilter();
       this.tireFilter.type = "bandpass";
@@ -107,6 +140,7 @@ export class SynthAudio {
       this.tireGain = ctx.createGain();
       this.tireGain.gain.value = 0.0001;
       loopNoise(1).connect(this.tireFilter).connect(this.tireGain).connect(this.master);
+      if (this.spaceSend) this.tireGain.connect(this.spaceSend);
 
       // Wind rush.
       const windFilter = ctx.createBiquadFilter();
@@ -132,6 +166,7 @@ export class SynthAudio {
       this.seaGain = ctx.createGain();
       this.seaGain.gain.value = 0.012;
       loopNoise(0.22).connect(seaFilter).connect(this.seaGain).connect(this.master);
+      if (this.spaceSend) this.seaGain.connect(this.spaceSend);
       const lfo = ctx.createOscillator();
       lfo.frequency.value = 0.07;
       const lfoGain = ctx.createGain();
@@ -234,6 +269,11 @@ export class SynthAudio {
       : 0.0001;
     this.engineGain.gain.setTargetAtTime(engineLevel, now, 0.06);
 
+    if (this.intakeGain && this.intakeFilter) {
+      const intakeLevel = running ? load * (0.010 + Math.min(0.030, rpm / spec.redline * 0.030)) : 0.0001;
+      this.intakeGain.gain.setTargetAtTime(Math.max(0.0001, intakeLevel), now, 0.07);
+      this.intakeFilter.frequency.setTargetAtTime(420 + rpm * 0.16 + load * 520, now, 0.08);
+    }
     const boostLoad = spec.turbo && running ? load * Math.min(1, rpm / (spec.redline * 0.72)) : 0;
     this.turboOsc.frequency.setTargetAtTime(1900 + boostLoad * 2600 + rpm * 0.12, now, 0.09);
     this.turboGain.gain.setTargetAtTime(0.0001 + boostLoad * 0.016, now, 0.09);

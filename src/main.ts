@@ -1,4 +1,10 @@
 import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import "./style.css";
 import { SynthAudio } from "./audio.js";
 import { CAR_SPECS, getCarSpec, type CarId, type CarSpec } from "./sim/cars.js";
@@ -31,7 +37,7 @@ import { TRACK_LENGTH, TRACK_SAMPLES, queryTrack, sampleAtDistance } from "./sim
 import { CarView, Effects } from "./render/carView.js";
 import { World } from "./render/world.js";
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const params = new URLSearchParams(window.location.search);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -43,6 +49,17 @@ const resultsPanel = $("results");
 const touchControls = $("touch-controls");
 const qualitySelect = $("quality-select") as HTMLSelectElement;
 const pauseQualitySelect = $("pause-quality-select") as HTMLSelectElement;
+const postSelect = $("post-select") as HTMLSelectElement;
+const reflectionSelect = $("reflection-select") as HTMLSelectElement;
+const grassSelect = $("grass-select") as HTMLSelectElement;
+const desktopSettings = {
+  post: localStorage.getItem("arca-sport-post") === "off" ? "off" : "auto",
+  reflections: localStorage.getItem("arca-sport-reflections") === "off" ? "off" : "auto",
+  grass: Number(localStorage.getItem("arca-sport-grass") ?? "1") || 1
+};
+postSelect.value = desktopSettings.post;
+reflectionSelect.value = desktopSettings.reflections;
+grassSelect.value = String(desktopSettings.grass);
 const perfPanel = $("perf");
 const centerMessage = $("center-message");
 const driftPopup = $("drift-popup");
@@ -97,10 +114,10 @@ function saveRecords(): void {
 
 function storedQuality(): QualityName {
   const fromUrl = params.get("quality");
-  if (fromUrl === "low" || fromUrl === "medium" || fromUrl === "high") return fromUrl;
+  if (fromUrl === "low" || fromUrl === "medium" || fromUrl === "high" || fromUrl === "ultra") return fromUrl;
   const stored = localStorage.getItem("arca-sport-quality");
-  if (stored === "low" || stored === "medium" || stored === "high") return stored;
-  return window.matchMedia("(pointer: coarse)").matches ? "medium" : "high";
+  if (stored === "low" || stored === "medium" || stored === "high" || stored === "ultra") return stored;
+  return window.matchMedia("(pointer: coarse)").matches ? "low" : "high";
 }
 
 let quality: QualityName = storedQuality();
@@ -116,20 +133,316 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+// Slightly under the old 1.05: harbor sky and plaster were washing out
+// while shade sides stayed flat. The lift comes from environment
+// intensity below, which fills shadows, instead of exposure, which
+// pushes highlights over. Net frame brightness stays close, contrast
+// between sun and shade sides narrows toward natural.
+renderer.toneMappingExposure = 1.04;
 renderer.shadowMap.enabled = true;
+// PCFSoft was removed from Three; PCF plus shadow radius is the soft
+// path that exists in this version, set on the sun in world.ts.
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9fc3cf);
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 3200);
+const worldStart = performance.now();
 const world = new World(QUALITY_PROFILES[quality]);
+if (params.get("timing") === "1") console.info(`[arca-timing] world total ${Math.round(performance.now() - worldStart)}ms`);
 scene.fog = world.fog ?? (world.group.userData.fog as THREE.Fog);
 if (world.environmentTexture) {
   scene.environment = world.environmentTexture;
-  scene.environmentIntensity = 0.5;
+  // IBL supports the directional sun, it does not compete with it.
+  // 0.50 with exposure at 1.02: shade sides and the dark coffee wall
+  // lift toward the sun side without the sky washing, where the old
+  // 0.44 plus 1.05 exposure split frames into bright and near black.
+  scene.environmentIntensity = 0.42;
 }
 scene.add(world.group);
+window.addEventListener("arca-sky-hdri", (event) => {
+  if (params.get("sky") === "0") return;
+  const detail = (event as CustomEvent<{ texture: THREE.Texture; sunU?: number }>).detail;
+  const texture = detail.texture;
+  const skyOffset = world.setSkyTexture(texture, detail.sunU);
+  if (params.get("sky") === "bg") return;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const env = pmrem.fromEquirectangular(texture).texture;
+  scene.environment = env;
+  scene.environmentIntensity = 0.52;
+  // Same azimuth rotation as the sky dome, so IBL sun highlights and
+  // cast shadows agree on where the sun is.
+  scene.environmentRotation.y = skyOffset * Math.PI * 2;
+  pmrem.dispose();
+});
+
+// Staggered reflection probe: one cube face per frame, a fresh cycle only
+// when the car has moved 35 m or five seconds pass. Ultra renders 512 px
+// faces, High 256 px. The car is hidden during capture so paint and glass
+// reflect the circuit instead of themselves. Rendering all six faces in
+// one frame stalls software rendering and spikes real GPUs, so never do it.
+const reflectionTarget = new THREE.WebGLCubeRenderTarget(256, {
+  type: THREE.HalfFloatType,
+  generateMipmaps: true,
+  minFilter: THREE.LinearMipmapLinearFilter
+});
+const reflectionFaces: THREE.PerspectiveCamera[] = [];
+{
+  const orientations: Array<[THREE.Vector3, THREE.Vector3]> = [
+    [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)],
+    [new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0)],
+    [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)],
+    [new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1)],
+    [new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)],
+    [new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0)]
+  ];
+  for (const [look, up] of orientations) {
+    const faceCamera = new THREE.PerspectiveCamera(90, 1, 0.4, 1200);
+    faceCamera.up.copy(up);
+    faceCamera.lookAt(look);
+    reflectionFaces.push(faceCamera);
+  }
+}
+let reflectionSize = 256;
+let reflectionFace = 0;
+let reflectionCenter = new THREE.Vector3(1e9, 0, 1e9);
+let reflectionCycleStart = -10;
+function applyReflectionTexture(): void {
+  const texture = reflectionTarget.texture;
+  carView.group.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const materials = Array.isArray(node.material) ? node.material : [node.material];
+    for (const material of materials) {
+      if (!(material instanceof THREE.MeshStandardMaterial ||
+            material instanceof THREE.MeshPhysicalMaterial)) continue;
+      // Only reflective surfaces take the probe: paint, glass, carbon,
+      // rims and lamp lenses. Interior, fabric, rubber and screens keep
+      // the scene environment at their low authored intensity, so the
+      // cockpit dash does not pick up a bright sky cube and wash out.
+      // The ghost material is transparent without a lens name; skip it.
+      const reflective = material.envMapIntensity >= 0.4 ||
+        (material instanceof THREE.MeshPhysicalMaterial && material.clearcoat > 0.3);
+      const ghostLike = material.transparent && material.opacity < 0.4 &&
+        !/glass|lens/i.test(material.name);
+      if (!reflective || ghostLike) continue;
+      if (material.envMap !== texture) {
+        material.envMap = texture;
+        material.needsUpdate = true;
+      }
+    }
+  });
+  world.setReflectionTexture(texture);
+}
+function updateReflectionProbe(nowSeconds: number): void {
+  if (params.get("shot") === "1" && params.get("refl") !== "1") return;
+  const tier = QUALITY_PROFILES[quality].reflectionTier;
+  if (tier < 2 || desktopSettings.reflections === "off" || params.get("refl") === "0") return;
+  if (reflectionFace >= 6) {
+    const moved = Math.hypot(renderCar.x - reflectionCenter.x, renderCar.z - reflectionCenter.z);
+    // 22 m or 3.5 s: at the old 35 m and 5 s the paint reflection lagged
+    // a whole sector behind in a drift. Still one face per frame.
+    if (moved < 22 && nowSeconds - reflectionCycleStart < 3.5) return;
+    reflectionFace = 0;
+  }
+  const wantedSize = tier >= 3 ? 512 : 256;
+  if (wantedSize !== reflectionSize) {
+    reflectionSize = wantedSize;
+    reflectionTarget.setSize(wantedSize, wantedSize);
+  }
+  if (reflectionFace === 0) {
+    // Beltline height, so the horizon in the cube lands mid panel on
+    // the paint instead of high on the glasshouse.
+    reflectionCenter.set(renderCar.x, renderCar.y + 0.95, renderCar.z);
+    reflectionCycleStart = nowSeconds;
+  }
+  const faceCamera = reflectionFaces[reflectionFace];
+  faceCamera.position.copy(reflectionCenter);
+  const carWasVisible = carView.group.visible;
+  const shadowWasVisible = carView.blobShadow.visible;
+  const ghostWasVisible = ghostView.group.visible;
+  carView.group.visible = false;
+  carView.blobShadow.visible = false;
+  ghostView.group.visible = false;
+  const shadowAutoUpdate = renderer.shadowMap.autoUpdate;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.setRenderTarget(reflectionTarget, reflectionFace);
+  renderer.render(scene, faceCamera);
+  renderer.setRenderTarget(null);
+  renderer.shadowMap.autoUpdate = shadowAutoUpdate;
+  carView.group.visible = carWasVisible;
+  carView.blobShadow.visible = shadowWasVisible;
+  ghostView.group.visible = ghostWasVisible;
+  reflectionFace++;
+  if (reflectionFace >= 6) applyReflectionTexture();
+}
+
+function composerSamples(name: QualityName): number {
+  return name === "ultra" || name === "high" ? 4 : name === "medium" ? 2 : 0;
+}
+let composerSampleCount = composerSamples(quality);
+const renderTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
+  type: THREE.HalfFloatType,
+  samples: composerSampleCount
+});
+const composer = new EffectComposer(renderer, renderTarget);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.12, 0.45, 0.88);
+composer.addPass(bloomPass);
+const gradePass = new ShaderPass({
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
+    uStrength: { value: 1 }
+  },
+  vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uResolution; uniform float uStrength;
+    varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+    void main(){
+      vec2 uv = vUv;
+      vec2 centered = uv - 0.5;
+      float dist = length(centered);
+      vec2 ca = centered * dist * 0.0008 * uStrength;
+      vec3 color;
+      color.r = texture2D(tDiffuse, uv + ca).r;
+      color.g = texture2D(tDiffuse, uv).g;
+      color.b = texture2D(tDiffuse, uv - ca).b;
+      vec2 px = 1.0 / uResolution;
+      vec3 blur = texture2D(tDiffuse, uv + vec2(px.x,0.0)).rgb
+        + texture2D(tDiffuse, uv - vec2(px.x,0.0)).rgb
+        + texture2D(tDiffuse, uv + vec2(0.0,px.y)).rgb
+        + texture2D(tDiffuse, uv - vec2(0.0,px.y)).rgb;
+      color += (color - blur * 0.25) * 0.10 * uStrength;
+      float luma = dot(color, vec3(0.2126,0.7152,0.0722));
+      // A touch under neutral saturation: foliage and paint were tipping
+      // toward crayon. Contrast stays gentle and shadows get a small
+      // cool lift so the dark side of a corridor keeps detail instead
+      // of crushing to black against a bright opposite wall.
+      color = mix(vec3(luma), color, 0.94);
+      color = (color - 0.5) * 1.045 + 0.5;
+      color += vec3(0.006,0.008,0.011) * (1.0 - smoothstep(0.0,0.5,luma)) * uStrength;
+      color += vec3(0.009,0.003,-0.006) * smoothstep(0.45,1.0,luma) * uStrength;
+      color += vec3(-0.003,0.002,0.007) * (1.0 - smoothstep(0.0,0.45,luma)) * uStrength;
+      float vignette = smoothstep(0.92,0.38,dist);
+      color *= mix(0.87,1.0,vignette);
+      color += (hash(uv*uResolution + fract(uTime)*371.0)-0.5) * 0.006 * uStrength;
+      gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
+    }`
+});
+composer.addPass(gradePass);
+const smaaPass = new SMAAPass();
+composer.addPass(smaaPass);
+composer.addPass(new OutputPass());
+let postEnabled = true;
+function configurePost(): void {
+  const wantedSamples = composerSamples(quality);
+  if (wantedSamples !== composerSampleCount) {
+    composerSampleCount = wantedSamples;
+    const width = Math.max(1, composer.renderTarget1.width);
+    const height = Math.max(1, composer.renderTarget1.height);
+    const oldTarget1 = composer.renderTarget1;
+    const oldTarget2 = composer.renderTarget2;
+    composer.reset(new THREE.WebGLRenderTarget(width, height, {
+      type: THREE.HalfFloatType,
+      samples: wantedSamples
+    }));
+    // reset() swaps in fresh targets without freeing the old pair;
+    // dispose them so repeated quality switches do not leak GPU memory.
+    oldTarget1.dispose();
+    if (oldTarget2 !== oldTarget1) oldTarget2.dispose();
+    resize();
+  }
+  const tier = QUALITY_PROFILES[quality].postTier;
+  postEnabled = tier > 0 && params.get("post") !== "0" && desktopSettings.post !== "off";
+  bloomPass.enabled = tier >= 2;
+  // Threshold up and strength down: DRL blades, projector lenses and
+  // bright sky were blooming into targets in daylight frames.
+  bloomPass.strength = tier >= 3 ? 0.14 : 0.09;
+  bloomPass.threshold = 0.90;
+  bloomPass.radius = 0.40;
+  gradePass.enabled = tier >= 1;
+  gradePass.uniforms.uStrength.value = tier >= 3 ? 0.9 : tier === 2 ? 0.7 : 0.42;
+  // SMAA only where the composer target has 2 samples. High and Ultra
+  // run 4x MSAA plus alpha to coverage on authored foliage, so stacking
+  // SMAA there only softens the car and road markings.
+  smaaPass.enabled = tier === 1;
+  document.body.classList.toggle("post-low", tier === 0);
+}
+
+
+const loadingPanel = $("loading");
+const loadingBar = $("loading-bar");
+const loadingLabel = $("loading-label");
+let loadingDone = false;
+let texturePct = 0;
+let texturesReadyAt = 0;
+// The loading card is plain DOM with extracted CSS, so it paints before
+// this module runs and stays up through the synchronous world build.
+// Textures own the first 70 percent of the bar, authored placement
+// waves (published on body dataset by world.ts) own the rest, so the
+// label keeps moving with real counts instead of sitting at a texture
+// percentage while the circuit fills in behind a frozen looking card.
+// The panel lifts when textures are done and either authored placement
+// is final or a six second grace period passes, whichever comes first:
+// a slow authored wave must never lock the garage behind the card.
+function refreshLoading(): void {
+  if (loadingDone) return;
+  const placed = Number(document.body.dataset.arcaAuthoredAssets ?? 0);
+  const total = Number(document.body.dataset.arcaAuthoredTotal ?? 0);
+  const authoredFinal = document.body.dataset.arcaAuthoredFinal === "1";
+  const authoredPct = authoredFinal ? 100
+    : total > 0 ? Math.min(99, Math.round((placed / total) * 100)) : 0;
+  const pct = Math.round(texturePct * 0.7 + authoredPct * 0.3);
+  loadingBar.style.width = `${pct}%`;
+  if (texturePct < 100) {
+    loadingLabel.textContent = `Loading circuit textures ${texturePct}%`;
+  } else if (!authoredFinal && total > 0) {
+    loadingLabel.textContent = `Placing circuit ${placed} of ${total}`;
+  } else {
+    loadingLabel.textContent = "Circuit ready";
+  }
+  const graceOver = texturesReadyAt > 0 && performance.now() - texturesReadyAt > 6000;
+  if (texturePct >= 100 && (authoredFinal || graceOver)) {
+    loadingDone = true;
+    loadingBar.style.width = "100%";
+    loadingLabel.textContent = "Circuit ready";
+    document.body.dataset.arcaTexturesReady = "1";
+    if (params.get("view") !== "loading") {
+      window.setTimeout(() => {
+        loadingPanel.classList.add("hidden");
+        loadingPanel.setAttribute("aria-hidden", "true");
+      }, params.get("view") ? 0 : 420);
+    }
+  }
+}
+function setLoadingProgress(done: number, total: number, label = "circuit textures"): void {
+  void label;
+  // Monotonic: several texture series report their own done and total,
+  // so a later series can report a lower percentage than an earlier
+  // finished one. The bar and the ready latch must never go backwards,
+  // or loadingDone can stay false forever in shot mode.
+  const reported = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
+  texturePct = Math.max(texturePct, reported);
+  if (texturePct >= 100 && texturesReadyAt === 0) texturesReadyAt = performance.now();
+  refreshLoading();
+}
+window.addEventListener("arca-texture-progress", (event) => {
+  const detail = (event as CustomEvent<{ done: number; total: number; label?: string }>).detail;
+  if (detail) setLoadingProgress(detail.done, detail.total, detail.label);
+});
+const loadingTimer = window.setInterval(() => {
+  refreshLoading();
+  if (loadingDone) window.clearInterval(loadingTimer);
+}, 250);
+// Hard fallback: never trap the player behind the card if a texture or
+// authored event is lost. Thirty seconds matches the old behavior.
+window.setTimeout(() => {
+  if (texturesReadyAt === 0) texturesReadyAt = performance.now() - 7000;
+  texturePct = 100;
+  refreshLoading();
+}, 30000);
 
 let selectedSpec: CarSpec = getCarSpec(params.get("car") ?? "kaze-gt");
 const storedColor = localStorage.getItem(`arca-sport-color-${selectedSpec.id}`);
@@ -191,19 +504,24 @@ let keyboardSteer = 0;
 const isTouchDevice = params.get("touch") === "1" || window.matchMedia("(pointer: coarse)").matches;
 document.body.classList.toggle("touch", isTouchDevice);
 
-const garageOrbit = { angle: 2.62, pitch: 0.15, distance: 5.65, dragging: false, lastX: 0, lastY: 0, idle: 0 };
+const garageOrbit = {
+  angle: Number(params.get("angle") ?? 0.74) || 0.74,
+  pitch: THREE.MathUtils.clamp(Number(params.get("pitch") ?? 0.11) || 0.11, 0.04, 0.85),
+  distance: THREE.MathUtils.clamp(Number(params.get("distance") ?? 5.85) || 5.85, 4.8, 12),
+  dragging: false, lastX: 0, lastY: 0, idle: 0
+};
 
 function applyQuality(next: QualityName, persist = true): void {
   quality = next;
   qualitySelect.value = next;
   pauseQualitySelect.value = next;
   if (persist) localStorage.setItem("arca-sport-quality", next);
-  const profile = QUALITY_PROFILES[next];
+  const profile = { ...QUALITY_PROFILES[next], grassScale: QUALITY_PROFILES[next].grassScale * desktopSettings.grass };
   world.setQuality(profile);
-  carView.setDetailLevel(mode === "menu" ? 0 : next === "high" ? 0 : next === "medium" ? 1 : 2);
+  carView.setDetailLevel(next === "ultra" ? -1 : next === "high" ? 0 : next === "medium" ? 1 : 2);
   ghostView.setDetailLevel(2);
   effects.setParticleScale(profile.particleScale);
-  document.body.classList.toggle("post-low", profile.postTier === 0);
+  configurePost();
   governor.reset();
   resize();
 }
@@ -216,6 +534,9 @@ function resize(): void {
   const scale = renderScaleForWidth(width, window.devicePixelRatio || 1, QUALITY_PROFILES[quality], governor.scale);
   renderer.setPixelRatio(scale);
   renderer.setSize(width, height, false);
+  composer.setPixelRatio(scale);
+  composer.setSize(width, height);
+  gradePass.uniforms.uResolution.value.set(canvas.width, canvas.height);
 }
 window.addEventListener("resize", resize);
 window.addEventListener("orientationchange", () => window.setTimeout(resize, 80));
@@ -344,7 +665,7 @@ window.addEventListener("pointermove", (event) => {
 window.addEventListener("pointerup", () => { garageOrbit.dragging = false; });
 canvas.addEventListener("wheel", (event) => {
   if (mode !== "menu") return;
-  garageOrbit.distance = THREE.MathUtils.clamp(garageOrbit.distance + Math.sign(event.deltaY) * 0.7, 5.4, 12);
+  garageOrbit.distance = THREE.MathUtils.clamp(garageOrbit.distance + Math.sign(event.deltaY) * 0.7, 5.2, 12);
 }, { passive: true });
 
 /* Run flow */
@@ -559,6 +880,20 @@ $("overlay-button").addEventListener("click", () => {
 });
 qualitySelect.addEventListener("change", () => applyQuality(qualitySelect.value as QualityName));
 pauseQualitySelect.addEventListener("change", () => applyQuality(pauseQualitySelect.value as QualityName));
+postSelect.addEventListener("change", () => {
+  desktopSettings.post = postSelect.value;
+  localStorage.setItem("arca-sport-post", desktopSettings.post);
+  configurePost();
+});
+reflectionSelect.addEventListener("change", () => {
+  desktopSettings.reflections = reflectionSelect.value;
+  localStorage.setItem("arca-sport-reflections", desktopSettings.reflections);
+});
+grassSelect.addEventListener("change", () => {
+  desktopSettings.grass = Number(grassSelect.value) || 1;
+  localStorage.setItem("arca-sport-grass", String(desktopSettings.grass));
+  applyQuality(quality, false);
+});
 perfPanel.classList.toggle("hidden", !overlay);
 
 /* HUD */
@@ -573,7 +908,8 @@ function updatePerf(): void {
   const fps = 1000 / Math.max(1, percentile(frameTimes, 0.5));
   perfPanel.textContent =
     `${quality.toUpperCase()} · ${fps.toFixed(0)} FPS · p50 ${percentile(frameTimes, 0.5).toFixed(1)} ms · p95 ${percentile(frameTimes, 0.95).toFixed(1)} · p99 ${percentile(frameTimes, 0.99).toFixed(1)}\n` +
-    `sim ${simMs.toFixed(2)} ms · submit ${renderMs.toFixed(2)} ms · draw ${info.calls} · tri ${Math.round(info.triangles / 1000)}k · render ${canvas.width}x${canvas.height} · governor ${governor.scale.toFixed(2)}\n` +
+    `sim ${simMs.toFixed(2)} ms · submit ${renderMs.toFixed(2)} ms · draw ${info.calls} · tri ${Math.round(info.triangles / 1000)}k · render ${canvas.width}x${canvas.height} · governor ${governor.scale.toFixed(2)} · post ${postEnabled ? QUALITY_PROFILES[quality].postTier : 0} · shadow ${QUALITY_PROFILES[quality].shadowMap}\n` +
+    `gate suppressed ${document.body.dataset.arcaGateSuppressed ?? "?"} · authored ${document.body.dataset.arcaAuthoredAssets ?? "?"}/${document.body.dataset.arcaAuthoredTotal ?? "?"} ${document.body.dataset.arcaAuthoredProgress ?? "?"} · authored failures ${document.body.dataset.arcaAuthoredAssetFailures ?? "?"} · textures ${document.body.dataset.arcaTexturesReady ?? "0"}\n` +
     `${selectedSpec.name} · ${renderCar.surface} · ${Math.round(Math.hypot(renderCar.forwardSpeed, renderCar.sideSpeed) * 3.6)} km/h · slip ${(Math.abs(renderCar.slipAngle) * 57.3).toFixed(0)} deg`;
 }
 
@@ -638,6 +974,7 @@ function updateHud(force = false): void {
   const rpmFraction = THREE.MathUtils.clamp(
     (renderCar.rpm - selectedSpec.idleRpm) / Math.max(1000, selectedSpec.redline - selectedSpec.idleRpm), 0.03, 1);
   $("rpm-bar").style.width = `${rpmFraction * 100}%`;
+  $("tach-needle").style.transform = `rotate(${-118 + rpmFraction * 236}deg)`;
   const boostBar = $("boost-bar");
   const boostLabel = $("boost-label");
   if (renderCar.nitroActive) {
@@ -701,10 +1038,10 @@ function updateCamera(dt: number): void {
   const fz = Math.sin(renderCar.yaw);
   const rx = -fz;
   const rz = fx;
-  let snap = false;
+  let snap = Boolean(params.get("view"));
 
   if (mode === "menu") {
-    garageOrbit.idle += dt;
+    if (!params.get("view")) garageOrbit.idle += dt;
     if (!garageOrbit.dragging && garageOrbit.idle > 6) garageOrbit.angle += dt * 0.07;
     const angle = renderCar.yaw + garageOrbit.angle;
     const horizontal = Math.cos(garageOrbit.pitch) * garageOrbit.distance;
@@ -715,7 +1052,7 @@ function updateCamera(dt: number): void {
     );
     // Shift the look target toward the garage panel so the hero car sits
     // in the open left half of the frame on wide screens.
-    const shift = window.innerWidth > 1100 ? 1.15 : window.innerWidth > 760 ? 0.7 : 0;
+    const shift = params.get("panel") === "0" ? 0 : window.innerWidth > 1100 ? 0.84 : window.innerWidth > 760 ? 0.52 : 0;
     const camRightX = Math.sin(angle);
     const camRightZ = -Math.cos(angle);
     desiredTarget.set(
@@ -723,10 +1060,20 @@ function updateCamera(dt: number): void {
       renderCar.y + 0.62,
       renderCar.z + camRightZ * shift
     );
-    camera.fov = THREE.MathUtils.lerp(camera.fov, 50, 1 - Math.exp(-dt * 2.5));
+    camera.fov = THREE.MathUtils.lerp(camera.fov, 43, 1 - Math.exp(-dt * 2.5));
   } else if (cameraMode === 2 || cameraMode === 3 || cameraMode === 4) {
+    // Kaze eye sits 0.56 m behind the authored wheel center (x 0.40,
+    // y 0.92, radius 0.206) and just above the rim top, the way a
+    // driver eye relates to the wheel. The old eye at x 0.05 was only
+    // 0.35 m behind the wheel, so the rim subtended about 61 degrees
+    // of a 66 degree frame and filled it. From x -0.16 the rim is
+    // about 39 degrees, the dash top near y 1.00 falls lower in frame,
+    // and the road reads over the wheel. The roof header band that a
+    // rearward eye would otherwise reveal is hidden by the cockpit
+    // roof material split in carView, so the eye no longer has to
+    // crowd the windshield to see under the header.
     const cockpitEye: Record<string, [number, number]> = {
-      "kaze-gt": [-0.52, 1.13], "alpen-rs": [-0.50, 1.13],
+      "kaze-gt": [-0.16, 1.14], "alpen-rs": [-0.50, 1.13],
       "sakura-rz": [-0.64, 1.05], "vulcano-v10": [-0.06, 1.01]
     };
     const eye = cockpitEye[selectedSpec.id] ?? [-0.45, 1.10];
@@ -742,11 +1089,19 @@ function updateCamera(dt: number): void {
     const lookSide = THREE.MathUtils.clamp(renderCar.slipAngle, -0.5, 0.5) * 14;
     desiredTarget.set(
       renderCar.x + fx * 42 + rx * lookSide,
-      renderCar.y + (cameraMode === 4 ? 0.55 : cameraMode === 3 ? 0.94 : 0.82),
+      // Cockpit pitch is about 0.85 degrees down from the Kaze eye, so
+      // the horizon sits just above frame center and the road, not the
+      // sky, owns the middle of the windshield.
+      renderCar.y + (cameraMode === 4 ? 0.55 : cameraMode === 3 ? 0.52 : 0.82),
       renderCar.z + fz * 42 + rz * lookSide
     );
     snap = true;
-    const targetFov = (cameraMode === 3 ? 66 : 68) + Math.min(9, speed * 0.17) + (renderCar.nitroActive ? 3 : 0);
+    // Cockpit base FOV 68: wide enough that the wheel and A pillars
+    // stop crowding the edges, narrow enough to avoid dash distortion.
+    // Speed adds less than before so the interior does not swim.
+    const targetFov = cameraMode === 3
+      ? 68 + Math.min(7, speed * 0.14) + (renderCar.nitroActive ? 2 : 0)
+      : 68 + Math.min(9, speed * 0.17) + (renderCar.nitroActive ? 3 : 0);
     camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 4));
   } else {
     const velocityAngle = speed > 4 ? Math.atan2(car.vz, car.vx) : renderCar.yaw;
@@ -871,7 +1226,8 @@ function placeStagingView(): void {
   const fractions: Record<string, number> = {
     spawn: 0, harbor: 0.055, bridge: 0.205, forest: 0.52, switchback: 0.52,
     approach: 0.548, hairpin: 0.605, apex: 0.605, drift: 0.605, exit: 0.668,
-    coast: 0.86, cockpit: 0.605, touch: 0.585, results: 0, garage: 0
+    coast: 0.86, cockpit: 0.605, touch: 0.585, results: 0, garage: 0,
+    coffee: 0.43, highland: 0.43, menu: 0, loading: 0
   };
   const fraction = fractions[view] ?? 0;
   resetCarToStation(car, TRACK_LENGTH * fraction);
@@ -926,7 +1282,7 @@ refreshGarage();
 resetCarAtStart();
 placeStagingView();
 const stagingView = params.get("view");
-if (params.get("autostart") === "1" || (stagingView && stagingView !== "garage" && stagingView !== "results")) {
+if (params.get("autostart") === "1" || (stagingView && stagingView !== "garage" && stagingView !== "results" && stagingView !== "menu" && stagingView !== "loading")) {
   mode = "playing";
   document.body.classList.add("playing");
   menu.classList.add("hidden");
@@ -935,6 +1291,7 @@ if (params.get("autostart") === "1" || (stagingView && stagingView !== "garage" 
   carView.setViewMode(CAMERA_VIEWS[cameraMode]);
   if (!params.get("view")) snapCameraBehindCar();
 }
+if (params.get("panel") === "0") menu.classList.add("hidden");
 updateHud(true);
 drawMinimap(null);
 
@@ -942,10 +1299,39 @@ let lastTime = performance.now();
 let firstFrame = true;
 let frameCount = 0;
 const freezeFrames = params.get("freeze") === "1" ? 6 : Number.POSITIVE_INFINITY;
+// shot=1 is a staging diagnostic: keep rendering until the photographic
+// textures have swapped in and three frames have presented with them,
+// then hold that frame so screenshot tools do not race a live loop.
+const shotMode = params.get("shot") === "1";
+const shotStartedAt = performance.now();
+const shotTimeoutMs = Math.max(30000,
+  (Number(params.get("shotTimeout")) || 300) * 1000);
+let shotFramesAfterReady = 0;
 
 function frame(now: number): void {
   frameCount++;
-  if (frameCount < freezeFrames) requestAnimationFrame(frame);
+  // Authored ready means final: every progressive wave placed (or
+  // failed and inventoried), plus the authored Kaze. First placement
+  // is wave1 and must never satisfy a gate capture.
+  const authoredLoaded = Boolean(document.body.dataset.arcaAuthoredKaze &&
+    document.body.dataset.arcaAuthoredFinal === "1");
+  const shotWaitMs = performance.now() - shotStartedAt;
+  if (shotMode && !(loadingDone && authoredLoaded) && shotWaitMs < shotTimeoutMs) {
+    // No scene renders while loading: on software rendering one frame
+    // costs seconds and starves the GLB parsing it is waiting for.
+    // Progressive waves still place; the settle frames after final
+    // present the completed frame.
+    lastTime = now;
+    requestAnimationFrame(frame);
+    return;
+  }
+  const authoredReady = authoredLoaded || shotWaitMs > shotTimeoutMs;
+  // Four settle frames for LOD picks and texture upload. The cube
+  // reflection probe is skipped in shot mode (refl=1 re-enables it):
+  // six extra scene renders per capture bought paint env at the cost
+  // of capture timeouts, and HDRI env carries the grade check.
+  const holdShot = shotMode && loadingDone && authoredReady && shotFramesAfterReady >= 4;
+  if (frameCount < freezeFrames && !holdShot) requestAnimationFrame(frame);
   const rawDt = Math.min(0.1, Math.max(0.0001, (now - lastTime) / 1000));
   lastTime = now;
   const frameMs = rawDt * 1000;
@@ -1042,18 +1428,40 @@ function frame(now: number): void {
     minimapTimer = 0.12;
   }
 
+  updateReflectionProbe(elapsed);
   const renderStart = performance.now();
-  renderer.render(scene, camera);
-  if (frameCount % 20 === 0) {
-    document.body.dataset.arcaDrawCalls = String(renderer.info.render.calls);
-    document.body.dataset.arcaTriangles = String(renderer.info.render.triangles);
-    document.body.dataset.arcaRenderWidth = String(renderer.domElement.width);
-    document.body.dataset.arcaRenderHeight = String(renderer.domElement.height);
-  }
+  gradePass.uniforms.uTime.value = elapsed;
+  renderer.info.autoReset = false;
+  renderer.info.reset();
+  if (postEnabled) composer.render();
+  else renderer.render(scene, camera);
+  renderer.info.autoReset = true;
+  document.body.dataset.arcaFrame = String(frameCount);
+  document.body.dataset.arcaDrawCalls = String(renderer.info.render.calls);
+  document.body.dataset.arcaTriangles = String(renderer.info.render.triangles);
+  document.body.dataset.arcaRenderWidth = String(renderer.domElement.width);
+  document.body.dataset.arcaRenderHeight = String(renderer.domElement.height);
+  document.body.dataset.arcaQuality = quality;
+  document.body.dataset.arcaCar = selectedSpec.id;
+  document.body.dataset.arcaView = params.get("view") ?? "";
+  const wheelDiag = carView.wheelDiagnostics();
+  document.body.dataset.arcaWheelAuthored = wheelDiag.authored ? "1" : "0";
+  document.body.dataset.arcaWheelSpin = wheelDiag.wheels.map((w) => w.spin.toFixed(4)).join(",");
+  document.body.dataset.arcaWheelSteer = wheelDiag.wheels.map((w) => w.steer.toFixed(4)).join(",");
   renderMs = renderMs * 0.85 + (performance.now() - renderStart) * 0.15;
+  if (shotMode && loadingDone && authoredReady) {
+    shotFramesAfterReady++;
+    if (shotFramesAfterReady >= 4) {
+      document.body.dataset.arcaShotReady = "1";
+      document.body.dataset.arcaShotReadyMs =
+        String(Math.round(performance.now() - shotStartedAt));
+      document.body.dataset.arcaShotTimedOut = authoredLoaded ? "0" : "1";
+    }
+  }
   updatePerf();
   if (firstFrame) {
     firstFrame = false;
+    if (params.get("timing") === "1") console.info(`[arca-timing] first frame render ${Math.round(performance.now() - renderStart)}ms draws ${renderer.info.render.calls} tris ${renderer.info.render.triangles}`);
     document.body.dataset.arcaReady = "1";
     document.body.dataset.arcaVersion = VERSION;
   }

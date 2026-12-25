@@ -523,9 +523,9 @@ export function grassTuftGeo(seed: number): THREE.BufferGeometry {
 
 export function flowerGeo(): THREE.BufferGeometry {
   const batch = new GeoBatch();
-  batch.addCylinderBetween(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.04, 0.42, 0), 0.018, 0.012, new THREE.Color(0x46603a), 3, true);
-  const head = new THREE.IcosahedronGeometry(0.12, 0);
-  batch.add(head, composeMatrix(0.05, 0.5, 0, 0, 1, 0.66), new THREE.Color(0xffffff));
+  batch.addCylinderBetween(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.03, 0.34, 0), 0.014, 0.010, new THREE.Color(0x46603a), 3, true);
+  const head = new THREE.IcosahedronGeometry(0.055, 0);
+  batch.add(head, composeMatrix(0.04, 0.40, 0, 0, 1, 0.66), new THREE.Color(0xffffff));
   return batch.build();
 }
 
@@ -723,13 +723,15 @@ export function hullGeo(length: number, width: number, depth: number): THREE.Buf
 // Irregular flat disc for puddles and contact shade.
 export function discGeo(radius: number, seed: number, wobble = 0.35): THREE.BufferGeometry {
   const rng = mulberry(seed);
-  const segments = 9;
+  const segments = 20;
+  const phaseA = rng() * Math.PI * 2;
+  const phaseB = rng() * Math.PI * 2;
   const positions: number[] = [];
   const uvs: number[] = [];
   const rim: Array<[number, number]> = [];
   for (let i = 0; i < segments; i++) {
     const a = (i / segments) * Math.PI * 2;
-    const r = radius * (1 - wobble / 2 + rng() * wobble);
+    const r = radius * (1 + Math.sin(a * 3 + phaseA) * wobble * 0.32 + Math.sin(a * 5 + phaseB) * wobble * 0.18);
     rim.push([Math.cos(a) * r, Math.sin(a) * r]);
   }
   for (let i = 0; i < segments; i++) {
@@ -783,8 +785,8 @@ interface CardOptions {
 // local Y. The normal is faked toward the sky so crossed cards light like a
 // volume instead of flashing black edge on.
 function foliageCard(w: number, h: number, options: CardOptions): THREE.BufferGeometry {
-  const segX = options.segmentsX ?? 2;
-  const geo = new THREE.PlaneGeometry(w, h, segX, 1);
+  const segX = options.segmentsX === 0 ? 1 : 2;
+  const geo = new THREE.PlaneGeometry(w, h, segX, options.segmentsX === 0 ? 1 : 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const uv = geo.attributes.uv as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
@@ -795,8 +797,12 @@ function foliageCard(w: number, h: number, options: CardOptions): THREE.BufferGe
     const py = pos.getY(i);
     const t = py / h + 0.5;
     const across = px / Math.max(0.001, w / 2);
-    pos.setZ(i, (1 - across * across) * bend * Math.min(w, h));
-    const shade = lerp(options.shadeBottom, options.shadeTop, t);
+    pos.setZ(i, (1 - across * across) * bend * Math.min(w, h)
+      + Math.sin((px * 2.7 + py * 3.9) * 1.7) * 0.035 * Math.min(w, h));
+    const hash = Math.sin(px * 12.9898 + py * 78.233) * 43758.5453;
+    const grain = 0.80 + 0.34 * (hash - Math.floor(hash));
+    const shade = lerp(options.shadeBottom, options.shadeTop, t)
+      * grain * (1 - 0.20 * across * across);
     colors[i * 3] = shade * (1 + warm * t);
     colors[i * 3 + 1] = shade;
     colors[i * 3 + 2] = shade * (1 - warm * 0.7 * t);
@@ -813,9 +819,17 @@ function foliageCard(w: number, h: number, options: CardOptions): THREE.BufferGe
   geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   const normals = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
-    normals[i * 3] = 0;
-    normals[i * 3 + 1] = 0.92;
-    normals[i * 3 + 2] = 0.39;
+    const px = pos.getX(i);
+    const py = pos.getY(i);
+    const across = px / Math.max(0.001, w / 2);
+    const up = py / Math.max(0.001, h / 2);
+    const nx = across * 0.58;
+    const ny = 0.72 + up * 0.18;
+    const nz = 0.68 - Math.abs(across) * 0.22;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    normals[i * 3] = nx / len;
+    normals[i * 3 + 1] = ny / len;
+    normals[i * 3 + 2] = nz / len;
   }
   geo.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   return geo;
@@ -840,9 +854,9 @@ export function broadleafTrunkGeo(seed: number): THREE.BufferGeometry {
   const lean = (rng() - 0.5) * 0.9;
   const base = new THREE.Vector3(0, -0.35, 0);
   const mid = new THREE.Vector3(lean * 0.4, 2.3, (rng() - 0.5) * 0.5);
-  const crown = new THREE.Vector3(lean, 4.2 + rng() * 0.6, (rng() - 0.5) * 0.6);
-  batch.addCylinderBetween(base, mid, 0.43, 0.29, BARK_TINT, 5, true);
-  batch.addCylinderBetween(mid, crown, 0.29, 0.14, BARK_TINT, 4, true);
+  const crown = new THREE.Vector3(lean, 3.15 + rng() * 0.45, (rng() - 0.5) * 0.6);
+  batch.addCylinderBetween(base, mid, 0.30, 0.20, BARK_TINT, 7, true);
+  batch.addCylinderBetween(mid, crown, 0.20, 0.10, BARK_TINT, 6, true);
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + rng();
     batch.addCylinderBetween(
@@ -879,9 +893,9 @@ export function broadleafCanopyGeo(seed: number): THREE.BufferGeometry {
   const batch = new GeoBatch();
   const lean = (mulberry(seed)() - 0.5) * 0.9;
   const cx = lean;
-  const topY = 6.2 + rng() * 0.45;
+  const topY = 5.20 + rng() * 0.4;
   for (const yaw of [rng() * 0.6, rng() * 0.6 + Math.PI / 2]) {
-    addCard(batch, 6.0 + rng() * 1.0, 3.2 + rng() * 0.5, cx + (rng() - 0.5) * 0.7, topY, (rng() - 0.5) * 0.7, yaw, 0.12, {
+    addCard(batch, 5.7 + rng() * 0.9, 3.1 + rng() * 0.45, cx + (rng() - 0.5) * 0.7, topY, (rng() - 0.5) * 0.7, yaw, 0.12, {
       shadeBottom: 0.58, shadeTop: 0.92, warm: 0.07, flip: rng() < 0.5, segmentsX: 1, uvRect: [0, 0.16, 1, 1]
     });
   }
@@ -890,8 +904,8 @@ export function broadleafCanopyGeo(seed: number): THREE.BufferGeometry {
     const a = (i / midCards) * Math.PI * 2 + rng() * 0.55;
     const dist = 1.55 + rng() * 0.6;
     addCard(
-      batch, 4.6 + rng() * 0.9, 2.8 + rng() * 0.4,
-      cx + Math.cos(a) * dist, 5.15 + rng() * 0.55, Math.sin(a) * dist,
+      batch, 4.1 + rng() * 0.8, 2.6 + rng() * 0.4,
+      cx + Math.cos(a) * dist, 4.20 + rng() * 0.45, Math.sin(a) * dist,
       Math.PI / 2 - a, 0.38 + rng() * 0.16,
       { shadeBottom: 0.52, shadeTop: 0.82, warm: 0.06, flip: rng() < 0.5, segmentsX: 1, uvRect: [0, 0.16, 1, 1] }
     );
@@ -901,8 +915,8 @@ export function broadleafCanopyGeo(seed: number): THREE.BufferGeometry {
     const a = (i / skirtCards) * Math.PI * 2 + 0.4 + rng() * 0.6;
     const dist = 2.0 + rng() * 0.5;
     addCard(
-      batch, 4.1 + rng() * 0.8, 2.4 + rng() * 0.4,
-      cx + Math.cos(a) * dist, 4.25 + rng() * 0.5, Math.sin(a) * dist,
+      batch, 3.7 + rng() * 0.7, 2.3 + rng() * 0.35,
+      cx + Math.cos(a) * dist, 3.30 + rng() * 0.4, Math.sin(a) * dist,
       Math.PI / 2 - a, 0.62 + rng() * 0.18,
       { shadeBottom: 0.47, shadeTop: 0.70, warm: 0.04, flip: rng() < 0.5, segmentsX: 1, uvRect: [0, 0.16, 1, 1] }
     );
@@ -918,8 +932,8 @@ export function pineTrunkGeo(seed: number): THREE.BufferGeometry {
   const leanZ = (rng() - 0.5) * 0.7;
   const mid = new THREE.Vector3(leanX * 0.4, 4.6, leanZ * 0.4);
   const top = new THREE.Vector3(leanX, 10.7, leanZ);
-  batch.addCylinderBetween(new THREE.Vector3(0, -0.35, 0), mid, 0.37, 0.23, BARK_TINT_DARK, 5, true);
-  batch.addCylinderBetween(mid, top, 0.23, 0.05, BARK_TINT_DARK, 4, true);
+  batch.addCylinderBetween(new THREE.Vector3(0, -0.35, 0), mid, 0.27, 0.17, BARK_TINT_DARK, 7, true);
+  batch.addCylinderBetween(mid, top, 0.17, 0.045, BARK_TINT_DARK, 6, true);
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + rng();
     batch.addCylinderBetween(
@@ -994,20 +1008,20 @@ export function pineCanopyGeo(seed: number): THREE.BufferGeometry {
 // scale 1; the frond geometry shares the same lean so they meet.
 function palmCrown(seed: number): THREE.Vector3 {
   const rng = mulberry(seed);
-  const lean = 0.9 + rng() * 0.9;
-  return new THREE.Vector3(lean * 2.2, 6.4, Math.sin(2.2 + seed) * 0.35);
+  const lean = 0.35 + rng() * 0.45;
+  return new THREE.Vector3(lean * 1.7, 6.4, Math.sin(2.2 + seed) * 0.35);
 }
 
 export function palmTrunkGeo(seed: number): THREE.BufferGeometry {
   const rng = mulberry(seed);
-  const lean = 0.9 + rng() * 0.9;
+  const lean = 0.35 + rng() * 0.45;
   const batch = new GeoBatch();
   let prev = new THREE.Vector3(0, -0.35, 0);
   const segments = 5;
   for (let i = 1; i <= segments; i++) {
     const t = i / segments;
-    const point = new THREE.Vector3(lean * t * t * 2.2, t * 6.4, Math.sin(t * 2.2 + seed) * 0.35);
-    batch.addCylinderBetween(prev, point, lerp(0.34, 0.18, t), lerp(0.30, 0.16, t), PALM_TINT, 5, true);
+    const point = new THREE.Vector3(lean * t * t * 1.7, t * 6.4, Math.sin(t * 2.2 + seed) * 0.35);
+    batch.addCylinderBetween(prev, point, lerp(0.24, 0.13, t), lerp(0.21, 0.115, t), PALM_TINT, 7, true);
     prev = point.clone();
   }
   // Nut cluster and dead skirt under the crown.
@@ -1036,7 +1050,7 @@ export function palmFrondGeo(seed: number): THREE.BufferGeometry {
   const baseYaw = rng() * Math.PI;
   for (let i = 0; i < 3; i++) {
     addCard(
-      batch, 6.5, 5.7, crown.x, crown.y + 0.85, crown.z,
+      batch, 5.6, 4.6, crown.x, crown.y + 0.70, crown.z,
       baseYaw + (i / 3) * Math.PI, 0.03,
       {
         shadeBottom: 0.66, shadeTop: 0.96, warm: 0.06,
@@ -1048,7 +1062,7 @@ export function palmFrondGeo(seed: number): THREE.BufferGeometry {
     const a = (i / 5) * Math.PI * 2 + rng() * 0.5;
     const left = i % 2 === 0;
     addCard(
-      batch, 3.8, 2.2,
+      batch, 3.4, 1.9,
       crown.x + Math.cos(a) * 1.9, crown.y + 0.55 + rng() * 0.5, crown.z + Math.sin(a) * 1.9,
       Math.PI / 2 - a, 0.52 + rng() * 0.22,
       {
@@ -1112,7 +1126,7 @@ export function grassCardGeo(seed: number): THREE.BufferGeometry {
     addCard(
       batch, 0.80, 0.56, 0, 0.25, 0,
       (i / 3) * Math.PI + rng() * 0.35, 0.06 + rng() * 0.10,
-      { shadeBottom: 0.68, shadeTop: 0.90, warm: 0.05, flip: rng() < 0.5, segmentsX: 1, bend: 0.08 }
+      { shadeBottom: 0.68, shadeTop: 0.90, warm: 0.05, flip: rng() < 0.5, segmentsX: 0, bend: 0.08 }
     );
   }
   return batch.build();
@@ -1186,7 +1200,7 @@ export function wBeamGuardrailGeo(): THREE.BufferGeometry {
   // One beam box with a baked vertical gradient, lit galvanized top
   // fold falling to a dark lower fold, plus the proud center rib.
   // Four boxes total keeps the segment near the old triangle cost.
-  const beam = new THREE.BoxGeometry(4.06, 0.36, 0.05);
+  const beam = new THREE.BoxGeometry(4.36, 0.36, 0.05);
   const beamPos = beam.attributes.position as THREE.BufferAttribute;
   const beamColors = new Float32Array(beamPos.count * 3);
   const top = new THREE.Color(0.225, 0.26, 0.305);
@@ -1201,7 +1215,7 @@ export function wBeamGuardrailGeo(): THREE.BufferGeometry {
   }
   beam.setAttribute("color", new THREE.BufferAttribute(beamColors, 3));
   batch.add(beam, composeMatrix(0, 0.55, 0.03), new THREE.Color(1, 1, 1));
-  batch.addBox(4.06, 0.065, 0.105, 0, 0.55, 0.05, rib);
+  batch.addBox(4.36, 0.065, 0.105, 0, 0.55, 0.05, rib);
   batch.addBox(0.15, 0.86, 0.15, 0, 0.36, -0.15, post);
   batch.addBox(0.11, 0.085, 0.03, 0, 0.66, 0.075, reflector);
   return batch.build();

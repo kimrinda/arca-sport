@@ -2,6 +2,72 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.4.0] - 2026-12-26
+
+Desktop alpha. The presentation budget moves from the 0.3.0 fidelity
+slice to authored models and photographic ground across the harbor,
+coffee highland, spawn, and lighthouse hairpin sectors. Desktop browsers
+are the target; Medium and Low remain for weaker hardware and touch.
+
+### Added
+
+- Authored Kaze GT model built for this project in Blender, shipped as
+  three GLB levels of detail with named steering, spin, camber, caliper,
+  and steering wheel nodes. Door valley and haunch curvature, layered
+  front intake, dark grille, projector headlights, quad ring taillights,
+  diffuser, quad exhausts, wing, detailed wheels and brakes, and a
+  rebuilt cockpit with dash, cluster, screen, door cards, and mirrors.
+- Authored vegetation kit: broadleaf, pine, and palm species with a second
+  variant each, shrub and fern, grass clumps, and groundcover, all with
+  levels of detail and matched impostors. Twig spray leaf and needle
+  textures carry real sky holes.
+- Authored building kit: harbor warehouse, village house, coffee
+  farmhouse, keeper cottage, and props cluster with foundations, recessed
+  windows, porches, roof detail, signs, and weathering textures.
+- Six layer photographic ground blend (grass, forest floor, dirt, scree,
+  cliff, concrete) with detail normals, blended by slope, moisture,
+  curvature, and road distance, plus photographic CC0 road, rock, bark,
+  carbon, and leather texture sets and a CC0 sky HDRI aligned to the sun.
+- Coffee corridor regrade: asymmetric terraces, canopy slope, and a
+  farmhouse clearing replace the old canyon cut. Forest carpet backdrops,
+  harbor street fabric with poles, wires, containers, cranes, and a ship
+  on the horizon.
+- Desktop quality tiers Ultra, High, Medium, and Low with tiered post
+  processing (bloom, grade, SMAA or MSAA), a staggered reflection probe,
+  pause settings for post, reflections, and grass density, a loading card
+  with texture and placement progress, and a tachometer HUD.
+- Progressive authored placement in waves with per material cell merging,
+  distance levels of detail, and shadow caster limits. Garage staging on
+  High measures about 425 draw calls and 1.9 million triangles in software
+  rendering.
+
+### Changed
+
+- Old procedural dressing is suppressed in the authored sectors so two
+  asset generations no longer stack in the same frame.
+- The 0.3.0 slice texture pack is retired except the sign atlas. The
+  desktop photographic pack overrides every other slice role at runtime,
+  so the retired files only inflated the download.
+- Garage panel is narrower and no longer clips its controls. Loading
+  overlay blocks input until the circuit is ready and paints before the
+  world build starts.
+- Kaze GT wheels now render on every authored level of detail. The loader
+  previously orphaned the wheel spin subtree because empty GLB nodes load
+  as plain objects rather than groups, leaving calipers floating in empty
+  arches.
+
+### Notes
+
+- Desktop alpha, not a clean alpha and not photoreal. Visuals are coherent
+  stylized with photographic ground grain. The authored sectors and Kaze
+  GT lead; other sectors and the other three cars are simpler.
+- The full download is about 86 MB with progressive streaming.
+  Startup world construction can pause briefly on slower machines.
+  Desktop GPU frame rate, thermals, handling feel, and audio fatigue still
+  need playtesting. Staging numbers are budget evidence, not frame rate
+  claims.
+- No online leaderboard, traffic, damage model, or tuning parts yet.
+
 ## [0.3.0] - 2026-12-25
 
 Fidelity slice alpha candidate. This release deliberately spends the asset
