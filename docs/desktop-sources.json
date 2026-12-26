@@ -1,6 +1,12 @@
 {
  "generated": "2026-12-25",
  "purpose": "Provenance ledger for the CC0 photographic source pack behind Arca Sport desktop textures. Shipped derivatives live in public/assets/desktop and public/assets/desktop-v2; see docs/LICENSES.md for the per shipped file mapping. Raw source files listed here are not all shipped.",
+ "status": "Archive provenance ledger for the CC0 photographic source pack. This file is not an inventory of shipped files. Names, dimensions, bytes and hashes in the files list describe the archive copies recorded here. Shipped derivatives in public/assets/desktop and public/assets/desktop-v2 may be downscaled, composited, graded or re-encoded from these archive copies. docs/LICENSES.md is the shipped file ledger.",
+ "shippedDerivativeNotes": [
+  "Five normal maps ship downscaled to 1024x1024 while their archive entries below are 2048x2048 with no resize: public/assets/desktop/asphalt-normal.webp (402634 bytes shipped), bark-broadleaf-normal.webp (373240 bytes), cliff-normal.webp (261748 bytes), grass-leafy-normal.webp (543412 bytes) and rock-face-normal.webp (353146 bytes). Shipped dimensions and bytes are verified in docs/LICENSES.md. The resize method and encoder quality for these five shipped downscales are not recorded and are unknown.",
+  "public/assets/desktop-v2/grass-color.webp and forest-color.webp are second generation re-encodes: tools/generate_ground_v2.py decodes the archive grass-leafy-color.webp and forest-floor-color.webp entries below, grades them, bakes partial AO, adds a height field in alpha, and re-encodes at 2048x2048 as WebP quality 85 with alpha quality 72. No downscale.",
+  "Vegetation model bark embeds a resized derivative of the archive bark-broadleaf-color.webp entry below (Poly Haven bark_brown_02, CC0 1.0): 1024x1024 in vegetation LOD0 GLBs and 512x512 in vegetation LOD1 and shrub fern GLBs. See docs/LICENSES.md."
+ ],
  "licenceSummary": "Every file is CC0 1.0 Universal from Poly Haven or ambientCG, verified per asset below. No attribution required. No real world brand assets.",
  "totalFiles": 110,
  "totalBytes": 66959908,
@@ -17,7 +23,7 @@
  "gaps": [
   "No lawful CC0 palm frond alpha atlas found on Poly Haven or ambientCG; palm trunk bark is included, fronds still need original art or a future CC0 source.",
   "No CC0 water normal map found on Poly Haven or ambientCG (search returned ice and wet ground only); keep procedural water normal or derive one in code.",
-  "No true alcantara; leather-suede is light suede leather that can be tinted dark, not branded alcantara."
+  "No branded microfiber source. leather-suede is light suede leather (ambientCG Leather039) that can be tinted dark and is used as a suede-like cabin material only; it is not represented as any branded microfiber product."
  ],
  "files": [
   {
@@ -2554,7 +2560,7 @@
    "sha256": "7231add76e7d90558387f4d7b96551ae815c51fa03231bd9e7a19e0a71109160",
    "alpha": false,
    "tileable": true,
-   "intendedUse": "Light suede leather, alcantara like when tinted dark in material color",
+   "intendedUse": "Light suede leather, suede-like cabin material when tinted dark in material color",
    "processing": "Source JPG re-encoded WebP q88 (ambientCG q90), no resize, no color change",
    "source": {
     "provider": "ambientCG",
@@ -2588,7 +2594,7 @@
    "sha256": "50f0361e62511d3ffc3b2fc086a3bf094727de5b1dc95d055b241655c34c42ec",
    "alpha": false,
    "tileable": true,
-   "intendedUse": "Light suede leather, alcantara like when tinted dark in material color",
+   "intendedUse": "Light suede leather, suede-like cabin material when tinted dark in material color",
    "processing": "Source OpenGL normal JPG re-encoded WebP q90, no resize",
    "source": {
     "provider": "ambientCG",
@@ -2622,7 +2628,7 @@
    "sha256": "f13025fa03545152dafbd7c0cdbdc866ff15e6d91e2ad1c93a28ef359e25625e",
    "alpha": false,
    "tileable": true,
-   "intendedUse": "Light suede leather, alcantara like when tinted dark in material color",
+   "intendedUse": "Light suede leather, suede-like cabin material when tinted dark in material color",
    "processing": "Source JPG re-encoded WebP q88, no resize",
    "source": {
     "provider": "ambientCG",

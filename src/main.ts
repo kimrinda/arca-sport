@@ -37,8 +37,9 @@ import { TRACK_LENGTH, TRACK_SAMPLES, queryTrack, sampleAtDistance } from "./sim
 import { CarView, Effects } from "./render/carView.js";
 import { World } from "./render/world.js";
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 const params = new URLSearchParams(window.location.search);
+if (params.get("shot") === "1") document.body.classList.add("shot-mode");
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const canvas = $("game") as HTMLCanvasElement;
@@ -133,19 +134,20 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-// Slightly under the old 1.05: harbor sky and plaster were washing out
-// while shade sides stayed flat. The lift comes from environment
-// intensity below, which fills shadows, instead of exposure, which
-// pushes highlights over. Net frame brightness stays close, contrast
-// between sun and shade sides narrows toward natural.
-renderer.toneMappingExposure = 1.04;
+// Exposure 1.08 with environment intensity below: the marriage
+// pass moved aerial depth into fog and the flank read into the
+// hero environment, so exposure no longer has to lift shade sides
+// at the cost of washing sky and plaster highlights over.
+renderer.toneMappingExposure = 1.02;
 renderer.shadowMap.enabled = true;
 // PCFSoft was removed from Three; PCF plus shadow radius is the soft
 // path that exists in this version, set on the sun in world.ts.
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9fc3cf);
+// Matches the aerial fog color so any pixel the sky dome does not
+// cover still reads as haze, never a different blue.
+scene.background = new THREE.Color(0x9db8c6);
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 3200);
 const worldStart = performance.now();
 const world = new World(QUALITY_PROFILES[quality]);
@@ -154,10 +156,10 @@ scene.fog = world.fog ?? (world.group.userData.fog as THREE.Fog);
 if (world.environmentTexture) {
   scene.environment = world.environmentTexture;
   // IBL supports the directional sun, it does not compete with it.
-  // 0.50 with exposure at 1.02: shade sides and the dark coffee wall
-  // lift toward the sun side without the sky washing, where the old
-  // 0.44 plus 1.05 exposure split frames into bright and near black.
-  scene.environmentIntensity = 0.42;
+  // Baseline canvas env at 0.60, photographic HDRI at 0.64 below:
+  // shade sides lift toward the sun side without the sky washing,
+  // and the sun stays the modelling light.
+  scene.environmentIntensity = 0.60;
 }
 scene.add(world.group);
 window.addEventListener("arca-sky-hdri", (event) => {
@@ -169,7 +171,7 @@ window.addEventListener("arca-sky-hdri", (event) => {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromEquirectangular(texture).texture;
   scene.environment = env;
-  scene.environmentIntensity = 0.52;
+  scene.environmentIntensity = 0.64;
   // Same azimuth rotation as the sky dome, so IBL sun highlights and
   // cast shadows agree on where the sun is.
   scene.environmentRotation.y = skyOffset * Math.PI * 2;
@@ -239,9 +241,10 @@ function updateReflectionProbe(nowSeconds: number): void {
   if (tier < 2 || desktopSettings.reflections === "off" || params.get("refl") === "0") return;
   if (reflectionFace >= 6) {
     const moved = Math.hypot(renderCar.x - reflectionCenter.x, renderCar.z - reflectionCenter.z);
-    // 22 m or 3.5 s: at the old 35 m and 5 s the paint reflection lagged
-    // a whole sector behind in a drift. Still one face per frame.
-    if (moved < 22 && nowSeconds - reflectionCycleStart < 3.5) return;
+    // 16 m or 2.8 s: at the old 35 m and 5 s the paint reflection
+    // lagged a whole sector behind in a drift. Still one face per
+    // frame, so the refresh cost per frame is unchanged.
+    if (moved < 16 && nowSeconds - reflectionCycleStart < 2.8) return;
     reflectionFace = 0;
   }
   const wantedSize = tier >= 3 ? 512 : 256;
@@ -273,11 +276,22 @@ function updateReflectionProbe(nowSeconds: number): void {
   carView.blobShadow.visible = shadowWasVisible;
   ghostView.group.visible = ghostWasVisible;
   reflectionFace++;
-  if (reflectionFace >= 6) applyReflectionTexture();
+  if (reflectionFace >= 6) {
+    applyReflectionTexture();
+    // Capture proof hook: parent frames with refl=1 can verify the
+    // probe actually applied to paint, glass and water instead of
+    // assuming it from code. Count of completed cycles.
+    const cycles = Number(document.body.dataset.arcaReflectionCycles ?? 0) + 1;
+    document.body.dataset.arcaReflectionCycles = String(cycles);
+    document.body.dataset.arcaReflectionProbe = "applied";
+  }
 }
 
 function composerSamples(name: QualityName): number {
-  return name === "ultra" || name === "high" ? 4 : name === "medium" ? 2 : 0;
+  // High at 2x MSAA plus SMAA below: 4x MSAA on a half float composer
+  // target at 1920 wide was a large fixed GPU cost before any scene
+  // work, and the frame still read heavy on desktop. Ultra keeps 4x.
+  return name === "ultra" ? 4 : name === "high" || name === "medium" ? 2 : 0;
 }
 let composerSampleCount = composerSamples(quality);
 const renderTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
@@ -304,7 +318,7 @@ const gradePass = new ShaderPass({
       vec2 uv = vUv;
       vec2 centered = uv - 0.5;
       float dist = length(centered);
-      vec2 ca = centered * dist * 0.0008 * uStrength;
+      vec2 ca = centered * dist * 0.0005 * uStrength;
       vec3 color;
       color.r = texture2D(tDiffuse, uv + ca).r;
       color.g = texture2D(tDiffuse, uv).g;
@@ -314,20 +328,23 @@ const gradePass = new ShaderPass({
         + texture2D(tDiffuse, uv - vec2(px.x,0.0)).rgb
         + texture2D(tDiffuse, uv + vec2(0.0,px.y)).rgb
         + texture2D(tDiffuse, uv - vec2(0.0,px.y)).rgb;
-      color += (color - blur * 0.25) * 0.10 * uStrength;
+      color += (color - blur * 0.25) * 0.07 * uStrength;
       float luma = dot(color, vec3(0.2126,0.7152,0.0722));
-      // A touch under neutral saturation: foliage and paint were tipping
-      // toward crayon. Contrast stays gentle and shadows get a small
-      // cool lift so the dark side of a corridor keeps detail instead
-      // of crushing to black against a bright opposite wall.
-      color = mix(vec3(luma), color, 0.94);
-      color = (color - 0.5) * 1.045 + 0.5;
-      color += vec3(0.006,0.008,0.011) * (1.0 - smoothstep(0.0,0.5,luma)) * uStrength;
-      color += vec3(0.009,0.003,-0.006) * smoothstep(0.45,1.0,luma) * uStrength;
+      // Saturation a touch over neutral now that fog carries the
+      // aerial desaturation with distance: near paint and foliage
+      // keep their color, far hills cool into haze. The old under
+      // neutral grade plus no in frame fog flattened both alike.
+      // Contrast stays gentle and shadows get a small cool lift so
+      // the dark side of a corridor keeps detail instead of
+      // crushing to black against a bright opposite wall.
+      color = mix(vec3(luma), color, 1.06);
+      color = (color - 0.5) * 1.06 + 0.5;
+      color += vec3(0.010,0.013,0.016) * (1.0 - smoothstep(0.0,0.5,luma)) * uStrength;
+      color += vec3(0.016,0.006,-0.010) * smoothstep(0.45,1.0,luma) * uStrength;
       color += vec3(-0.003,0.002,0.007) * (1.0 - smoothstep(0.0,0.45,luma)) * uStrength;
       float vignette = smoothstep(0.92,0.38,dist);
-      color *= mix(0.87,1.0,vignette);
-      color += (hash(uv*uResolution + fract(uTime)*371.0)-0.5) * 0.006 * uStrength;
+      color *= mix(0.90,1.0,vignette);
+      color += (hash(uv*uResolution + fract(uTime)*371.0)-0.5) * 0.004 * uStrength;
       gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
     }`
 });
@@ -359,15 +376,15 @@ function configurePost(): void {
   bloomPass.enabled = tier >= 2;
   // Threshold up and strength down: DRL blades, projector lenses and
   // bright sky were blooming into targets in daylight frames.
-  bloomPass.strength = tier >= 3 ? 0.14 : 0.09;
-  bloomPass.threshold = 0.90;
-  bloomPass.radius = 0.40;
+  bloomPass.strength = tier >= 3 ? 0.10 : 0.07;
+  bloomPass.threshold = 0.92;
+  bloomPass.radius = 0.35;
   gradePass.enabled = tier >= 1;
-  gradePass.uniforms.uStrength.value = tier >= 3 ? 0.9 : tier === 2 ? 0.7 : 0.42;
-  // SMAA only where the composer target has 2 samples. High and Ultra
-  // run 4x MSAA plus alpha to coverage on authored foliage, so stacking
-  // SMAA there only softens the car and road markings.
-  smaaPass.enabled = tier === 1;
+  gradePass.uniforms.uStrength.value = tier >= 3 ? 0.95 : tier === 2 ? 0.85 : 0.5;
+  // SMAA where the composer target has 2 samples (Medium and High).
+  // Ultra runs 4x MSAA plus alpha to coverage on authored foliage, so
+  // stacking SMAA there only softens the car and road markings.
+  smaaPass.enabled = tier === 1 || tier === 2;
   document.body.classList.toggle("post-low", tier === 0);
 }
 
@@ -378,6 +395,18 @@ const loadingLabel = $("loading-label");
 let loadingDone = false;
 let texturePct = 0;
 let texturesReadyAt = 0;
+let loadingFallback = false;
+const loadingStartedAt = performance.now();
+// Real transferred bytes so far, from resource timing. Same origin
+// static hosting reports transferSize; cached entries report near
+// zero, which is the honest repeat visit number.
+function transferBytesSoFar(): number {
+  let total = 0;
+  for (const entry of performance.getEntriesByType("resource")) {
+    total += (entry as PerformanceResourceTiming).transferSize || 0;
+  }
+  return total;
+}
 // The loading card is plain DOM with extracted CSS, so it paints before
 // this module runs and stays up through the synchronous world build.
 // Textures own the first 70 percent of the bar, authored placement
@@ -404,11 +433,22 @@ function refreshLoading(): void {
     loadingLabel.textContent = "Circuit ready";
   }
   const graceOver = texturesReadyAt > 0 && performance.now() - texturesReadyAt > 6000;
-  if (texturePct >= 100 && (authoredFinal || graceOver)) {
+  if ((texturePct >= 100 && (authoredFinal || graceOver)) || loadingFallback) {
     loadingDone = true;
-    loadingBar.style.width = "100%";
-    loadingLabel.textContent = "Circuit ready";
+    // Honest bar: only a truly final load shows 100 percent. A grace
+    // or fallback lift keeps the real percentage and says detail is
+    // still streaming, instead of claiming ready at 100.
+    const streaming = !authoredFinal;
+    loadingBar.style.width = streaming ? `${pct}%` : "100%";
+    loadingLabel.textContent = streaming
+      ? "Circuit ready, detail still streaming"
+      : "Circuit ready";
     document.body.dataset.arcaTexturesReady = "1";
+    document.body.dataset.arcaLoadingLiftMs =
+      String(Math.round(performance.now() - loadingStartedAt));
+    document.body.dataset.arcaLoadingStreamPending = streaming ? "1" : "0";
+    document.body.dataset.arcaTransferBytesAtLift =
+      String(transferBytesSoFar());
     if (params.get("view") !== "loading") {
       window.setTimeout(() => {
         loadingPanel.classList.add("hidden");
@@ -425,7 +465,11 @@ function setLoadingProgress(done: number, total: number, label = "circuit textur
   // or loadingDone can stay false forever in shot mode.
   const reported = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
   texturePct = Math.max(texturePct, reported);
-  if (texturePct >= 100 && texturesReadyAt === 0) texturesReadyAt = performance.now();
+  if (texturePct >= 100 && texturesReadyAt === 0) {
+    texturesReadyAt = performance.now();
+    document.body.dataset.arcaTexturesReadyMs =
+      String(Math.round(texturesReadyAt - loadingStartedAt));
+  }
   refreshLoading();
 }
 window.addEventListener("arca-texture-progress", (event) => {
@@ -439,10 +483,23 @@ const loadingTimer = window.setInterval(() => {
 // Hard fallback: never trap the player behind the card if a texture or
 // authored event is lost. Thirty seconds matches the old behavior.
 window.setTimeout(() => {
-  if (texturesReadyAt === 0) texturesReadyAt = performance.now() - 7000;
-  texturePct = 100;
-  refreshLoading();
+  // Lift the card without faking the percentage: the fallback flag
+  // opens the garage and the dataset records that it fired.
+  if (!loadingDone) {
+    loadingFallback = true;
+    document.body.dataset.arcaLoadingFallback = "1";
+    refreshLoading();
+  }
 }, 30000);
+// Record transferred bytes once authored placement is final, so first
+// load proof can split menu usable bytes from full stream bytes.
+const authoredFinalTimer = window.setInterval(() => {
+  if (document.body.dataset.arcaAuthoredFinal === "1") {
+    document.body.dataset.arcaTransferBytesAtAuthoredFinal =
+      String(transferBytesSoFar());
+    window.clearInterval(authoredFinalTimer);
+  }
+}, 500);
 
 let selectedSpec: CarSpec = getCarSpec(params.get("car") ?? "kaze-gt");
 const storedColor = localStorage.getItem(`arca-sport-color-${selectedSpec.id}`);
@@ -506,8 +563,11 @@ document.body.classList.toggle("touch", isTouchDevice);
 
 const garageOrbit = {
   angle: Number(params.get("angle") ?? 0.74) || 0.74,
-  pitch: THREE.MathUtils.clamp(Number(params.get("pitch") ?? 0.11) || 0.11, 0.04, 0.85),
-  distance: THREE.MathUtils.clamp(Number(params.get("distance") ?? 5.85) || 5.85, 4.8, 12),
+  // Lower and closer than the old staging: the car is the subject,
+  // the road plane in front of it was taking the bottom third of
+  // the garage frame and the flank read small against the trees.
+  pitch: THREE.MathUtils.clamp(Number(params.get("pitch") ?? 0.085) || 0.085, 0.04, 0.85),
+  distance: THREE.MathUtils.clamp(Number(params.get("distance") ?? 5.55) || 5.55, 4.8, 12),
   dragging: false, lastX: 0, lastY: 0, idle: 0
 };
 
@@ -771,10 +831,19 @@ function readInput(dt: number): CarInput {
   const left = keys.has("KeyA") || keys.has("ArrowLeft") || touch.left;
   const right = keys.has("KeyD") || keys.has("ArrowRight") || touch.right;
   const keyboardTarget = (right ? 1 : 0) - (left ? 1 : 0);
-  const steerRate = keyboardTarget === 0 ? 10 : 6.8;
+  // Keyboard and touch buttons are binary, so this ramp is their analog
+  // filter, but it sits in series with the steering rack in the sim. The
+  // old 6.8/s attack stacked with a slow rack and felt heavy. Attack is
+  // quicker now, release and reversal quicker still so the wheel centers
+  // and opposite lock arrives in time to catch a slide, and a mild
+  // exponent lifts the first part of the travel so a tap registers.
+  const reversingInput =
+    keyboardTarget !== 0 && keyboardSteer !== 0 &&
+    Math.sign(keyboardTarget) !== Math.sign(keyboardSteer);
+  const steerRate = keyboardTarget === 0 || reversingInput ? 16 : 10;
   keyboardSteer += THREE.MathUtils.clamp(keyboardTarget - keyboardSteer, -steerRate * dt, steerRate * dt);
 
-  let steer = keyboardSteer;
+  let steer = Math.sign(keyboardSteer) * Math.pow(Math.abs(keyboardSteer), 0.9);
   let throttle = keys.has("KeyW") || keys.has("ArrowUp") || touch.throttle ? 1 : 0;
   let brake = keys.has("KeyS") || keys.has("ArrowDown") || touch.brake ? 1 : 0;
   let handbrake = keys.has("Space") || touch.handbrake;
@@ -784,8 +853,12 @@ function readInput(dt: number): CarInput {
   for (const pad of gamepads) {
     if (!pad?.connected) continue;
     const axis = pad.axes[0] ?? 0;
-    const shaped = Math.sign(axis) * Math.pow(Math.abs(axis), 1.25);
-    if (Math.abs(axis) > 0.07) steer = THREE.MathUtils.clamp(shaped * 1.12, -1, 1);
+    // Rescale past the deadzone instead of jumping, keep the curve close
+    // to linear so small stick movements steer, and reach full lock just
+    // before the stick hits its stop.
+    const pastDeadzone = THREE.MathUtils.clamp((Math.abs(axis) - 0.06) / 0.94, 0, 1);
+    const shaped = Math.sign(axis) * Math.pow(pastDeadzone, 1.15);
+    if (pastDeadzone > 0) steer = THREE.MathUtils.clamp(shaped * 1.06, -1, 1);
     throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0);
     brake = Math.max(brake, pad.buttons[6]?.value ?? 0);
     handbrake ||= Boolean(pad.buttons[0]?.pressed || pad.buttons[1]?.pressed);
@@ -1024,12 +1097,25 @@ const cameraPosition = new THREE.Vector3(-233, 8.5, 186);
 const cameraTarget = new THREE.Vector3(-216, 4.2, 194);
 const desiredCamera = new THREE.Vector3();
 const desiredTarget = new THREE.Vector3();
+// Chase rig state. Only the rig angle and its distance and height scalars
+// are smoothed; the rig position itself is anchored to the car every
+// frame. Smoothing the world position toward a desired point that moves
+// with the car left a steady lag of speed / blendRate behind that point,
+// about 5.6 m at 30 m/s, which is why throttle used to pull the camera
+// away and shrink the car.
+let chaseAngle = 0;
+let chaseDistance = 5.85;
+let chaseHeight = 1.78;
+let chaseAnchored = false;
 
 function snapCameraBehindCar(): void {
   const fx = Math.cos(renderCar.yaw);
   const fz = Math.sin(renderCar.yaw);
-  cameraPosition.set(renderCar.x - fx * 7.6, renderCar.y + 2.55, renderCar.z - fz * 7.6);
-  cameraTarget.set(renderCar.x + fx * 9, renderCar.y + 1.0, renderCar.z + fz * 9);
+  chaseAngle = renderCar.yaw;
+  chaseDistance = 5.85;
+  chaseHeight = 1.78;
+  cameraPosition.set(renderCar.x - fx * 5.85, renderCar.y + 1.78, renderCar.z - fz * 5.85);
+  cameraTarget.set(renderCar.x + fx * 6.2, renderCar.y + 0.92, renderCar.z + fz * 6.2);
 }
 
 function updateCamera(dt: number): void {
@@ -1039,6 +1125,7 @@ function updateCamera(dt: number): void {
   const rx = -fz;
   const rz = fx;
   let snap = Boolean(params.get("view"));
+  chaseAnchored = false;
 
   if (mode === "menu") {
     if (!params.get("view")) garageOrbit.idle += dt;
@@ -1052,15 +1139,15 @@ function updateCamera(dt: number): void {
     );
     // Shift the look target toward the garage panel so the hero car sits
     // in the open left half of the frame on wide screens.
-    const shift = params.get("panel") === "0" ? 0 : window.innerWidth > 1100 ? 0.84 : window.innerWidth > 760 ? 0.52 : 0;
+    const shift = params.get("panel") === "0" ? 0 : window.innerWidth > 1100 ? 0.95 : window.innerWidth > 760 ? 0.52 : 0;
     const camRightX = Math.sin(angle);
     const camRightZ = -Math.cos(angle);
     desiredTarget.set(
       renderCar.x + camRightX * shift,
-      renderCar.y + 0.62,
+      renderCar.y + 0.58,
       renderCar.z + camRightZ * shift
     );
-    camera.fov = THREE.MathUtils.lerp(camera.fov, 43, 1 - Math.exp(-dt * 2.5));
+    camera.fov = THREE.MathUtils.lerp(camera.fov, 38, 1 - Math.exp(-dt * 2.5));
   } else if (cameraMode === 2 || cameraMode === 3 || cameraMode === 4) {
     // Kaze eye sits 0.56 m behind the authored wheel center (x 0.40,
     // y 0.92, radius 0.206) and just above the rim top, the way a
@@ -1104,29 +1191,61 @@ function updateCamera(dt: number): void {
       : 68 + Math.min(9, speed * 0.17) + (renderCar.nitroActive ? 3 : 0);
     camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 4));
   } else {
+    // Anchored chase rig: smooth the follow angle and the distance and
+    // height scalars, then place the camera relative to the car. There
+    // is no translational lag, so accelerating cannot stretch the gap.
+    // Distance and FOV growth with speed are small and slow, a hint of
+    // pace rather than the car shrinking away: at 55 m/s the rig is
+    // 6.40 m back at FOV 62, against an effective 18.4 m at FOV 66 for
+    // the old lagging rig.
+    chaseAnchored = true;
     const velocityAngle = speed > 4 ? Math.atan2(car.vz, car.vx) : renderCar.yaw;
     let angleDelta = velocityAngle - renderCar.yaw;
     while (angleDelta > Math.PI) angleDelta -= Math.PI * 2;
     while (angleDelta < -Math.PI) angleDelta += Math.PI * 2;
-    const followAngle = renderCar.yaw + THREE.MathUtils.clamp(angleDelta, -0.74, 0.74) * 0.60;
-    const distance = (cameraMode === 1 ? 11.2 : 6.8) + Math.min(2.6, speed * 0.048);
-    const height = (cameraMode === 1 ? 4.4 : 2.3) + Math.min(0.7, speed * 0.012);
+    // Follow the direction of travel through a drift so the camera looks
+    // at the exit and shows the flank, fading in with forward speed so
+    // parking and reversing keep the camera behind the nose.
+    const travelFade = THREE.MathUtils.clamp((renderCar.forwardSpeed - 2) / 7, 0, 1);
+    const driftAngle = THREE.MathUtils.clamp(angleDelta, -0.85, 0.85);
+    const desiredAngle = renderCar.yaw + driftAngle * 0.68 * travelFade;
+    let chaseDelta = desiredAngle - chaseAngle;
+    while (chaseDelta > Math.PI) chaseDelta -= Math.PI * 2;
+    while (chaseDelta < -Math.PI) chaseDelta += Math.PI * 2;
+    if (snap || Math.abs(chaseDelta) > 1.2) {
+      chaseAngle = desiredAngle;
+    } else {
+      chaseAngle += chaseDelta * (1 - Math.exp(-dt * 6.5));
+    }
+    const targetDistance = cameraMode === 1
+      ? 9.8 + Math.min(0.7, speed * 0.014)
+      : 5.85 + Math.min(0.55, speed * 0.011);
+    const targetHeight = cameraMode === 1
+      ? 3.6 + Math.min(0.3, speed * 0.006)
+      : 1.78 + Math.min(0.2, speed * 0.004);
+    const scalarBlend = snap ? 1 : 1 - Math.exp(-dt * 2.2);
+    chaseDistance += (targetDistance - chaseDistance) * scalarBlend;
+    chaseHeight += (targetHeight - chaseHeight) * scalarBlend;
     desiredCamera.set(
-      renderCar.x - Math.cos(followAngle) * distance,
-      renderCar.y + height,
-      renderCar.z - Math.sin(followAngle) * distance
+      renderCar.x - Math.cos(chaseAngle) * chaseDistance,
+      renderCar.y + chaseHeight,
+      renderCar.z - Math.sin(chaseAngle) * chaseDistance
     );
-    const lookAhead = 5.5 + Math.min(17, speed * 0.40);
+    // Look a little further toward the velocity vector than the camera
+    // axis, with modest speed lookahead, so the car stays a large
+    // subject low in frame instead of being pushed down by a far target.
+    const lookAngle = chaseAngle + driftAngle * 0.18 * travelFade;
+    const lookAhead = 6.2 + Math.min(7.5, speed * 0.17);
     desiredTarget.set(
-      renderCar.x + Math.cos(followAngle) * lookAhead,
+      renderCar.x + Math.cos(lookAngle) * lookAhead,
       renderCar.y + 0.92,
-      renderCar.z + Math.sin(followAngle) * lookAhead
+      renderCar.z + Math.sin(lookAngle) * lookAhead
     );
-    const targetFov = 59 + Math.min(10, speed * 0.19) + (renderCar.nitroActive ? 3 : 0);
-    camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 3.2));
+    const targetFov = 57 + Math.min(5, speed * 0.09) + (renderCar.nitroActive ? 1.5 : 0);
+    camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 2.4));
   }
 
-  if (snap) {
+  if (snap || chaseAnchored) {
     cameraPosition.copy(desiredCamera);
     cameraTarget.copy(desiredTarget);
   } else {
@@ -1248,17 +1367,17 @@ function placeStagingView(): void {
   previousCar = cloneCarState(car);
   renderCar = cloneCarState(car);
   const side = view === "spawn" || view === "harbor" ? 1 : -1;
-  const back = view === "approach" || view === "exit" ? 8.4 : 7.4;
-  const lateral = view === "approach" || view === "exit" ? 3.4 : 4.4;
+  const back = view === "approach" || view === "exit" ? 7.2 : 6.2;
+  const lateral = view === "approach" || view === "exit" ? 2.9 : 3.2;
   cameraPosition.set(
     car.x - Math.cos(sample.heading) * back + sample.nx * side * lateral,
-    car.y + 2.85,
+    car.y + 2.05,
     car.z - Math.sin(sample.heading) * back + sample.nz * side * lateral
   );
   cameraTarget.set(
-    car.x + Math.cos(sample.heading) * 15,
-    car.y + 1.05,
-    car.z + Math.sin(sample.heading) * 15
+    car.x + Math.cos(sample.heading) * 11,
+    car.y + 0.92,
+    car.z + Math.sin(sample.heading) * 11
   );
   if (view === "results") {
     mode = "results";
@@ -1392,7 +1511,10 @@ function frame(now: number): void {
     handleFinishedLap();
     if (lap.wrongWay && mode === "playing") showCenter("WRONG WAY", 0.25);
     effects.update(rawDt, renderCar, input.handbrake, selectedSpec);
-    audio.update(renderCar, input.throttle, mode === "playing", rawDt);
+    // Engine load, not the raw binary key: pedal ramp and shift cut
+    // dip live in the sim state, so sound load follows physics load
+    // instead of stepping the frame the key lands.
+    audio.update(renderCar, renderCar.engineLoad, mode === "playing", rawDt);
     if (governor.update(frameMs, rawDt)) resize();
   } else {
     renderCar = cloneCarState(car);

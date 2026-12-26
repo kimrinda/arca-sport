@@ -121,11 +121,12 @@ export function aiInputForCar(
   let steer = clamp(desiredSteerAngle / lock, -1, 1);
 
   // Countersteer in a slide: point the front wheels along the velocity
-  // vector, blended in as slip grows past a recoverable angle.
+  // vector, blended in early as slip grows, because the pedal and lift
+  // tuning now rotates the car sooner on a lift.
   const slip = state.slipAngle;
-  if (Math.abs(slip) > 0.14 && speed > 6) {
+  if (Math.abs(slip) > 0.1 && speed > 6) {
     const counter = clamp(slip / lock, -1, 1);
-    const blend = clamp((Math.abs(slip) - 0.14) / 0.3, 0, 0.85);
+    const blend = clamp((Math.abs(slip) - 0.1) / 0.26, 0, 0.92);
     steer = clamp(steer * (1 - blend) + counter * blend, -1, 1);
   }
 

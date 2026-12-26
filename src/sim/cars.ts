@@ -89,7 +89,7 @@ export const CAR_SPECS: CarSpec[] = [
     colors: [
       { name: "Storm Silver", hex: 0xb8bcc2 },
       { name: "Midnight Indigo", hex: 0x232a4a },
-      { name: "Crimson Gale", hex: 0x7e1224 },
+      { name: "Crimson Gale", hex: 0x621518 },
       { name: "Pearl White", hex: 0xf2f0ea },
       { name: "Graphite", hex: 0x3a3d42 },
       { name: "Solar Amber", hex: 0xd98a1f },
@@ -228,7 +228,7 @@ export const CAR_SPECS: CarSpec[] = [
     idleRpm: 950,
     gearSpeeds: [14, 22, 32, 44, 59, 79],
     torqueCurve: [0.46, 0.78, 0.98, 1.0, 0.94, 0.87, 0.78],
-    shiftSeconds: 0.18,
+    shiftSeconds: 0.16,
     powerScale: 0.9,
     brakeScale: 0.94,
     gripScale: 0.96,

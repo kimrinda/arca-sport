@@ -5,9 +5,30 @@
 # Names: warehouse village coffee keeper props harbor village-scene
 # Convention: meters, ground origin center, Blender front faces -Y so the
 # exported GLB front faces +Z with +Y up (glTF). Deterministic seeds.
-# Textures: authored originals generated in this script, color plus
-# normal maps from height fields. No external texture pack maps are
-# embedded in building GLBs. Asset cycle v2 weathering resurface.
+# Textures: photographic facade class. Plaster, brick, stone, timber,
+# siding, roof tile, metal roof, concrete, metal, paint and door use
+# CC0 Poly Haven captures graded by tools/generate_facade_textures.py
+# into public/assets/desktop-v3/buildings (color 2048, normal, packed
+# ORM) and referenced from the GLBs by relative URI, so one shared
+# pack serves every building instead of an embedded copy per file.
+# Curtain, burlap, foliage and the alpha decals stay original
+# generated textures embedded in the GLBs. Production rebuild v3:
+# muted palette bible, alpha contact decals, glass depth.
+# Blocker rebuild v4 distance fabric: alpha weathering streak decals,
+# window shutter and awning states, roof repair patch zones, fence
+# styles, and baked variant buildings (village B and C, coffee B and C,
+# keeper B, warehouse B, props B) so repeated placements stop reading
+# as one dollhouse stamp at frame distance. All signs and names are
+# original. Variants need a placement patch to appear in game; see the
+# blocker rebuild buildings report for the exact coordinator request.
+# Cell merge v5 distance composition: deeper eave shadow band and
+# barge, prouder darker ridge, wider brighter window trim with
+# per window glass value states, richer curtain values, wider
+# shutters, stronger roof patch and eave contrast, denser LOD1
+# pickets, larger hedge and garden masses, darker plinth contact.
+# The proof facade read near 7.85 was lost in frame because roof,
+# facade and yard sat in one luminance band at 40 to 60 m; v5
+# separates those three bands without new materials or textures.
 import bpy, bmesh, math, os, sys, json, struct, hashlib, random
 import numpy as np
 from mathutils import Matrix, Euler, Vector
@@ -18,6 +39,23 @@ PREVIEW = os.environ.get("BK_PREVIEW") or os.path.abspath(os.path.join(
     ROOT, "..", "..", "your_files",
     "arca-sport-integration-fidelity-gate", "vegetation-buildings"))
 TEXDIR = os.path.join(ROOT, "public", "assets", "desktop", "final")
+FACADE = os.path.join(ROOT, "public", "assets", "desktop-v3", "buildings")
+FACADE_URI = "../desktop-v3/buildings/"
+# Material image key -> facade pack key. Variant buildings swap the
+# color grade per variant while sharing normal and ORM maps, so the
+# B and C facades never repeat the base capture stamp.
+FACADE_KEY = {"plaster": "plaster", "timber": "timber", "siding": "siding",
+              "roof": "roof-tile", "metalroof": "metal-roof",
+              "metal": "metal", "concrete": "concrete", "stone": "stone",
+              "brick": "brick", "paint": "paint", "door": "door"}
+FACADE_VARIANT = {
+    1: {"plaster": "plaster-b", "siding": "siding-b",
+        "roof-tile": "roof-tile-b", "metal-roof": "metal-roof-b",
+        "brick": "brick-b", "stone": "stone-b"},
+    2: {"plaster": "plaster-c", "siding": "siding-c",
+        "roof-tile": "roof-tile-b", "metal-roof": "metal-roof-b",
+        "brick": "brick-b", "stone": "stone-b"},
+}
 
 # ---------------------------------------------------------------- textures
 def _noise(h, w, cx, cy, rng):
@@ -40,22 +78,22 @@ def _fbm(h, w, base, octaves, rng, stretch_y=1.0):
         tot += amp; amp *= 0.55
     return out / tot
 
-def _img(name, arr, non_color=False):
-    """arr: HxWx3 float 0..1, row 0 is top."""
+def _img(name, arr, non_color=False, check=True):
+    """arr: HxWx3 or HxWx4 float 0..1, row 0 is top."""
     h, w = arr.shape[:2]
     old = bpy.data.images.get(name)
     if old: bpy.data.images.remove(old)
-    im = bpy.data.images.new(name, w, h, alpha=False)
+    im = bpy.data.images.new(name, w, h, alpha=arr.shape[2] == 4)
     if non_color:
         # set colorspace before pixels: changing it afterwards resets a
         # generated image to black in Blender 5.3 and the glTF exporter
         # then embeds a flat black normal map without any warning
         im.colorspace_settings.name = 'Non-Color'
     rgba = np.ones((h, w, 4), np.float32)
-    rgba[:, :, :3] = np.clip(arr, 0, 1)[::-1]
+    rgba[:, :, :arr.shape[2]] = np.clip(arr, 0, 1)[::-1]
     im.pixels = rgba.ravel().tolist()
     im.update()
-    if non_color:
+    if non_color and check:
         px = np.empty(w * h * 4, np.float32)
         im.pixels.foreach_get(px)
         px = px.reshape(-1, 4)
@@ -99,8 +137,8 @@ def tex_plaster(size):
         n = _fbm(size, size, 6, 5, rng)
         fine = _fbm(size, size, 48, 3, rng)
         streak = _noise(size, size, max(8, size // 14), 2, rng)
-        base = np.array([0.77, 0.71, 0.61], np.float32)
-        arr = base[None, None, :] * (0.74 + 0.44 * blotch[:, :, None])
+        base = np.array([0.75, 0.70, 0.62], np.float32)
+        arr = base[None, None, :] * (0.81 + 0.33 * blotch[:, :, None])
         arr *= (0.90 + 0.18 * n[:, :, None]) * (0.94 + 0.11 * fine[:, :, None])
         arr *= _speckle(size, rng, 0.24, 0.90, 1.05)[:, :, None]
         # limewash runs and rain streaks, darker and greyer
@@ -290,9 +328,9 @@ def tex_metal(size):
         rust = np.clip((rust_n - 0.50) * 3.2, 0, 1) ** 1.5
         rust_col = np.array([0.47, 0.26, 0.15], np.float32) * \
             (0.72 + 0.62 * fine[:, :, None])
-        arr = arr * (1 - rust[:, :, None] * 0.92) + rust_col * rust[:, :, None] * 0.92
+        arr = arr * (1 - rust[:, :, None] * 0.70) + rust_col * rust[:, :, None] * 0.70
         # rust weep streaks running down
-        drip = np.clip((streak - 0.58) * 2.8, 0, 1) * 0.55
+        drip = np.clip((streak - 0.58) * 2.8, 0, 1) * 0.36
         arr = arr * (1 - drip[:, :, None]) + \
             np.array([0.44, 0.27, 0.16], np.float32) * drip[:, :, None]
         height = 0.55 + 0.16 * (fine - 0.5) + rust * 0.28 - drip * 0.08
@@ -336,12 +374,12 @@ def tex_roof_tile(size):
         col_i = (xx // cw).astype(int); row_i = (yy // rh).astype(int)
         fx = (xx % cw) / cw; fy = (yy % rh) / rh
         # cylinder shading across each barrel, crest left of center
-        cyl = 0.74 + 0.32 * np.exp(-((fx - 0.42) ** 2) / 0.070)
+        cyl = 0.80 + 0.24 * np.exp(-((fx - 0.42) ** 2) / 0.070)
         valley = np.clip(np.minimum(fx, 1 - fx) / 0.10, 0, 1)
         # row lip: shadow band at the exposed bottom edge of each course
         lip = 0.74 + 0.26 * np.clip(fy / 0.16, 0, 1)
         lip *= 1.0 - 0.18 * np.exp(-((fy - 0.20) ** 2) / 0.0012)
-        tone = rng.uniform(0.80, 1.04, (rows, cols)).astype(np.float32)
+        tone = rng.uniform(0.90, 1.0, (rows, cols)).astype(np.float32)
         warm = rng.uniform(-0.03, 0.035, (rows, cols)).astype(np.float32)
         tile_tone = tone[row_i, col_i]; tile_warm = warm[row_i, col_i]
         n = _fbm(size, size, 10, 4, rng); fine = _fbm(size, size, 72, 2, rng)
@@ -349,15 +387,15 @@ def tex_roof_tile(size):
                          0.61 - tile_warm], axis=2)
         arr = base * (tile_tone * cyl * lip)[:, :, None]
         arr *= (0.86 + 0.26 * n[:, :, None]) * (0.94 + 0.11 * fine[:, :, None])
-        arr *= (0.70 + 0.30 * valley)[:, :, None]
+        arr *= (0.78 + 0.22 * valley)[:, :, None]
         arr *= _speckle(size, rng, 0.22, 0.89, 1.06)[:, :, None]
         # moss and algae settled in the valleys and under row lips
         moss_n = _fbm(size, size, 6, 4, rng)
         moss = np.clip((moss_n - 0.55) * 3.0, 0, 1) * (1.15 - valley) \
             * (0.45 + 0.55 * np.clip(1 - fy / 0.35, 0, 1))
-        moss = np.clip(moss, 0, 0.85)
+        moss = np.clip(moss, 0, 0.58)
         arr = arr * (1 - moss[:, :, None]) + \
-            np.array([0.30, 0.42, 0.24], np.float32) * moss[:, :, None]
+            np.array([0.34, 0.43, 0.28], np.float32) * moss[:, :, None]
         # pale lichen discs on crests
         lich = np.clip((_fbm(size, size, 26, 3, rng) - 0.70) * 4.5, 0, 1) \
             * np.clip((cyl - 0.85) * 3.0, 0, 1) * 0.4
@@ -577,6 +615,63 @@ def tex_grass(size=512):
     arr = arr * (1 - dry[:, :, None] * 0.7) + dryc[None, None, :] * dry[:, :, None] * 0.7
     return _img("bk-grass", arr)
 
+def tex_decal(size):
+    """Soft rounded rectangle contact shadow with broken noisy edge.
+    RGB is warm dark dirt, alpha fades to zero so the building grounds
+    into terrain instead of sitting on a placed slab."""
+    def gen():
+        rng = np.random.default_rng(131)
+        yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
+        dx = np.maximum(np.abs(xx - 0.5) - 0.30, 0.0)
+        dy = np.maximum(np.abs(yy - 0.5) - 0.30, 0.0)
+        dist = np.sqrt(dx * dx + dy * dy)
+        edge = np.clip(1.0 - dist / 0.20, 0, 1)
+        edge = edge * edge * (3 - 2 * edge)
+        breakup = 0.86 + 0.24 * _fbm(size, size, 4, 3, rng)
+        alpha = np.clip(edge * breakup, 0, 1) * 0.70
+        n = _fbm(size, size, 5, 3, rng)
+        rgb = np.array([0.20, 0.185, 0.155], np.float32)[None, None, :] * \
+            (0.82 + 0.36 * n[:, :, None])
+        arr = np.concatenate([rgb, alpha[:, :, None]], axis=2)
+        return arr.astype(np.float32), np.zeros((size, size), np.float32)
+    return _cached(("decal", size), gen)
+
+def tex_weathering(size):
+    """Alpha weathering overlay: drip streaks from the top edge, blotch
+    grime, and a splash band at the bottom. One texture serves eave
+    bands, sill drips, foundation splash and rust weeps; quads crop
+    different UV subrects and vertex tint picks grey, moss or rust, so
+    the repeat never lines up across a facade. RGB is the stain color,
+    alpha is coverage. Original generated texture."""
+    def gen():
+        rng = np.random.default_rng(149)
+        yy = np.linspace(0, 1, size)[:, None].repeat(size, 1).astype(np.float32)
+        # vertical drip columns: high frequency across, near constant down
+        cols = _noise(size, size, max(16, size // 4), 2, rng)
+        streak = np.clip((cols - 0.56) * 3.2, 0, 1)
+        fade = (1.0 - yy) ** 1.35
+        blotch = np.clip((_fbm(size, size, 3, 4, rng) - 0.42) * 2.2, 0, 1)
+        splash_n = _noise(size, size, max(12, size // 6), 3, rng)
+        splash = np.clip((yy - 0.80) / 0.20, 0, 1) ** 1.4 * \
+            np.clip((splash_n - 0.34) * 2.4, 0, 1)
+        alpha = np.clip(streak * 0.68 * fade
+                        + blotch * 0.42 * (0.35 + 0.65 * fade)
+                        + splash * 0.66, 0, 0.86)
+        # soften the very top edge so bands do not start with a hard line
+        alpha *= np.clip(yy / 0.045, 0, 1) * 0.85 + 0.15
+        moss = np.clip((_fbm(size, size, 4, 3, rng) - 0.52) * 2.6, 0, 1)
+        rust = np.clip((_fbm(size, size, 5, 3, rng) - 0.60) * 3.0, 0, 1)
+        base = np.array([0.24, 0.22, 0.19], np.float32)[None, None, :] * \
+            np.ones((size, size, 1), np.float32)
+        base = base * (1 - moss[:, :, None] * 0.65) + \
+            np.array([0.27, 0.35, 0.23], np.float32) * moss[:, :, None] * 0.65
+        base = base * (1 - rust[:, :, None] * 0.55) + \
+            np.array([0.44, 0.29, 0.20], np.float32) * rust[:, :, None] * 0.55
+        base *= (0.85 + 0.30 * _fbm(size, size, 24, 3, rng))[:, :, None]
+        arr = np.concatenate([base, alpha[:, :, None]], axis=2)
+        return arr.astype(np.float32), np.zeros((size, size), np.float32)
+    return _cached(("weathering", size), gen)
+
 def load_project_tex(fname, name, max_size=1024, brighten=None):
     """Render proof scene dressing only. Building GLBs embed authored
     textures from this script and no project pack maps."""
@@ -604,23 +699,27 @@ def load_project_tex(fname, name, max_size=1024, brighten=None):
 # CurtainWarm) are aliased in Builder.finalize so prim counts stay in
 # budget while geometry code keeps readable material intent.
 MATDEF = {
-    "Plaster":    ("plaster", (1, 1, 1), 0.94, 0.0, 2.6, None, 0, 1.0, 11.0),
-    "Timber":     ("timber", (1, 1, 1), 0.88, 0.0, 1.8, None, 0, 1.0, 12.0),
-    "RoofTile":   ("roof", (1, 1, 1), 0.90, 0.0, 2.04, None, 0, 1.0, 13.0),
-    "Metal":      ("metal", (1, 1, 1), 0.58, 0.38, 2.6, None, 0, 1.0, 10.0),
-    "Concrete":   ("concrete", (1, 1, 1), 0.96, 0.0, 3.4, None, 0, 1.0, 9.0),
-    "Stone":      ("stone", (1, 1, 1), 0.95, 0.0, 1.9, None, 0, 1.0, 15.0),
-    "Brick":      ("brick", (1, 1, 1), 0.93, 0.0, 1.05, None, 0, 1.0, 16.0),
-    "Glass":      (None, (0.10, 0.16, 0.20), 0.08, 0.0, 1.0, None, 0, 0.78, 0),
+    "Plaster":    ("plaster", (1, 1, 1), 0.94, 0.0, 3.2, None, 0, 1.0, 1.0),
+    "Timber":     ("timber", (1, 1, 1), 0.90, 0.0, 1.9, None, 0, 1.0, 1.0),
+    "TimberSiding": ("siding", (1, 1, 1), 0.90, 0.0, 2.0, None, 0, 1.0, 1.0),
+    "RoofTile":   ("roof", (1, 1, 1), 0.92, 0.0, 2.04, None, 0, 1.0, 1.0),
+    "MetalRoof":  ("metalroof", (1, 1, 1), 0.58, 0.72, 1.9, None, 0, 1.0, 1.0),
+    "Metal":      ("metal", (1, 1, 1), 0.62, 0.55, 2.0, None, 0, 1.0, 1.0),
+    "Concrete":   ("concrete", (1, 1, 1), 0.96, 0.0, 3.0, None, 0, 1.0, 1.0),
+    "Stone":      ("stone", (1, 1, 1), 0.95, 0.0, 2.2, None, 0, 1.0, 1.0),
+    "Brick":      ("brick", (1, 1, 1), 0.93, 0.0, 1.55, None, 0, 1.0, 1.0),
+    "Glass":      (None, (0.17, 0.24, 0.29), 0.08, 0.0, 1.0, None, 0, 0.48, 0),
+    "GroundDecal": ("decal", (1, 1, 1), 1.0, 0.0, 1.0, None, 0, 1.0, 0),
+    "Weathering": ("weathering", (1, 1, 1), 0.96, 0.0, 1.0, None, 0, 1.0, 0),
     "Curtain":    ("curtain", (1, 1, 1), 0.96, 0.0, 1.1, None, 0, 1.0, 6.0),
-    "DoorPaint":  ("door", (1, 1, 1), 0.66, 0.0, 1.1, None, 0, 1.0, 11.0),
-    "Paint":      ("paint", (1, 1, 1), 0.62, 0.0, 1.2, None, 0, 1.0, 7.0),
+    "DoorPaint":  ("door", (1, 1, 1), 0.68, 0.0, 1.1, None, 0, 1.0, 8.0),
+    "Paint":      ("paint", (1, 1, 1), 0.70, 0.0, 1.2, None, 0, 1.0, 5.0),
     "LampGlow":   (None, (1, 1, 1), 0.4, 0.0, 1.0, (1.0, 0.62, 0.28), 2.4, 1.0, 0),
     "Burlap":     ("burlap", (1, 1, 1), 0.98, 0.0, 0.9, None, 0, 1.0, 7.0),
     "Foliage":    ("foliage", (1, 1, 1), 0.97, 0.0, 0.9, None, 0, 1.0, 11.0),
 }
 TEXSCALE = {k: v[4] for k, v in MATDEF.items()}
-TEXSCALE.update({"RoofMetal": 2.6, "RoofSlate": 2.04, "Sign": 1.8,
+TEXSCALE.update({"RoofMetal": 1.9, "RoofSlate": 2.04, "Sign": 1.9,
                  "TimberVert": 1.8, "Terracotta": 1.2, "CurtainWarm": 1.1,
                  "SignPaint": 1.2})
 
@@ -629,25 +728,53 @@ TEXGEN = {
     "metal": tex_metal, "concrete": tex_concrete, "stone": tex_stone,
     "brick": tex_brick, "curtain": tex_curtain, "door": tex_door,
     "paint": tex_painted_wood, "burlap": tex_burlap, "foliage": tex_foliage,
+    "decal": tex_decal, "weathering": tex_weathering,
 }
 # LOD0 color size per texture; LOD1 halves and drops normal maps.
 TEXSIZE = {"plaster": 1024, "timber": 1024, "roof": 1024, "metal": 1024,
            "concrete": 1024, "stone": 1024, "brick": 1024, "curtain": 512,
-           "door": 512, "paint": 512, "burlap": 512, "foliage": 512}
+           "door": 512, "paint": 512, "burlap": 512, "foliage": 512, "decal": 256,
+           "weathering": 256}
 
-def make_materials(detail=0):
-    """detail 1 halves texture size and drops normal maps for far LOD."""
+def _facade_img(fname, non_color=False):
+    """Load one shared facade pack map. The datablock name carries the
+    pack file stem so fixup_glb can swap the embedded copy Blender
+    writes for a relative URI into desktop-v3."""
+    path = os.path.join(FACADE, fname)
+    assert os.path.exists(path), "facade pack missing " + path + \
+        " run tools/generate_facade_textures.py"
+    im = bpy.data.images.load(path, check_existing=False)
+    im.name = "bk-" + fname[:-5]
+    if non_color:
+        im.colorspace_settings.name = 'Non-Color'
+    im.pack()
+    return im
+
+def make_materials(detail=0, variant=0):
+    """detail 1 is the far LOD. Facade materials read the shared
+    photographic pack at both LODs (one download, no per GLB copy);
+    variant 1 and 2 swap color grades. Small authored textures halve
+    and drop normals at LOD1 as before."""
     cache = getattr(make_materials, "_cache", None)
-    if cache and cache[0] == detail:
+    if cache and cache[0] == (detail, variant):
         return cache[1]
     for m in list(bpy.data.materials):
         if m.name.startswith("bk-") or m.name.split(".")[0] in MATDEF:
             bpy.data.materials.remove(m)
     images = {}
     for key, gen in TEXGEN.items():
+        if key in FACADE_KEY:
+            continue
         size = TEXSIZE[key] // (2 if detail else 1)
         color, height = gen(size)
-        images[key] = (_img("bk-" + key, color), height)
+        images[key] = (_img("bk-" + key, color), height, color)
+    facade = {}
+    for imgkey, pack in FACADE_KEY.items():
+        color_pack = FACADE_VARIANT.get(variant, {}).get(pack, pack)
+        facade[imgkey] = (
+            _facade_img(color_pack + "-color.webp"),
+            _facade_img(pack + "-normal.webp", non_color=True),
+            _facade_img(pack + "-orm.webp", non_color=True))
     mats = {}
     for name, (imgkey, col, rough, metal, _ts, emis, estr, alpha, nstr) \
             in MATDEF.items():
@@ -661,12 +788,15 @@ def make_materials(detail=0):
         vc = nt.nodes.new("ShaderNodeVertexColor"); vc.layer_name = "Color"
         if imgkey:
             tex = nt.nodes.new("ShaderNodeTexImage")
-            tex.image = images[imgkey][0]
+            tex.image = facade[imgkey][0] if imgkey in facade \
+                else images[imgkey][0]
             tex.interpolation = 'Linear'
             mix = nt.nodes.new("ShaderNodeMixRGB"); mix.blend_type = 'MULTIPLY'
             mix.inputs[0].default_value = 1.0
             nt.links.new(tex.outputs["Color"], mix.inputs[1])
             nt.links.new(vc.outputs["Color"], mix.inputs[2])
+            if imgkey in ("decal", "weathering"):
+                nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
             if col != (1, 1, 1):
                 mix2 = nt.nodes.new("ShaderNodeMixRGB"); mix2.blend_type = 'MULTIPLY'
                 mix2.inputs[0].default_value = 1.0
@@ -675,9 +805,28 @@ def make_materials(detail=0):
                 nt.links.new(mix2.outputs["Color"], bsdf.inputs["Base Color"])
             else:
                 nt.links.new(mix.outputs["Color"], bsdf.inputs["Base Color"])
-            if detail == 0 and nstr > 0:
-                # normal at half color resolution: mortar, grain and tile
-                # relief still resolve, JPEG bytes stay in budget
+            if imgkey in facade:
+                # Photographic PBR: capture normal plus packed ORM.
+                # Separate RGB feeds roughness from G and metalness
+                # from B, which the glTF exporter writes as one
+                # metallicRoughnessTexture; fixup_glb points
+                # occlusionTexture at the same image (R channel).
+                ntex = nt.nodes.new("ShaderNodeTexImage")
+                ntex.image = facade[imgkey][1]
+                ntex.interpolation = 'Linear'
+                nmap = nt.nodes.new("ShaderNodeNormalMap")
+                nmap.inputs["Strength"].default_value = 0.92
+                nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+                nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+                otex = nt.nodes.new("ShaderNodeTexImage")
+                otex.image = facade[imgkey][2]
+                otex.interpolation = 'Linear'
+                sep = nt.nodes.new("ShaderNodeSeparateColor")
+                sep.mode = 'RGB'
+                nt.links.new(otex.outputs["Color"], sep.inputs["Color"])
+                nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+                nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+            elif detail == 0 and nstr > 0:
                 hgt = images[imgkey][1]
                 hh, hw = hgt.shape
                 hgt = hgt.reshape(hh // 2, 2, hw // 2, 2).mean(axis=(1, 3))
@@ -691,28 +840,58 @@ def make_materials(detail=0):
                 nmap.inputs["Strength"].default_value = 1.0
                 nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
                 nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+            if detail == 0 and imgkey not in facade and imgkey not in (
+                    "curtain", "burlap", "foliage", "decal", "weathering"):
+                # roughness variation from height and luminance, texel
+                # normalized around 1 so it multiplies the scalar base:
+                # worn low spots sheen, raised dry grain stays matte
+                hgt = images[imgkey][1]; carr = images[imgkey][2]
+                hh, hw = hgt.shape
+                h2 = hgt.reshape(hh // 2, 2, hw // 2, 2).mean(axis=(1, 3))
+                lum = carr[:, :, :3].mean(axis=2)
+                l2 = lum.reshape(hh // 2, 2, hw // 2, 2).mean(axis=(1, 3))
+                dev = (0.52 - h2) * 0.55 + (l2 - 0.55) * 0.35
+                amp = 0.95 if rough < 0.75 else 0.45
+                rarr = np.clip(1.0 + dev * amp, 0.38, 1.0).astype(np.float32)
+                rimg = _img("bk-" + imgkey + "-rough",
+                            np.stack([rarr] * 3, axis=2),
+                            non_color=True, check=False)
+                rtex = nt.nodes.new("ShaderNodeTexImage")
+                rtex.image = rimg
+                rtex.interpolation = 'Linear'
+                nt.links.new(rtex.outputs["Color"], bsdf.inputs["Roughness"])
         else:
             mix = nt.nodes.new("ShaderNodeMixRGB"); mix.blend_type = 'MULTIPLY'
             mix.inputs[0].default_value = 1.0
             mix.inputs[1].default_value = (*col, 1.0)
             nt.links.new(vc.outputs["Color"], mix.inputs[2])
             nt.links.new(mix.outputs["Color"], bsdf.inputs["Base Color"])
+        if name == "Glass":
+            # Dark reflective glazing: deep blue grey base, near mirror
+            # roughness so the environment probe draws the sky streak,
+            # curtain and warm backing stay readable behind it.
+            bsdf.inputs["IOR"].default_value = 1.5
+            try:
+                bsdf.inputs["Specular IOR Level"].default_value = 1.0
+            except Exception:
+                pass
         if emis:
             bsdf.inputs["Emission Color"].default_value = (*emis, 1.0)
             bsdf.inputs["Emission Strength"].default_value = estr
         try:
-            mat.use_backface_culling = name not in ("Glass", "Curtain")
+            mat.use_backface_culling = name not in ("Glass", "Curtain", "GroundDecal",
+                                                    "Weathering")
         except Exception:
             pass
         mats[name] = mat
-    make_materials._cache = (detail, mats)
+    make_materials._cache = ((detail, variant), mats)
     return mats
 
 # ---------------------------------------------------------------- builder
 def C(r, g, b):
     return (r, g, b)
 
-MAT_ALIAS = {"RoofMetal": "Metal", "RoofSlate": "RoofTile", "Sign": "Timber",
+MAT_ALIAS = {"RoofMetal": "MetalRoof", "RoofSlate": "RoofTile", "Sign": "Timber",
              "TimberVert": "Timber", "Terracotta": "Paint",
              "CurtainWarm": "Curtain", "SignPaint": "Paint"}
 # Far LOD folds small detail materials into near neighbors. Vertex tint
@@ -984,8 +1163,66 @@ def wquad(b, side, W, D, pts, mat, tint=(1, 1, 1), ao=1.0, flip=False):
     col = tuple(t * ao for t in tint)
     b._face(xyz, mat, uvs, [col] * len(xyz))
 
+def wquad_uv(b, side, W, D, pts, mat, uvs, tint=(1, 1, 1), ao=1.0):
+    """Wall quad with explicit UVs, for alpha decal crops. pts are
+    (u, n, z) in wall space, winding faces outward."""
+    xyz = [side_point(side, W, D, u, n, z) for u, n, z in pts]
+    if side_flip(side):
+        xyz = [xyz[0], xyz[3], xyz[2], xyz[1]]
+        uvs = [uvs[0], uvs[3], uvs[2], uvs[1]]
+    col = tuple(t * ao for t in tint)
+    b._face(xyz, mat, uvs, [col] * len(xyz))
+
+def weathering(b, side, W, D, u_c, z_top, w, h, tint=(1, 1, 1), seed=0,
+               n_off=0.024):
+    """One alpha weathering quad hanging from z_top. The UV crop is
+    hashed from seed so neighbouring quads never show the same streak
+    pattern. Tint multiplies the stain color: near white is dark grey
+    grime, warm tint is rust, green tint is moss, pale tint is a
+    limewash fade on dark siding."""
+    hv = ((int(seed * 131.7) * 2654435761) % 1000) / 1000.0
+    ua = hv * 0.42
+    uw = 0.46 + 0.12 * (((int(seed * 57.3) * 40503) % 100) / 100.0)
+    if int(seed * 7.1) % 2:
+        ua, uw = ua + uw, -uw  # mirrored crop
+    pts = [(u_c - w / 2, n_off, z_top - h), (u_c + w / 2, n_off, z_top - h),
+           (u_c + w / 2, n_off, z_top), (u_c - w / 2, n_off, z_top)]
+    uvs = [(ua, 0.0), (ua + uw, 0.0), (ua + uw, 1.0), (ua, 1.0)]
+    wquad_uv(b, side, W, D, pts, "Weathering", uvs, tint=tint)
+
+def eave_weathering(b, side, W, D, length, z_top, tint=(1, 1, 1), seed=0,
+                    h=1.15):
+    """Segmented grime band under an eave or canopy line, the large
+    value shape that stops a facade reading as one clean dollhouse
+    plane at frame distance."""
+    n = max(2, int(length / 3.4))
+    for i in range(n):
+        u_c = -length / 2 + (i + 0.5) * length / n
+        weathering(b, side, W, D, u_c, z_top, length / n + 0.35, h,
+                   tint=tint, seed=seed + i * 3.7 + length)
+
+def foundation_weathering(b, side, W, D, length, z_top=1.02,
+                          tint=(0.92, 1.0, 0.88), seed=0):
+    """Splash and moss band rising from the plinth line."""
+    n = max(2, int(length / 3.8))
+    for i in range(n):
+        u_c = -length / 2 + (i + 0.5) * length / n
+        weathering(b, side, W, D, u_c, z_top, length / n + 0.3, z_top,
+                   tint=tint, seed=seed + 40 + i * 5.1 + length, n_off=0.026)
+
+def facade_weathering(b, W, D, wall_top, seed=0, eave_tint=(1, 1, 1),
+                      found_tint=(0.92, 1.0, 0.88), eave_h=1.15,
+                      found_top=1.02):
+    """Eave plus foundation weathering on all four walls."""
+    for i, (side, length) in enumerate((('front', W), ('back', W),
+                                        ('left', D), ('right', D))):
+        eave_weathering(b, side, W, D, length, wall_top - 0.06,
+                        tint=eave_tint, seed=seed + i * 17.3, h=eave_h)
+        foundation_weathering(b, side, W, D, length, z_top=found_top,
+                              tint=found_tint, seed=seed + i * 23.9)
+
 def ground_ao(z):
-    return 0.52 + 0.48 * min(1.0, max(0.0, z) / 1.25)
+    return 0.66 + 0.34 * min(1.0, max(0.0, z) / 1.10)
 
 def wall(b, side, W, D, length, z0, z1, thick, openings, mat, tint=(1, 1, 1),
          siding=False, corrugated=False, detail=0, ao_top_band=True,
@@ -998,7 +1235,7 @@ def wall(b, side, W, D, length, z0, z1, thick, openings, mat, tint=(1, 1, 1),
     band = [z0 + d for d in (0.34, 0.82) if z0 + d < z1 - 0.2] if detail == 0 else []
     band += [z1 - 0.5] if detail == 0 and z1 - 0.5 > z0 + 0.9 else []
     zs = sorted(set([z0, z1] + band + [v for o in openings for v in (o[2], o[3])]))
-    base_tint = tuple(t * 0.55 for t in tint) if siding else tint
+    base_tint = tuple(t * 0.68 for t in tint) if siding else tint
     cells = []
     for i in range(len(xs) - 1):
         for j in range(len(zs) - 1):
@@ -1008,10 +1245,19 @@ def wall(b, side, W, D, length, z0, z1, thick, openings, mat, tint=(1, 1, 1),
             cells.append((xs[i], xs[i + 1], zs[j], zs[j + 1]))
             ao_t = ground_ao(zs[j + 1]); ao_b = ground_ao(zs[j])
             if ao_top_band and zs[j + 1] >= z1 - 0.01:
-                ao_t *= 0.78
+                ao_t *= 0.87
             hv = ((int(cu * 13.7) * 73856093) ^ (int(cz * 17.3) * 19349663)) % 100 / 100.0
-            streak = 0.80 if ((int(cu * 3.1) * 2654435761) % 100) < 16 else 1.0
-            cell_tint = [min(1.0, t * (0.86 + 0.19 * hv) * streak) for t in base_tint]
+            streak = 0.91 if ((int(cu * 3.1) * 2654435761) % 100) < 16 else 1.0
+            # large repaired or faded patch zones, low amplitude so the
+            # facade gains broad value variety without a quilt read
+            patch_hv = ((int((cu + length / 2) / 2.6) * 73856093) ^
+                        (int(cz / 1.9) * 19349663) ^
+                        (len(side) * 83492791)) % 100 / 100.0
+            patch_f = 0.965 + 0.055 * patch_hv
+            patch_warm = 0.99 + 0.03 * patch_hv
+            cell_tint = [min(1.0, t * (0.94 + 0.09 * hv) * streak * patch_f *
+                             (patch_warm if k == 0 else 2.0 - patch_warm))
+                         for k, t in enumerate(base_tint)]
             # foundation damp and moss, strongest at the plinth line
             damp = max(0.0, 1.0 - (cz - z0) / 0.95)
             if damp > 0:
@@ -1040,14 +1286,14 @@ def wall(b, side, W, D, length, z0, z1, thick, openings, mat, tint=(1, 1, 1),
                 if b0 > cur: segs.append((cur, b0))
                 cur = max(cur, b1)
             if cur < length / 2: segs.append((cur, length / 2))
-            row_f = 0.88 + 0.19 * (((int(z * 23.7) * 40503) % 100) / 100.0)
+            row_f = 0.93 + 0.11 * (((int(z * 23.7) * 40503) % 100) / 100.0)
             board_hash = (int(z * 41.3) * 2654435761) % 100
             if board_hash < 6:
                 row_f *= 1.10  # pale replacement board
             elif board_hash < 12:
-                row_f *= 0.80  # dark wet board
+                row_f *= 0.87  # dark wet board
             if z < z0 + row_h * 1.5:
-                row_f *= 0.74  # splash zone
+                row_f *= 0.83  # splash zone
             row_tint = [min(1.0, t * row_f) for t in tint]
             damp = max(0.0, 1.0 - (z + zh / 2 - z0) / 0.95)
             if damp > 0:
@@ -1061,8 +1307,16 @@ def wall(b, side, W, D, length, z0, z1, thick, openings, mat, tint=(1, 1, 1),
             for s0, s1 in segs:
                 if s1 - s0 < 0.03: continue
                 wbox(b, side, W, D, (s0 + s1) / 2, 0.018, z + zh / 2, s1 - s0,
-                     0.045, zh - 0.028, mat, tint=row_tint,
-                     ao=ground_ao(z + zh), ao_bottom=ground_ao(z) * 0.66)
+                     0.045, zh - 0.028, "TimberSiding", tint=row_tint,
+                     ao=ground_ao(z + zh), ao_bottom=ground_ao(z) * 0.85)
+                if detail == 0:
+                    # staggered butt joints so boards end like real siding
+                    jx = s0 + 0.9 + ((int(z * 7.3) * 37) % 5) * 0.48
+                    while jx < s1 - 0.25:
+                        wbox(b, side, W, D, jx, 0.042, z + zh / 2, 0.022,
+                             0.012, zh - 0.04, mat,
+                             tint=tuple(t * 0.52 for t in row_tint), ao=0.85)
+                        jx += 2.4
             z += row_h
     if corrugated:
         for (u0, u1, cz0, cz1) in cells:
@@ -1126,16 +1380,73 @@ def corrugated_patch(b, side, W, D, u0, u1, z0, z1, mat, tint, detail=0,
             color_fn=streak_color)
 
 # ---------------------------------------------------------------- openings
+def shutter_panel(b, side, W, D, u_c, z_bot, w, h, tint, detail=0, n_off=0.045):
+    """One louver shutter panel centered at u_c. Used open beside a
+    window and closed across it; a closed panel is a large value patch
+    that breaks the uniform window grid at frame distance."""
+    for du in (-w / 2 + 0.035, w / 2 - 0.035):
+        wbox(b, side, W, D, u_c + du, n_off, z_bot + h / 2, 0.07, 0.045, h,
+             "Paint", tint=tint, ao=0.92)
+    for dz in (0.05, h - 0.05, h / 2):
+        wbox(b, side, W, D, u_c, n_off, z_bot + dz, w, 0.045, 0.09,
+             "Paint", tint=tint, ao=0.92)
+    if detail == 1:
+        wbox(b, side, W, D, u_c, n_off - 0.012, z_bot + h / 2, w - 0.08, 0.03,
+             h - 0.16, "Paint", tint=tuple(t * 0.94 for t in tint), ao=0.88,
+             uv_swap=True)
+        return
+    nslat = max(6, int(h / 0.11))
+    for i in range(nslat):
+        dz = 0.12 + i * (h - 0.24) / max(1, nslat - 1)
+        if abs(dz - h / 2) < 0.07:
+            continue
+        sf = 0.82 + 0.24 * (((i * 37 + int(u_c * 10)) % 7) / 6.0)
+        slat_tint = tuple(min(1.0, t * sf) for t in tint)
+        wquad(b, side, W, D,
+              [(u_c - (w - 0.1) / 2, n_off + 0.033, z_bot + dz - 0.042),
+               (u_c + (w - 0.1) / 2, n_off + 0.033, z_bot + dz - 0.042),
+               (u_c + (w - 0.1) / 2, n_off - 0.017, z_bot + dz + 0.042),
+               (u_c - (w - 0.1) / 2, n_off - 0.017, z_bot + dz + 0.042)],
+              "Paint", tint=slat_tint, ao=0.88)
+
+def window_awning(b, side, W, D, u_c, z_top, w, tint, detail=0,
+                  striped=False):
+    """Sloped canvas hood over a window or door. Adds a shadow line and
+    a color accent that survives at frame distance. Striped canvas is
+    alternating segment boxes in tint and weathered cream."""
+    aw = w + 0.55
+    nseg = 7 if striped else 1
+    for i in range(nseg):
+        du = -aw / 2 + (i + 0.5) * aw / nseg
+        seg_tint = tint if (not striped or i % 2 == 0) else (0.82, 0.78, 0.70)
+        seg_tint = tuple(t * (0.92 + 0.10 * ((i * 29) % 4) / 3.0)
+                         for t in seg_tint)
+        wbox(b, side, W, D, u_c + du, 0.44, z_top - 0.17, aw / nseg + 0.012,
+             0.98, 0.035, "Burlap", tint=seg_tint, ao=0.94, tilt=0.40)
+    # valance strip hanging at the outer edge
+    wbox(b, side, W, D, u_c, 0.875, z_top - 0.42, aw, 0.03, 0.16,
+         "Burlap", tint=tuple(t * 0.9 for t in tint), ao=0.9)
+    # side brackets
+    for sgn in (-1, 1):
+        wbox(b, side, W, D, u_c + sgn * (aw / 2 - 0.06), 0.30, z_top - 0.42,
+             0.045, 0.72, 0.045, "Metal", tint=(0.30, 0.31, 0.33),
+             ao=0.9, tilt=-0.55)
+
 def window_unit(b, side, W, D, u_c, z_bot, w, h, thick=0.28, detail=0,
-                frame_tint=(0.88, 0.86, 0.80), cols=2, rows=3, backing='curtain',
+                frame_tint=(0.75, 0.73, 0.68), cols=2, rows=3, backing='curtain',
                 shutters=False, shutter_tint=(0.45, 0.55, 0.45), sill=True,
-                lintel=None, flower=False, curtain_tint=None):
+                lintel=None, flower=False, curtain_tint=None,
+                shutter_state=None, awning=None, awning_striped=False,
+                glass_tint=None, curtain_cover=None):
     """Recessed window inside an opening of size w x h at u_c, z_bot."""
     rec = thick - 0.06
     ft = 0.07  # frame width
     # outer trim architrave on wall face
-    trim = [(-w/2 - 0.045, h/2, 0.09, h + 0.18), (w/2 + 0.045, h/2, 0.09, h + 0.18),
-            (0, h + 0.045, w + 0.18, 0.09)] if detail == 0 else []
+    # Architrave at both LODs: at 45 to 55 m the pale trim ring is
+    # what separates a window from a dark hole in the facade, and
+    # dropping it at LOD1 was a dollhouse tell. Three boxes a window.
+    trim = [(-w/2 - 0.06, h/2, 0.12, h + 0.24), (w/2 + 0.06, h/2, 0.12, h + 0.24),
+            (0, h + 0.06, w + 0.24, 0.12)]
     for (du, dz, su, sz) in trim:
         wbox(b, side, W, D, u_c + du, 0.02, z_bot + dz, su, 0.05, sz,
              "Paint", tint=frame_tint, ao=0.95)
@@ -1155,30 +1466,38 @@ def window_unit(b, side, W, D, u_c, z_bot, w, h, thick=0.28, detail=0,
             wbox(b, side, W, D, u_c, -rec, z_bot + dz, w - ft, 0.06, 0.045,
                  "Paint", tint=frame_tint, ao=0.88)
     else:
-        wbox(b, side, W, D, u_c, -rec, z_bot + h / 2, 0.05, 0.06, h - ft,
-             "Paint", tint=frame_tint, ao=0.88)
-        wbox(b, side, W, D, u_c, -rec, z_bot + h / 2, w - ft, 0.06, 0.05,
-             "Paint", tint=frame_tint, ao=0.88)
+        wbox(b, side, W, D, u_c, -rec, z_bot + h / 2, 0.09, 0.06, h - ft,
+             "Paint", tint=frame_tint, ao=0.92)
+        wbox(b, side, W, D, u_c, -rec, z_bot + h / 2, w - ft, 0.06, 0.09,
+             "Paint", tint=frame_tint, ao=0.92)
     # glass
     wquad(b, side, W, D,
           [(u_c - w/2 + 0.03, -rec - 0.035, z_bot + 0.03),
            (u_c + w/2 - 0.03, -rec - 0.035, z_bot + 0.03),
            (u_c + w/2 - 0.03, -rec - 0.035, z_bot + h - 0.03),
            (u_c - w/2 + 0.03, -rec - 0.035, z_bot + h - 0.03)],
-          "Glass", tint=(0.52, 0.64, 0.72), ao=1.0)
+          "Glass", tint=glass_tint or (
+              # per window glass value state: sky reflection, warm
+              # interior, or dark room, so the window grid stops
+              # reading as identical pale rectangles at distance
+              (0.88, 0.94, 1.0) if abs(int(u_c * 11 + z_bot * 5)) % 4 == 0
+              else (0.96, 0.82, 0.62) if abs(int(u_c * 11 + z_bot * 5)) % 4 == 1
+              else (0.42, 0.48, 0.52) if abs(int(u_c * 11 + z_bot * 5)) % 4 == 2
+              else (0.68, 0.76, 0.82)), ao=1.0)
     if curtain_tint is None:
-        palette = [(0.82, 0.77, 0.68), (0.71, 0.75, 0.67), (0.67, 0.72, 0.77),
-                   (0.80, 0.72, 0.62), (0.75, 0.69, 0.65)]
+        palette = [(0.66, 0.58, 0.47), (0.52, 0.60, 0.48), (0.48, 0.56, 0.64),
+                   (0.64, 0.50, 0.40), (0.58, 0.52, 0.46)]
         curtain_tint = palette[abs(int(u_c * 7 + z_bot * 13)) % len(palette)]
         if backing == 'warm':
-            curtain_tint = (0.94, 0.78, 0.58)
+            curtain_tint = (0.97, 0.80, 0.58)
     # backing: curtain sheet with folds, or dark interior panel
     if backing in ('curtain', 'warm'):
         mat = "Curtain"
         # deterministic half drawn curtains: dark room shows beside the
         # fabric so windows do not read as uniform bright rectangles
         draw_hash = abs(int(u_c * 13 + z_bot * 7)) % 10
-        cover = 0.55 if draw_hash < 4 else 1.0
+        cover = curtain_cover if curtain_cover is not None else \
+            (0.55 if draw_hash < 4 else 1.0)
         from_left = draw_hash % 2 == 0
         cw = (w - 0.04) * cover
         u_start = u_c - w/2 + 0.02 if from_left else u_c + w/2 - 0.02 - cw
@@ -1195,10 +1514,10 @@ def window_unit(b, side, W, D, u_c, z_bot, w, h, thick=0.28, detail=0,
         wquad(b, side, W, D,
               [(u_c - w/2, -rec - 0.30, z_bot), (u_c + w/2, -rec - 0.30, z_bot),
                (u_c + w/2, -rec - 0.30, z_bot + h), (u_c - w/2, -rec - 0.30, z_bot + h)],
-              "Metal", tint=(0.10, 0.10, 0.11), ao=1.0)
+              "Metal", tint=(0.17, 0.15, 0.13), ao=1.0)
         def curtain_grad(uu, vv, w=cw, h=h):
             edge = min(uu, w - uu) / max(0.01, w * 0.5)
-            f = (0.52 + 0.48 * min(1.0, edge)) * (0.78 + 0.22 * vv / max(0.01, h))
+            f = (0.64 + 0.36 * min(1.0, edge)) * (0.84 + 0.16 * vv / max(0.01, h))
             return (f, f, f * 0.97)
         b.sheet(origin, U, (0, 0, 1), N, us, [0, h - 0.04],
                 lambda uu: 0.045 * (0.5 + 0.5 * math.sin(uu / max(cw, 0.01) * math.pi * 7)),
@@ -1208,7 +1527,7 @@ def window_unit(b, side, W, D, u_c, z_bot, w, h, thick=0.28, detail=0,
         wquad(b, side, W, D,
               [(u_c - w/2, -rec - 0.16, z_bot), (u_c + w/2, -rec - 0.16, z_bot),
                (u_c + w/2, -rec - 0.16, z_bot + h), (u_c - w/2, -rec - 0.16, z_bot + h)],
-              "Metal", tint=(0.16, 0.17, 0.18), ao=1.0)
+              "Metal", tint=(0.23, 0.24, 0.25), ao=1.0)
     if sill:
         # sloped stone sill protruding past wall face
         cx, cy, cz = side_point(side, W, D, u_c, 0.05, z_bot - 0.045)
@@ -1220,48 +1539,47 @@ def window_unit(b, side, W, D, u_c, z_bot, w, h, thick=0.28, detail=0,
             b.box(cx, cy, cz, 0.30, w + 0.24, 0.09, "Stone",
                   tint=(0.95, 0.93, 0.9), ao=0.92,
                   rot=(0, (-0.10 if side == 'right' else 0.10), 0))
-    if sill and detail == 0 and z_bot > 0.9:
-        # rain drip stain under the sill, broken into two streaks
-        for du, sw in ((-w * 0.22, w * 0.30), (w * 0.20, w * 0.22)):
-            wbox(b, side, W, D, u_c + du, 0.006, z_bot - 0.42, sw, 0.012, 0.76,
-                 "Paint", tint=(0.46, 0.44, 0.40), ao=0.72, ao_bottom=0.97)
+    if sill and z_bot > 0.9:
+        # rain drip stain under the sill, alpha streak decal cropped
+        # per window so no two drips match
+        weathering(b, side, W, D, u_c, z_bot - 0.10, w * 1.25, 0.92,
+                   tint=(1.05, 1.02, 0.98), seed=u_c * 3.1 + z_bot * 7.7,
+                   n_off=0.020)
     if lintel and detail == 0:
         wbox(b, side, W, D, u_c, 0.05, z_bot + h + 0.13, w + 0.42, 0.16, 0.17,
              "Timber", tint=lintel, ao=0.9)
-    if shutters:
-        sw = min(0.46, w * 0.48)
-        for sgn in (-1, 1):
-            side_tint = shutter_tint if sgn < 0 else \
-                tuple(min(1.0, t * 1.14 + 0.03) for t in shutter_tint)
-            su_c = u_c + sgn * (w / 2 + 0.10 + sw / 2)
-            if detail == 1:
-                wbox(b, side, W, D, su_c, 0.035, z_bot + h/2, sw, 0.04, h,
-                     "Paint", tint=side_tint, ao=0.9, uv_swap=True)
-                continue
-            # stiles
-            for du in (-sw/2 + 0.035, sw/2 - 0.035):
-                wbox(b, side, W, D, su_c + du, 0.045, z_bot + h/2, 0.07, 0.045, h,
-                     "Paint", tint=side_tint, ao=0.92)
-            for dz in (0.05, h - 0.05, h/2):
-                wbox(b, side, W, D, su_c, 0.045, z_bot + dz, sw, 0.045, 0.09,
-                     "Paint", tint=side_tint, ao=0.92)
-            if detail == 0:
-                nslat = max(6, int(h / 0.11))
-                for i in range(nslat):
-                    dz = 0.12 + i * (h - 0.24) / max(1, nslat - 1)
-                    if abs(dz - h / 2) < 0.07: continue
-                    sf = 0.82 + 0.24 * (((i * 37 + int(su_c * 10)) % 7) / 6.0)
-                    slat_tint = tuple(min(1.0, t * sf) for t in side_tint)
-                    # louver quad, bottom edge proud so it catches shadow
-                    wquad(b, side, W, D,
-                          [(su_c - (sw - 0.1) / 2, 0.078, z_bot + dz - 0.042),
-                           (su_c + (sw - 0.1) / 2, 0.078, z_bot + dz - 0.042),
-                           (su_c + (sw - 0.1) / 2, 0.028, z_bot + dz + 0.042),
-                           (su_c - (sw - 0.1) / 2, 0.028, z_bot + dz + 0.042)],
-                          "Paint", tint=slat_tint, ao=0.88)
-            else:
-                wbox(b, side, W, D, su_c, 0.03, z_bot + h/2, sw - 0.08, 0.03, h - 0.16,
-                     "Paint", tint=side_tint, ao=0.88, uv_swap=True)
+    if detail == 0:
+        # galvanized drip flashing over the head trim, sloped to throw
+        # water clear of the frame; the shadow line reads at distance
+        wbox(b, side, W, D, u_c, 0.075, z_bot + h + 0.115, w + 0.30, 0.17,
+             0.028, "Metal", tint=(0.42, 0.45, 0.47), ao=0.9, tilt=0.32)
+    if shutters or shutter_state:
+        state = shutter_state or 'open'
+        sw = min(0.54, w * 0.54)
+        if state == 'closed':
+            # two panels meeting at the center, one slightly proud and
+            # paler, as if replaced at a different time
+            pw = w / 2 + 0.09
+            shutter_panel(b, side, W, D, u_c - pw / 2 + 0.01, z_bot, pw, h,
+                          shutter_tint, detail=detail, n_off=0.055)
+            shutter_panel(b, side, W, D, u_c + pw / 2 - 0.01, z_bot, pw, h,
+                          tuple(min(1.0, t * 1.10 + 0.02)
+                                for t in shutter_tint),
+                          detail=detail, n_off=0.068)
+        elif state == 'one':
+            # one panel removed for repair, the other still open
+            shutter_panel(b, side, W, D, u_c - (w / 2 + 0.10 + sw / 2),
+                          z_bot, sw, h, shutter_tint, detail=detail)
+        else:
+            for sgn in (-1, 1):
+                side_tint = shutter_tint if sgn < 0 else \
+                    tuple(min(1.0, t * 1.07 + 0.02) for t in shutter_tint)
+                shutter_panel(b, side, W, D,
+                              u_c + sgn * (w / 2 + 0.10 + sw / 2),
+                              z_bot, sw, h, side_tint, detail=detail)
+    if awning is not None:
+        window_awning(b, side, W, D, u_c, z_bot + h + 0.22, w, awning,
+                      detail=detail, striped=awning_striped)
     if flower and detail == 0:
         flower_box(b, side, W, D, u_c, z_bot - 0.28, w)
 
@@ -1322,7 +1640,7 @@ def ellipsoid(b, cx, cy, cz, rx, ry, rz, mat, tint=(1, 1, 1), seg=10, rings=7,
                     [col] * 4, smooth=True)
 
 def door_unit(b, side, W, D, u_c, z_bot, w, h, thick=0.28, detail=0,
-              tint=(0.24, 0.42, 0.44), frame_tint=(0.88, 0.86, 0.80),
+              tint=(0.24, 0.42, 0.44), frame_tint=(0.75, 0.73, 0.68),
               double=False, glass_top=False, panels=True):
     rec = thick - 0.08
     for (du, dz, su, sz) in [(-w/2 - 0.05, h/2, 0.10, h + 0.1), (w/2 + 0.05, h/2, 0.10, h + 0.1),
@@ -1434,13 +1752,16 @@ def roof_sheet(b, x0, x1, eave_y, eave_z, ridge_y, ridge_z, kind, tint, detail,
         vs.append(slope_len); lifts.append(0.010)
         prof = tile_profile(period, amp)
     else:
-        period, amp, seg_per = 0.1875, 0.038, (3 if detail == 0 else 1)
-        mat = mat or "Metal"
+        period, amp, seg_per = 0.1875, 0.028, (3 if detail == 0 else 1)
+        mat = mat or "MetalRoof"
         vs = [0.0]; lifts = [0.0]
-        v = 1.9
+        v = 0.95
         while detail == 0 and v < slope_len - 0.1:
-            vs += [v - 0.02, v]; lifts += [0.0, 0.010]
-            v += 1.9
+            if abs(v / 1.9 - round(v / 1.9)) < 0.01:
+                vs += [v - 0.02, v]; lifts += [0.0, 0.010]
+            else:
+                vs.append(v); lifts.append(0.004)
+            v += 0.95
         vs.append(slope_len); lifts.append(0.0)
         prof = rib_profile(period, amp)
     steps = max(4, int(round((x1 - x0) / period * seg_per)))
@@ -1454,29 +1775,45 @@ def roof_sheet(b, x0, x1, eave_y, eave_z, ridge_y, ridge_z, kind, tint, detail,
     else:
         origin = (x1, eave_y, eave_z); U = (-1, 0, 0); phase = x1; direction = -1
     def tile_color(uu, vv):
+        # large repair and aged patch zones plus a wet eave band: the
+        # broad value variety a roof needs at frame distance, where
+        # per tile variance only reads as checker noise
+        bx = int((phase + direction * uu + 40.0) / 2.45)
+        bz = int(vv / 1.85)
+        patch_hv = ((bx * 73856093) ^ (bz * 19349663) ^
+                    (int(phase * 3.0) * 83492791)) % 100 / 100.0
+        eave_f = 0.74 + 0.26 * min(1.0, vv / 1.45)
         if kind != 'tile':
             hv = ((int((phase + direction * uu) * 2.1) * 73856093) ^
                   (int(vv * 1.7) * 19349663)) % 100 / 100.0
             col_hv = ((int((phase + direction * uu) * 1.35) * 2654435761) % 100) / 100.0
             if col_hv < 0.16:  # rust streak running down the slope
-                f = 0.60 + 0.20 * hv
-                return (f * 1.10, f * 0.82, f * 0.68)
-            f = 0.82 + 0.24 * hv
+                f = (0.70 + 0.18 * hv) * eave_f
+                return (f * 1.06, f * 0.86, f * 0.74)
+            f = (0.76 + 0.34 * hv) * eave_f
+            if patch_hv < 0.13:  # replaced sheet, cooler and paler
+                return (f * 0.92, f * 0.99, f * 1.06)
+            if patch_hv < 0.24:  # aged sheet, darker and warmer
+                return (f * 0.84, f * 0.78, f * 0.72)
             return (f, f * (0.96 + 0.05 * hv), f * (0.94 + 0.04 * hv))
         col_i = int((phase + direction * uu) / period)
         row_i = int(vv / 0.408)
         hv = ((col_i * 73856093) ^ (row_i * 19349663)) % 100 / 100.0
         col_hv = ((col_i * 2654435761) % 100) / 100.0
         if col_hv < 0.09:  # wet streak column running down the slope
-            f = 0.60 + 0.16 * hv
+            f = (0.70 + 0.14 * hv) * eave_f
             return (f * 0.94, f * 1.02, f * 0.92)
         # moss concentrates on the eave courses where water lingers
-        moss_p = 0.20 if vv < 0.85 else 0.07
+        moss_p = 0.13 if vv < 0.85 else 0.045
         if hv > 1.0 - moss_p:
-            return (0.58, 0.76, 0.54)
+            return (0.54 * eave_f, 0.66 * eave_f, 0.50 * eave_f)
         if hv < 0.04:  # pale replacement tile
-            return (1.10, 1.04, 0.96)
-        f = 0.72 + 0.34 * hv
+            return (1.10 * eave_f, 1.04 * eave_f, 0.96 * eave_f)
+        f = (0.84 + 0.22 * hv) * eave_f
+        if patch_hv < 0.13:  # re-tiled patch, paler and greyer
+            return (f * 1.08, f * 1.04, f * 0.98)
+        if patch_hv < 0.25:  # old patch, darker and browner
+            return (f * 0.74, f * 0.65, f * 0.56)
         return (f, f * (0.92 + 0.10 * hv), f * (0.88 + 0.09 * hv))
     b.sheet(origin, U, (0, vy, vz), (0, ny, nz), us, vs,
             lambda uu: prof(phase + direction * uu), lifts,
@@ -1495,9 +1832,9 @@ def gable_roof(b, W, D, z_eave, rise, ov_x, ov_y, kind, tint, detail=0,
                                 mat=roof_mat)
     roof_sheet(b, x0, x1, ey_b, z_eave, 0, rz, kind, tint, detail, mat=roof_mat)
     # ridge cap: half-round roll + end caps
-    rt = ridge_tint or tuple(min(1, t * 1.05) for t in tint)
-    b.cyl(0, 0, rz + 0.015, 0.15 if kind == 'tile' else 0.11, x1 - x0 - 0.02,
-          roof_mat or ("RoofTile" if kind == 'tile' else "Metal"),
+    rt = ridge_tint or tuple(t * 0.86 for t in tint)
+    b.cyl(0, 0, rz + 0.015, 0.185 if kind == 'tile' else 0.14, x1 - x0 - 0.02,
+          roof_mat or ("RoofTile" if kind == 'tile' else "MetalRoof"),
           axis='x', seg=10, tint=rt)
     if kind == 'tile' and detail == 0:
         # ridge tile segment bumps
@@ -1509,23 +1846,24 @@ def gable_roof(b, W, D, z_eave, rise, ov_x, ov_y, kind, tint, detail=0,
                   tint=tuple(t * 0.92 for t in rt))
     # fascia boards at eaves
     for ey in (ey_f, ey_b):
-        b.box(0, ey + (0.02 if ey > 0 else -0.02), z_eave - 0.055,
-              x1 - x0, 0.045, 0.20, "Timber", tint=fascia_tint, ao=0.9)
+        b.box(0, ey + (0.02 if ey > 0 else -0.02), z_eave - 0.075,
+              x1 - x0, 0.05, 0.28, "Timber",
+              tint=tuple(t * 0.78 for t in fascia_tint), ao=0.86)
         # soffit under overhang
         wy = -D / 2 if ey < 0 else D / 2
         b.quad((-W/2 - ov_x + 0.05, ey, z_eave - 0.10), (W/2 + ov_x - 0.05, ey, z_eave - 0.10),
                (W/2 + ov_x - 0.05, wy, z_eave - 0.10), (-W/2 - ov_x + 0.05, wy, z_eave - 0.10),
-               "Timber", tint=(0.85, 0.78, 0.68), ao=0.62) if ey < 0 else \
+               "Timber", tint=(0.62, 0.55, 0.46), ao=0.50) if ey < 0 else \
         b.quad((W/2 + ov_x - 0.05, ey, z_eave - 0.10), (-W/2 - ov_x + 0.05, ey, z_eave - 0.10),
                (-W/2 - ov_x + 0.05, wy, z_eave - 0.10), (W/2 + ov_x - 0.05, wy, z_eave - 0.10),
-               "Timber", tint=(0.85, 0.78, 0.68), ao=0.62)
+               "Timber", tint=(0.62, 0.55, 0.46), ao=0.50)
     # barge boards on gable ends following slopes
     for sx in (-1, 1):
         for sgn in (-1, 1):
             ey = ey_f if sgn < 0 else ey_b
             my, mz = ey / 2, (z_eave + rz) / 2 - 0.04
-            b.box(sx * (W / 2 + ov_x - 0.035), my, mz, 0.05, slope_len + 0.05, 0.20,
-                  "Timber", tint=fascia_tint, ao=0.92,
+            b.box(sx * (W / 2 + ov_x - 0.035), my, mz, 0.055, slope_len + 0.05, 0.27,
+                  "Timber", tint=tuple(t * 0.80 for t in fascia_tint), ao=0.90,
                   rot=((ang if sgn < 0 else -ang), 0, 0))
     # rafter tails under front and back eaves
     if rafters and detail == 0:
@@ -1561,6 +1899,9 @@ def gable_roof(b, W, D, z_eave, rise, ov_x, ov_y, kind, tint, detail=0,
                               "Metal", tint=(0.28, 0.3, 0.32))
                 b.cyl(dx, wy + sgn * 0.09, 0.16, 0.045, 0.34, "Metal", axis='z',
                       seg=8, tint=(0.32, 0.34, 0.36), rot=(0.55 * sgn, 0, 0))
+                b.box(dx, wy + sgn * 0.30, 0.05, 0.36, 0.55, 0.10, "Stone",
+                      tint=(0.72, 0.70, 0.66), ao=0.88, ao_bottom=0.55,
+                      rot=(0.10 * sgn, 0, 0))
     return rz
 
 def lean_to_roof(b, x0, x1, y_high, z_high, y_low, z_low, kind, tint, detail=0,
@@ -1576,6 +1917,8 @@ def chimney(b, x, y, z_base, z_top, detail=0, w=0.64, mat="Brick", tint=(1, 1, 1
     b.box(x, y, z_base + h / 2, w, w, h, mat, tint=tint, ao=0.95, ao_bottom=0.8)
     b.tapered_box(x, y, z_base + 0.28, w + 0.24, w + 0.24, 0.16, 0.10,
                   "Metal", tint=(0.4, 0.42, 0.44), ao=0.85)
+    b.box(x, y, z_base + 0.46, w + 0.07, w + 0.07, 0.20, "Metal",
+          tint=(0.34, 0.36, 0.38), ao=0.82, ao_bottom=0.66)
     # soot wash below the cap, fading down the stack
     b.box(x, y, z_top - 0.46, w + 0.025, w + 0.025, 0.52, mat,
           tint=tuple(t * 0.62 for t in tint), ao=0.52, ao_bottom=0.96)
@@ -1615,7 +1958,7 @@ def gable_end(b, sx, W, D, z_wall_top, rise, thick, mat, tint, detail=0):
             if sx > 0 else b.quad(outer[j], outer[i], inner[i], inner[j], mat,
                                    tint=tint, ao=0.85)
 
-def round_window(b, side, W, D, u_c, z_c, r, detail=0, frame_tint=(0.88, 0.86, 0.80),
+def round_window(b, side, W, D, u_c, z_c, r, detail=0, frame_tint=(0.75, 0.73, 0.68),
                  backing='warm'):
     seg = 20 if detail == 0 else 12
     # recess ring: torus-like band of quads from wall face to glass
@@ -1640,21 +1983,21 @@ def round_window(b, side, W, D, u_c, z_c, r, detail=0, frame_tint=(0.88, 0.86, 0
         q1 = side_point(side, W, D, u_c + r * math.cos(a1), -0.26, z_c + r * math.sin(a1))
         tri2 = [cb, q0, q1]
         if side_flip(side): tri2 = [cb, q1, q0]
-        warm_tint = (0.94, 0.78, 0.58) if backing == 'warm' else (0.80, 0.76, 0.68)
+        warm_tint = (0.88, 0.71, 0.51) if backing == 'warm' else (0.80, 0.76, 0.68)
         b._face(tri2, "Curtain", [(0.5, 0.5), (0, 0), (1, 0)], [warm_tint] * 3)
     # cross mullions
     wbox(b, side, W, D, u_c, -0.14, z_c, 0.05, 0.05, r * 2 - 0.04, "Paint", tint=frame_tint)
     wbox(b, side, W, D, u_c, -0.14, z_c, r * 2 - 0.04, 0.05, 0.05, "Paint", tint=frame_tint)
 
 def surface_window(b, side, W, D, u_c, z_bot, w, h, detail=0,
-                   frame_tint=(0.88, 0.86, 0.80), backing='warm', cols=2, rows=2):
+                   frame_tint=(0.75, 0.73, 0.68), backing='warm', cols=2, rows=2):
     """Window applied on a solid gable face with a deep housing frame."""
     # housing cheeks
     for (du, dz, su, sz) in [(-w/2 - 0.04, h/2, 0.09, h + 0.16), (w/2 + 0.04, h/2, 0.09, h + 0.16),
                              (0, h + 0.04, w + 0.16, 0.09), (0, -0.04, w + 0.16, 0.09)]:
         wbox(b, side, W, D, u_c + du, 0.09, z_bot + dz, su, 0.20, sz,
              "Paint", tint=frame_tint, ao=0.92)
-    warm_tint = (0.94, 0.78, 0.58) if backing == 'warm' else (0.80, 0.76, 0.68)
+    warm_tint = (0.88, 0.71, 0.51) if backing == 'warm' else (0.80, 0.76, 0.68)
     wquad(b, side, W, D,
           [(u_c - w/2, 0.015, z_bot), (u_c + w/2, 0.015, z_bot),
            (u_c + w/2, 0.015, z_bot + h), (u_c - w/2, 0.015, z_bot + h)],
@@ -1843,7 +2186,54 @@ def sack(b, x, y, z, rot=0.0, tint=(1, 1, 1), scale=1.0, detail=0):
     b.box(px, py, z + 0.26 * scale, 0.20 * scale, 0.20 * scale, 0.16 * scale,
           "Burlap", tint=tuple(t * 0.72 for t in tint), rot=(0, 0, seed + 3.6))
 
-def fence_run(b, x0, y0, x1, y1, detail=0, tint=(0.86, 0.83, 0.79), h=1.05):
+def fence_run(b, x0, y0, x1, y1, detail=0, tint=(0.74, 0.70, 0.64), h=1.05,
+              style='picket'):
+    if style == 'hedge':
+        # clipped hedge row: irregular foliage masses over a low timber
+        # edge, reads as a dark green band at distance
+        length = math.hypot(x1 - x0, y1 - y0)
+        rng = random.Random(int(x0 * 43 + y0 * 61 + x1 * 19))
+        b.box((x0 + x1) / 2, (y0 + y1) / 2, 0.10, length, 0.10, 0.20,
+              "Timber", tint=(0.42, 0.36, 0.29), ao=0.9, ao_bottom=0.6,
+              rot=(0, 0, math.atan2(y1 - y0, x1 - x0)))
+        n = max(2, int(length / 0.58))
+        for i in range(n):
+            t = (i + 0.5) / n
+            px = x0 + (x1 - x0) * t + rng.uniform(-0.05, 0.05)
+            py = y0 + (y1 - y0) * t + rng.uniform(-0.05, 0.05)
+            r = rng.uniform(0.40, 0.55)
+            ellipsoid(b, px, py, h * 0.52, r * 1.25, r * 0.82, r * 0.95,
+                      "Foliage",
+                      tint=(rng.uniform(0.52, 0.72), rng.uniform(0.70, 0.92),
+                            rng.uniform(0.48, 0.66)),
+                      seg=9 if detail == 0 else 6,
+                      rings=6 if detail == 0 else 4,
+                      jitter=0.36, seed=rng.uniform(0, 6.28))
+        return
+    if style == 'stone':
+        # low rubble stone wall with cap stones and gate posts
+        length = math.hypot(x1 - x0, y1 - y0)
+        ang = math.atan2(y1 - y0, x1 - x0)
+        rng = random.Random(int(x0 * 37 + y0 * 53 + x1 * 11))
+        n = max(2, int(length / 1.35))
+        for i in range(n):
+            t = (i + 0.5) / n
+            px, py = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+            seg_len = length / n
+            tone = rng.uniform(0.82, 1.0)
+            b.box(px, py, h * 0.30, seg_len + 0.03, 0.34, h * 0.60,
+                  "Stone", tint=(0.84 * tone, 0.82 * tone, 0.78 * tone),
+                  ao=0.92, ao_bottom=0.55, rot=(0, 0, ang))
+            b.box(px, py, h * 0.60 + 0.045, seg_len * 0.92, 0.42, 0.09,
+                  "Stone", tint=(0.90 * tone, 0.88 * tone, 0.84 * tone),
+                  ao=0.95, rot=(rng.uniform(-0.02, 0.02),
+                                rng.uniform(-0.02, 0.02), ang))
+        for (px, py) in ((x0, y0), (x1, y1)):
+            b.box(px, py, h * 0.55, 0.34, 0.34, h * 1.1, "Stone",
+                  tint=(0.86, 0.84, 0.80), ao=0.92, ao_bottom=0.6)
+            b.tapered_box(px, py, h * 1.1 + 0.06, 0.46, 0.46, 0.12, 0.10,
+                          "Stone", tint=(0.90, 0.88, 0.84), ao=0.95)
+        return
     length = math.hypot(x1 - x0, y1 - y0)
     ang = math.atan2(y1 - y0, x1 - x0)
     ux, uy = math.cos(ang), math.sin(ang)
@@ -1860,7 +2250,8 @@ def fence_run(b, x0, y0, x1, y1, detail=0, tint=(0.86, 0.83, 0.79), h=1.05):
               uv_swap=True)
         b.tapered_box(px, py, ph + 0.08, 0.16, 0.16, 0.07, 0.05, "Timber",
                       tint=ptint, ao=0.95)
-    for rz in (0.32, h - 0.22):
+    for rz in ((0.30, h * 0.55, h - 0.16) if style == 'rail'
+               else (0.32, h - 0.22)):
         for i in range(npost - 1):
             t0, t1 = i / (npost - 1), (i + 1) / (npost - 1)
             mx = x0 + (x1 - x0) * (t0 + t1) / 2 - uy * 0.045
@@ -1870,7 +2261,9 @@ def fence_run(b, x0, y0, x1, y1, detail=0, tint=(0.86, 0.83, 0.79), h=1.05):
             b.box(mx, my, rz + rng.uniform(-0.022, 0.022), seg_len + 0.04, 0.04, 0.11,
                   "Timber", tint=rtint, ao=0.9,
                   rot=(rng.uniform(-0.01, 0.01), rng.uniform(-0.018, 0.018), ang))
-    spacing = 0.19 if detail == 0 else 0.55
+    if style == 'rail':
+        return
+    spacing = 0.19 if detail == 0 else 0.42
     n = int(length / spacing)
     for i in range(n):
         if detail == 0 and rng.random() < 0.028:
@@ -1886,7 +2279,7 @@ def fence_run(b, x0, y0, x1, y1, detail=0, tint=(0.86, 0.83, 0.79), h=1.05):
         else:
             ptint = tuple(min(1.0, c * rng.uniform(0.80, 1.06)) for c in tint)
         lean = rng.uniform(-0.045, 0.045) if rng.random() < 0.16 else rng.uniform(-0.015, 0.015)
-        b.box(px, py, ph / 2, 0.115, 0.035, ph, "Timber", tint=ptint,
+        b.box(px, py, ph / 2, 0.135, 0.04, ph, "Timber", tint=ptint,
               ao=0.94, ao_bottom=0.50,
               rot=(rng.uniform(-0.03, 0.03), lean,
                    ang + rng.uniform(-0.02, 0.02)), uv_swap=True)
@@ -1906,17 +2299,17 @@ def path_stones(b, x0, y0, x1, y1, detail=0, w=0.85):
     length = math.hypot(x1 - x0, y1 - y0)
     ang = math.atan2(y1 - y0, x1 - x0)
     rng = random.Random(int(x0 * 17 + y0 * 29 + x1 * 7))
-    # worn dirt bed showing between and around the stones
-    b.box((x0 + x1) / 2, (y0 + y1) / 2, 0.012, length + 0.5, w + 0.55, 0.025,
-          "Concrete", tint=(0.58, 0.52, 0.44), ao=0.92, rot=(0, 0, ang))
+    # worn dirt bed fading into the ground, no slab edge
+    contact_decal(b, (x0 + x1) / 2, (y0 + y1) / 2, length + 1.1, w + 1.15,
+                  z=0.014, rot=ang)
     n = max(2, int(length / (0.72 if detail == 0 else 1.1)))
     for i in range(n):
         t = (i + 0.5) / n
         px = x0 + (x1 - x0) * t + rng.uniform(-0.07, 0.07)
         py = y0 + (y1 - y0) * t + rng.uniform(-0.07, 0.07)
-        tone = rng.uniform(0.85, 1.08)
-        b.box(px, py, 0.038, w * rng.uniform(0.82, 1.08), rng.uniform(0.48, 0.64),
-              0.075, "Stone", tint=(0.84 * tone, 0.82 * tone, 0.77 * tone),
+        tone = rng.uniform(0.82, 1.02)
+        b.box(px, py, 0.042, w * rng.uniform(0.95, 1.22), rng.uniform(0.56, 0.74),
+              0.075, "Stone", tint=(0.78 * tone, 0.76 * tone, 0.71 * tone),
               ao=0.9, ao_bottom=0.6,
               rot=(rng.uniform(-0.03, 0.03), rng.uniform(-0.03, 0.03),
                    ang + math.pi / 2 + rng.uniform(-0.09, 0.09)))
@@ -1957,6 +2350,150 @@ def wood_pile(b, x, y, z, rot=0.0, rows=4, length=1.5, detail=0):
         px, py = x - dy * s, y + dy * c
         b.box(px, py, z + 0.5, 0.08, 0.08, 1.05, "Timber", tint=(0.4, 0.32, 0.24),
               rot=(0, 0, rot))
+
+def antenna(b, x, y, z_base, h=1.7, rot=0.0):
+    """Roof television antenna, original. A thin silhouette break on
+    the ridge line that reads lived in at frame distance."""
+    b.cyl(x, y, z_base + h / 2, 0.022, h, "Metal", axis='z', seg=6,
+          tint=(0.34, 0.35, 0.37), ao=0.9)
+    c, sn = math.cos(rot), math.sin(rot)
+    for i, (dz, arm) in enumerate(((h - 0.12, 0.95), (h - 0.42, 0.78),
+                                   (h - 0.72, 0.60))):
+        b.box(x, y, z_base + dz, arm, 0.025, 0.025, "Metal",
+              tint=(0.38, 0.39, 0.41), rot=(0, 0, rot))
+        for t in (-0.42, -0.21, 0.0, 0.21, 0.42):
+            px = x + t * arm * c
+            py = y + t * arm * sn
+            b.box(px, py, z_base + dz, 0.018, 0.30 - i * 0.05, 0.018,
+                  "Metal", tint=(0.40, 0.41, 0.43), rot=(0, 0, rot))
+
+def garden_beds(b, cx, cy, rot=0.0, beds=2, detail=0, seed=5):
+    """Raised crop beds: soil, timber edging, crop rows and stakes.
+    Yard composition that differs per variant instead of one shrub
+    strip repeated on every house."""
+    rng = random.Random(seed * 97 + int(cx * 13))
+    c, sn = math.cos(rot), math.sin(rot)
+    def P(dx, dy):
+        return (cx + dx * c - dy * sn, cy + dx * sn + dy * c)
+    for bi in range(beds):
+        dy0 = (bi - (beds - 1) / 2) * 1.25
+        bx, by = P(0, dy0)
+        b.box(bx, by, 0.19, 2.9, 1.08, 0.38, "Timber",
+              tint=(0.48, 0.39, 0.30), ao=0.9, ao_bottom=0.62,
+              rot=(0, 0, rot))
+        b.box(bx, by, 0.34, 2.44, 0.80, 0.08, "Concrete",
+              tint=(0.30, 0.25, 0.19), ao=0.92, rot=(0, 0, rot))
+        for row in (-0.22, 0.22):
+            n = 6 if detail == 0 else 4
+            for i in range(n):
+                dx = -1.05 + i * (2.1 / max(1, n - 1)) + rng.uniform(-0.05, 0.05)
+                px, py = P(dx, dy0 + row + rng.uniform(-0.04, 0.04))
+                r = rng.uniform(0.20, 0.30)
+                ellipsoid(b, px, py, 0.46, r * 1.15, r, r * 0.8, "Foliage",
+                          tint=(rng.uniform(0.62, 0.92),
+                                rng.uniform(0.88, 1.12),
+                                rng.uniform(0.55, 0.80)),
+                          seg=8 if detail == 0 else 6,
+                          rings=5 if detail == 0 else 4,
+                          jitter=0.38, seed=rng.uniform(0, 6.28))
+        for dx in (-1.15, 0.0, 1.15):
+            px, py = P(dx, dy0 - 0.34)
+            b.box(px, py, 0.62, 0.045, 0.045, 0.85, "Timber",
+                  tint=(0.52, 0.43, 0.33), ao=0.9, ao_bottom=0.7,
+                  rot=(0, rng.uniform(-0.05, 0.05), rot))
+
+def laundry_line(b, x0, y0, x1, y1, z=2.05, detail=0, seed=9):
+    """Clothes line with muted cloth panels. Strong lived in read at
+    distance, all original, no logos or text."""
+    rng = random.Random(seed * 61 + int(x0 * 7))
+    for (px, py) in ((x0, y0), (x1, y1)):
+        b.box(px, py, z / 2, 0.09, 0.09, z + 0.25, "Timber",
+              tint=(0.46, 0.38, 0.30), ao=0.92, ao_bottom=0.62)
+        b.box(px, py, z + 0.16, 0.55, 0.06, 0.06, "Timber",
+              tint=(0.46, 0.38, 0.30), rot=(0, 0, math.atan2(y1 - y0, x1 - x0)))
+    length = math.hypot(x1 - x0, y1 - y0)
+    ang = math.atan2(y1 - y0, x1 - x0)
+    b.box((x0 + x1) / 2, (y0 + y1) / 2, z + 0.12, length, 0.018, 0.018,
+          "Metal", tint=(0.55, 0.55, 0.55), rot=(0, 0, ang))
+    cloth_tints = [(0.84, 0.82, 0.76), (0.58, 0.66, 0.74), (0.72, 0.52, 0.44),
+                   (0.66, 0.72, 0.60), (0.80, 0.74, 0.64)]
+    n = 4 if detail == 0 else 3
+    for i in range(n):
+        t = 0.16 + 0.68 * i / max(1, n - 1)
+        px = x0 + (x1 - x0) * t
+        py = y0 + (y1 - y0) * t
+        cw = rng.uniform(0.62, 0.92)
+        ch = rng.uniform(0.75, 1.10)
+        b.box(px, py, z + 0.10 - ch / 2, cw, 0.028, ch, "Burlap",
+              tint=cloth_tints[(i + seed) % len(cloth_tints)], ao=0.96,
+              ao_bottom=0.86,
+              rot=(rng.uniform(-0.05, 0.05), rng.uniform(-0.04, 0.04), ang))
+
+def surface_door(b, side, W, D, u_c, z_bot, w, h, tint, detail=0,
+                 frame_tint=(0.75, 0.73, 0.68)):
+    """Door applied proud of a solid annex wall, with frame, panels,
+    handle and threshold. For annexes whose wall is a solid box."""
+    for (du, dz, su, sz) in [(-w/2 - 0.05, h/2, 0.10, h + 0.1),
+                             (w/2 + 0.05, h/2, 0.10, h + 0.1),
+                             (0, h + 0.05, w + 0.2, 0.10)]:
+        wbox(b, side, W, D, u_c + du, 0.05, z_bot + dz, su, 0.10, sz,
+             "Paint", tint=frame_tint, ao=0.95)
+    wbox(b, side, W, D, u_c, 0.045, z_bot + h / 2, w, 0.07, h,
+         "DoorPaint", tint=tint, ao=0.94, ao_bottom=0.78)
+    if detail == 0:
+        for (pz, ph) in [(h * 0.72, h * 0.34), (h * 0.30, h * 0.40)]:
+            pw = w - 0.30
+            for (pdu, pdz, psu, psz) in [(-pw/2, 0, 0.05, ph), (pw/2, 0, 0.05, ph),
+                                         (0, ph/2, pw, 0.05), (0, -ph/2, pw, 0.05)]:
+                wbox(b, side, W, D, u_c + pdu, 0.09, z_bot + pz + pdz,
+                     psu, 0.025, psz, "DoorPaint",
+                     tint=tuple(min(1.0, t * 1.09) for t in tint), ao=0.96)
+    hx, hy, hz = side_point(side, W, D, u_c + w / 2 - 0.14, 0.13, z_bot + 1.02)
+    ellipsoid(b, hx, hy, hz, 0.045, 0.045, 0.045, "Metal",
+              tint=(0.9, 0.75, 0.42), seg=8, rings=6)
+    wbox(b, side, W, D, u_c, 0.10, z_bot - 0.03, w + 0.16, 0.34, 0.07,
+         "Stone", tint=(0.9, 0.88, 0.85), ao=0.9)
+
+def side_annex(b, sx, W, y0, y1, height, wall_mat, wall_tint, roof_kind,
+               roof_tint, detail=0, door_tint=(0.40, 0.32, 0.24),
+               depth=2.3, seed=3):
+    """Lean-to annex against a gable side wall. The asymmetric mass is
+    the cheapest honest silhouette break between variant houses: one
+    placement has a store or workshop wing, the next does not."""
+    x_in = sx * W / 2
+    x_out = sx * (W / 2 + depth)
+    cx = (x_in + x_out) / 2
+    cy = (y0 + y1) / 2
+    dy = y1 - y0
+    # plinth and walls: outer wall, front and back end walls
+    b.box(cx, cy, 0.25, depth + 0.24, dy + 0.24, 0.5, "Stone",
+          tint=(0.86, 0.84, 0.80), ao=0.94, ao_bottom=0.55)
+    b.box(x_out - sx * 0.13, cy, height / 2 + 0.25, 0.26, dy, height,
+          wall_mat, tint=wall_tint, ao=0.96, ao_bottom=0.72)
+    for ey in (y0 + 0.13, y1 - 0.13):
+        b.box(cx, ey, height / 2 + 0.25, depth, 0.26, height,
+              wall_mat, tint=tuple(t * 0.97 for t in wall_tint),
+              ao=0.96, ao_bottom=0.72)
+    # sloped roof slab falling away from the main wall, with fascia
+    roof_mat = "RoofTile" if roof_kind == 'tile' else "Metal"
+    b.box(cx + sx * 0.12, cy, height + 0.52, depth + 0.85, dy + 0.55, 0.13,
+          roof_mat, tint=roof_tint, ao=0.98, rot=(0, sx * 0.30, 0))
+    b.box(x_out + sx * 0.42, cy, height + 0.16, 0.06, dy + 0.55, 0.20,
+          "Timber", tint=(0.40, 0.32, 0.25), ao=0.9)
+    b.cyl(x_out + sx * 0.50, cy, height + 0.02, 0.06, dy + 0.45, "Metal",
+          axis='y', seg=8, tint=(0.34, 0.36, 0.38))
+    # door on the outer wall, window on the front end wall
+    fake_W = 2 * (W / 2 + depth)
+    side = 'right' if sx > 0 else 'left'
+    surface_door(b, side, fake_W, dy, cy - dy * 0.18, 0.5, 0.95, 2.05,
+                 door_tint, detail=detail)
+    fake_D = -2 * y0
+    surface_window(b, 'front', 10.0, fake_D, cx, 1.35, 0.85, 1.05,
+                   detail=detail, backing='curtain', cols=2, rows=2)
+    weathering(b, side, fake_W, dy, cy, height + 0.18, dy * 0.92, 1.0,
+               tint=(1.0, 1.0, 0.96), seed=seed * 3.3)
+    contact_decal(b, cx + sx * 0.4, cy, depth + 2.6, dy + 2.2, z=0.014)
+    return x_out
 
 def bollard(b, x, y, tint=(0.30, 0.34, 0.36)):
     b.cyl(x, y, 0.42, 0.11, 0.84, "Metal", axis='z', seg=10, tint=tint, ao=0.92)
@@ -2039,12 +2576,43 @@ def steps(b, x, y, z_top, w, n=3, run=0.34, mat="Stone", tint=(0.92, 0.9, 0.86),
         b.box(x, cy, h / 2, w, run + 0.04, h, mat, tint=tint,
               ao=0.92, ao_bottom=0.7)
 
+def contact_decal(b, cx, cy, sx, sy, z=0.016, rot=0.0):
+    """Alpha contact shadow quad, UV 0..1 across the soft blob texture."""
+    c, sn = math.cos(rot), math.sin(rot)
+    pts = []
+    for dx, dy in ((-sx/2, -sy/2), (sx/2, -sy/2), (sx/2, sy/2), (-sx/2, sy/2)):
+        pts.append((cx + dx * c - dy * sn, cy + dx * sn + dy * c, z))
+    b._face(pts, "GroundDecal", [(0, 0), (1, 0), (1, 1), (0, 1)],
+            [(1, 1, 1)] * 4)
+
+def vine(b, x, y, z0, z1, detail=0, lean=0.0):
+    """Climbing vine flattened against a front wall at y, stems plus
+    muted leaf masses, denser low where it is rooted."""
+    rng = random.Random(int(x * 41 + z1 * 13))
+    n = 14 if detail == 0 else 5
+    for i in range(n):
+        t = i / max(1, n - 1)
+        z = z0 + (z1 - z0) * t + rng.uniform(-0.10, 0.10)
+        r = 0.46 * (1.0 - 0.40 * t) * rng.uniform(0.75, 1.25)
+        ellipsoid(b, x + lean * t + rng.uniform(-0.36, 0.36), y, z,
+                  r * 1.30, 0.12, r * 0.72, "Foliage",
+                  tint=(rng.uniform(0.48, 0.68), rng.uniform(0.64, 0.86),
+                        rng.uniform(0.44, 0.60)),
+                  seg=9 if detail == 0 else 6, rings=6 if detail == 0 else 4,
+                  jitter=0.44, seed=rng.uniform(0, 6.28))
+    if detail == 0:
+        for dx in (-0.18, 0.05, 0.24):
+            b.cyl(x + dx, y + 0.05, (z0 + z1) / 2, 0.022, z1 - z0, "Timber",
+                  axis='z', seg=6, tint=(0.36, 0.30, 0.22),
+                  rot=(0, lean * 0.18, 0))
+
 def plinth(b, W, D, h, mat="Stone", tint=(0.95, 0.93, 0.9), over=0.16):
     # packed dirt contact strip grounding the building, broken edge so it
     # never reads as a placed slab: main strip plus rotated satellite
     # patches and scattered stones along the front and sides
+    contact_decal(b, 0, 0, W + 3.1, D + 3.1, z=0.016)
     b.box(0, 0, 0.022, W + 0.95, D + 0.95, 0.045, "Concrete",
-          tint=(0.50, 0.45, 0.38), ao=0.92, ao_bottom=0.74)
+          tint=(0.40, 0.36, 0.30), ao=0.90, ao_bottom=0.68)
     rng = random.Random(int(W * 31 + D * 17))
     for i in range(7):
         side = i % 4
@@ -2075,18 +2643,41 @@ def plinth(b, W, D, h, mat="Stone", tint=(0.95, 0.93, 0.9), over=0.16):
                                (-W / 2 - over - 0.012, 0, 0.035, D + over * 2),
                                (W / 2 + over + 0.012, 0, 0.035, D + over * 2)]:
         b.box(mx, my, 0.09, msx, msy, 0.18, "Foliage",
-              tint=(0.62, 0.78, 0.58), ao=0.72, ao_bottom=0.45)
+              tint=(0.54, 0.66, 0.50), ao=0.72, ao_bottom=0.45)
     b.tapered_box(0, 0, h + 0.035, W + over * 2 + 0.1, D + over * 2 + 0.1, 0.09,
                   0.07, mat, tint=tuple(min(1, t * 1.04) for t in tint), ao=0.97)
     # interior floor + ceiling closure
     b.box(0, 0, h - 0.02, W - 0.05, D - 0.05, 0.08, "Timber", tint=(0.4, 0.33, 0.27))
 
-def corner_posts(b, W, D, z0, z1, size=0.20, tint=(0.42, 0.32, 0.24), mat="Timber"):
+def corner_posts(b, W, D, z0, z1, size=0.24, tint=(0.42, 0.32, 0.24), mat="Timber"):
     for sx in (-1, 1):
         for sy in (-1, 1):
             b.box(sx * (W / 2 - size / 2 + 0.035), sy * (D / 2 - size / 2 + 0.035),
                   (z0 + z1) / 2, size, size, z1 - z0, mat, tint=tint,
                   ao=0.95, ao_bottom=0.66, uv_swap=True)
+
+def stone_quoins(b, W, D, z0, z1, detail=0):
+    """Alternating long and short dressed stone corner blocks, proud
+    of the plaster by 0.03 m. Masonry cue that breaks the clean box
+    corner read; LOD1 keeps the corner post only."""
+    if detail:
+        return
+    z = z0
+    i = 0
+    while z < z1 - 0.18:
+        zh = min(0.34, z1 - z)
+        long_x = i % 2 == 0
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                lx = 0.52 if long_x else 0.34
+                ly = 0.34 if long_x else 0.52
+                b.box(sx * (W / 2 - lx / 2 + 0.03),
+                      sy * (D / 2 - ly / 2 + 0.03), z + zh / 2,
+                      lx, ly, zh - 0.025, "Stone",
+                      tint=(0.92, 0.90, 0.86) if i % 2 else (0.84, 0.82, 0.78),
+                      ao=0.94, ao_bottom=0.80)
+        z += zh
+        i += 1
 
 def beam_band(b, W, D, z, h=0.22, tint=(0.42, 0.32, 0.24), proud=0.045, mat="Timber", detail=0):
     def seg_tint(i):
@@ -2146,30 +2737,33 @@ def roller_door(b, side, W, D, u_c, z_bot, w, h, detail=0, tint=(0.54, 0.59, 0.6
         wbox(b, side, W, D, u_c + sgn * (w / 2 - 0.35), 0.16, z_bot - 0.42,
              0.42, 0.18, 0.55, "Metal", tint=(0.13, 0.13, 0.14), ao=0.85)
 
-def build_warehouse(detail=0):
+def build_warehouse(detail=0, variant=0):
+    # variant 0 Karang Harbor teal, 1 North Dock warm grey brown with
+    # side store annex, different bay numbers and roundel letter
     b = Builder(detail)
     W, D = 18.0, 10.0
     wall_top = 5.6
     plinth(b, W, D, 0.55, mat="Concrete", tint=(0.86, 0.86, 0.84), over=0.22)
-    tint = (0.43, 0.58, 0.56)
+    tint = ((0.63, 0.79, 0.75), (0.81, 0.71, 0.63))[variant]
+    roof_tint = ((0.62, 0.72, 0.72), (0.70, 0.66, 0.62))[variant]
     doors = [-5.7, 0.0, 5.7]
     front_open = [(u - 1.7, u + 1.7, 1.15, 4.30) for u in doors]
     front_open.append((7.95 - 0.52, 7.95 + 0.52, 1.15, 3.30))  # personnel
     cler = [-7.6, -4.55, -1.5, 1.5, 4.55, 7.6]
     front_open += [(u - 0.75, u + 0.75, 4.72, 5.38) for u in cler]
-    wall(b, 'front', W, D, W, 0.55, wall_top, 0.30, front_open, "Metal",
+    wall(b, 'front', W, D, W, 0.55, wall_top, 0.30, front_open, "MetalRoof",
          tint=tint, corrugated=True, detail=detail,
-         shade_top=4.35, shade_factor=0.74)
+         shade_top=4.35, shade_factor=0.84)
     back_open = [(-1.7, 1.7, 1.15, 4.30), (-6.2, -5.1, 1.15, 3.3)]
     back_open += [(u - 0.75, u + 0.75, 4.72, 5.38) for u in cler]
     back_open += [(u - 0.7, u + 0.7, 2.5, 3.9) for u in (-7.6, 4.2, 7.4)]
-    wall(b, 'back', W, D, W, 0.55, wall_top, 0.30, back_open, "Metal",
+    wall(b, 'back', W, D, W, 0.55, wall_top, 0.30, back_open, "MetalRoof",
          tint=tuple(t * 0.94 for t in tint), corrugated=True, detail=detail)
     for side in ('left', 'right'):
         side_open = [(u - 0.72, u + 0.72, 2.55, 4.05) for u in (-2.6, 2.6)]
         if side == 'right':
             side_open.append((-0.55, 0.55, 0.55, 2.75))
-        wall(b, side, W, D, D, 0.55, wall_top, 0.30, side_open, "Metal",
+        wall(b, side, W, D, D, 0.55, wall_top, 0.30, side_open, "MetalRoof",
              tint=tuple(t * 0.97 for t in tint), corrugated=True, detail=detail)
         for u in (-2.6, 2.6):
             window_unit(b, side, W, D, u, 2.55, 1.44, 1.5, thick=0.30, detail=detail,
@@ -2197,7 +2791,9 @@ def build_warehouse(detail=0):
     for u in cler:
         window_unit(b, 'front', W, D, u, 4.72, 1.5, 0.66, thick=0.30, detail=detail,
                     frame_tint=(0.34, 0.40, 0.42), cols=3, rows=1,
-                    backing='warm' if u in (-1.5, 4.55) else 'dark', sill=False)
+                    backing='warm' if u in ((-1.5, 4.55) if variant == 0
+                                            else (-4.55, 1.5, 7.6))
+                    else 'dark', sill=False)
         window_unit(b, 'back', W, D, u, 4.72, 1.5, 0.66, thick=0.30, detail=detail,
                     frame_tint=(0.34, 0.40, 0.42), cols=3, rows=1, backing='dark',
                     sill=False)
@@ -2213,10 +2809,30 @@ def build_warehouse(detail=0):
     for sx in (-1, 1):
         gable_end(b, sx, W, D, wall_top, rise, 0.30, "Metal",
                   tuple(t * 0.96 for t in tint), detail)
-    gable_roof(b, W, D, wall_top, rise, 0.55, 0.60, 'metal', (0.40, 0.50, 0.50),
+    gable_roof(b, W, D, wall_top, rise, 0.55, 0.60, 'metal', roof_tint,
                detail=detail, fascia_tint=(0.28, 0.36, 0.36), rafters=False)
+    if variant == 1:
+        # storage silo beside the east gable: vertical silhouette break
+        # no other warehouse placement has
+        sx_, sy_ = W / 2 + 2.35, 2.9
+        for dx in (-0.78, 0.78):
+            for dy in (-0.78, 0.78):
+                b.box(sx_ + dx, sy_ + dy, 0.85, 0.14, 0.14, 1.7, "Metal",
+                      tint=(0.34, 0.36, 0.38), ao=0.9, ao_bottom=0.65)
+        b.cyl(sx_, sy_, 1.7 + 1.9, 1.12, 3.8, "Metal", axis='z', seg=18,
+              tint=(0.62, 0.60, 0.56), ao=0.96)
+        for rz in (2.6, 3.7, 4.8):
+            b.cyl(sx_, sy_, rz, 1.16, 0.09, "Metal", axis='z', seg=18,
+                  tint=(0.48, 0.46, 0.43), ao=0.92)
+        b.cyl(sx_, sy_, 5.85, 1.18, 0.72, "Metal", axis='z', seg=18,
+              tint=(0.50, 0.44, 0.40), r_top=0.18)
+        b.cyl(sx_, sy_, 1.55, 0.55, 0.65, "Metal", axis='z', seg=14,
+              tint=(0.52, 0.50, 0.47), r_top=1.05)
+        b.cyl(sx_ - 1.25, sy_, 3.4, 0.09, 3.4, "Metal", axis='x', seg=8,
+              tint=(0.40, 0.42, 0.44), rot=(0, 0.5, 0))
+        contact_decal(b, sx_, sy_, 4.6, 4.6, z=0.014)
     # roof turbine vents
-    for vx in (-4.6, 4.6):
+    for vx in ((-4.6, 4.6) if variant == 0 else (-6.2, 0.0, 6.2)):
         vy, vz = -1.35, wall_top + rise - 1.35 / (D / 2 + 0.6) * rise
         b.cyl(vx, vy, vz + 0.18, 0.30, 0.62, "Metal", axis='z', seg=10,
               tint=(0.55, 0.60, 0.61), ao=0.92)
@@ -2243,7 +2859,8 @@ def build_warehouse(detail=0):
     b.prism_xz([(-12.3, 0.02), (-8.7, 1.15), (-8.7, 0.02)], -6.8, -5.3,
                "Concrete", tint=(0.83, 0.83, 0.81), ao=0.92)
     lean_to_roof(b, -8.95, 8.95, -4.95, 4.78, -7.25, 4.34, 'metal',
-                 (0.38, 0.49, 0.48), detail=detail, fascia_tint=(0.26, 0.35, 0.35))
+                 tuple(t * 0.96 for t in roof_tint), detail=detail,
+                 fascia_tint=(0.26, 0.35, 0.35))
     for px in (-8.4, -4.2, 0.0, 4.2, 8.4):
         b.box(px, -6.95, (1.15 + 4.30) / 2, 0.16, 0.16, 4.30 - 1.15, "Metal",
               tint=(0.32, 0.40, 0.40), ao=0.92, ao_bottom=0.75)
@@ -2251,8 +2868,10 @@ def build_warehouse(detail=0):
         b.box(px, -6.55, 4.02, 0.07, 1.15, 0.07, "Metal", tint=(0.32, 0.40, 0.40),
               rot=(0.72, 0, 0))
     # sign under canopy + painted bay number
-    sign_board(b, (0, -7.30, 3.82), 6.8, 0.82, text="KARANG HARBOR",
-               facing='front', detail=detail, board_tint=(0.12, 0.20, 0.21),
+    sign_board(b, (0, -7.30, 3.82), 6.8, 0.82,
+               text="KARANG HARBOR" if variant == 0 else "NORTH DOCK",
+               facing='front', detail=detail,
+               board_tint=((0.12, 0.20, 0.21), (0.26, 0.18, 0.13))[variant],
                text_tint=(0.93, 0.90, 0.82))
     for dz in (-0.46, 0.46):  # ochre trim lines framing the sign
         b.box(0, -7.36, 3.82 + dz, 6.95, 0.04, 0.07, "Paint",
@@ -2260,23 +2879,29 @@ def build_warehouse(detail=0):
     for sx in (-2.6, 2.6):
         b.box(sx, -7.28, 4.22, 0.05, 0.05, 0.28, "Metal", tint=(0.3, 0.32, 0.34))
     if detail == 0:
-        for num, bx in (("1", -8.55), ("2", -2.85), ("3", 2.85)):
+        bay_nums = ("1", "2", "3") if variant == 0 else ("4", "5", "6")
+        for num, bx in zip(bay_nums, (-8.55, -2.85, 2.85)):
             sign_text(b, num, (bx, -5.10, 3.35), 0.85, facing='front',
                       tint=(0.90, 0.87, 0.80), depth=0.015)
         # painted roundel on the east gable, readable down the street
         b.cyl(W / 2 + 0.06, 0, 6.55, 0.78, 0.07, "Paint", axis='x', seg=24,
               tint=(0.84, 0.80, 0.72), ao=0.95)
         b.cyl(W / 2 + 0.10, 0, 6.55, 0.66, 0.05, "Metal", axis='x', seg=24,
-              tint=(0.16, 0.30, 0.31), ao=0.95)
-        sign_text(b, "K", (W / 2 + 0.16, 0, 6.55), 0.62, facing='right',
+              tint=((0.16, 0.30, 0.31), (0.34, 0.22, 0.16))[variant], ao=0.95)
+        sign_text(b, "K" if variant == 0 else "N",
+                  (W / 2 + 0.16, 0, 6.55), 0.62, facing='right',
                   tint=(0.92, 0.88, 0.80), depth=0.02)
+        if variant == 1:
+            # faded painted wall sign on the west gable
+            sign_text(b, "NORTH", (-W / 2 - 0.06, 0, 6.35), 3.4,
+                      facing='left', tint=(0.78, 0.74, 0.66), depth=0.015)
         # oil stains and tyre scuffs on the apron
         rng = random.Random(53)
         for i in range(7):
             sx = rng.uniform(-8.5, 8.5); sy = rng.uniform(-10.3, -7.6)
             r = rng.uniform(0.35, 0.85)
             ellipsoid(b, sx, sy, 0.122, r, r * rng.uniform(0.5, 0.8), 0.007,
-                      "Concrete", tint=(0.42, 0.41, 0.39), seg=16, rings=4,
+                      "Concrete", tint=(0.58, 0.57, 0.54), seg=16, rings=4,
                       jitter=0.30, seed=rng.uniform(0, 6.28))
     # apron slab with joints + painted line
     b.box(0, -8.95, 0.06, 20.4, 3.7, 0.12, "Concrete", tint=(0.88, 0.88, 0.86),
@@ -2302,28 +2927,74 @@ def build_warehouse(detail=0):
                detail=detail)
     for bx in (-8.6, -2.85, 2.85, 8.6):
         bollard(b, bx, -7.75)
+    # rubber dock bumpers and worn painted bay lines on the apron
+    for bx in doors:
+        for dx in (-1.15, 1.15):
+            b.box(bx + dx, -7.16, 0.72, 0.52, 0.14, 0.58, "Metal",
+                  tint=(0.15, 0.15, 0.16), ao=0.9, ao_bottom=0.62)
+        if detail == 0:
+            for seg_i in range(3):
+                b.box(bx - 1.55 + seg_i * 0.02, -8.15 - seg_i * 0.72, 0.128,
+                      0.13, 0.55, 0.012, "Paint", tint=(0.80, 0.66, 0.30),
+                      ao=0.82)
+                b.box(bx + 1.55 - seg_i * 0.02, -8.15 - seg_i * 0.72, 0.128,
+                      0.13, 0.55, 0.012, "Paint", tint=(0.80, 0.66, 0.30),
+                      ao=0.82)
     # wall lamps under canopy + conduit + electrical cabinet
     for lx in (-2.85, 2.85):
         lantern(b, 'front', W, D, lx, 3.95, detail)
     b.cyl(8.62, -5.16, 2.6, 0.035, 4.4, "Metal", axis='z', seg=8, tint=(0.4, 0.42, 0.44))
     b.box(8.62, -5.28, 1.85, 0.55, 0.28, 0.95, "Metal", tint=(0.48, 0.55, 0.54), ao=0.92)
     b.box(8.62, -5.44, 2.05, 0.4, 0.03, 0.3, "Paint", tint=(0.88, 0.72, 0.25))
+    # rust weeps under the canopy line and girt beams, splash at dock
+    eave_weathering(b, 'front', W, D, W, 4.62, tint=(1.25, 0.92, 0.72),
+                    seed=700 + variant * 31, h=1.5)
+    eave_weathering(b, 'back', W, D, W, wall_top - 0.06,
+                    tint=(1.18, 0.95, 0.80), seed=730 + variant * 31, h=1.4)
+    for side in ('left', 'right'):
+        eave_weathering(b, side, W, D, D, wall_top - 0.06,
+                        tint=(1.18, 0.95, 0.80), seed=760 + variant * 31,
+                        h=1.4)
+        foundation_weathering(b, side, W, D, D, z_top=1.1,
+                              tint=(1.05, 0.95, 0.85), seed=790)
+    foundation_weathering(b, 'back', W, D, W, z_top=1.1,
+                          tint=(1.05, 0.95, 0.85), seed=820)
     return b
 
 # ---------------------------------------------------------------- village
-def build_village(detail=0):
+def build_village(detail=0, variant=0):
+    # variant 0 base house, 1 bakery with annex and dormer, 2 siding
+    # upper floor house with hedge and laundry yard. Same footprint and
+    # placement contract, different silhouette, palette and yard.
     b = Builder(detail)
     W, D = 8.6, 6.8
     wall_top = 5.9
-    plinth(b, W, D, 0.6, mat="Stone", tint=(0.88, 0.86, 0.82))
-    tint = (0.93, 0.86, 0.75)
+    plinth(b, W, D, 0.6, mat="Stone",
+           tint=((0.88, 0.86, 0.82), (0.84, 0.83, 0.79),
+                 (0.80, 0.78, 0.74))[variant])
+    tint = ((0.87, 0.82, 0.74), (0.83, 0.83, 0.72),
+            (0.81, 0.75, 0.67))[variant]
+    shutter_tint = ((0.27, 0.36, 0.30), (0.21, 0.30, 0.25),
+                    (0.34, 0.27, 0.20))[variant]
+    roof_kind = ('tile', 'metal', 'tile')[variant]
+    roof_tint = ((0.90, 0.68, 0.57), (0.62, 0.70, 0.66),
+                 (0.72, 0.60, 0.54))[variant]
     front_open = [(-2.2 - 0.55, -2.2 + 0.55, 0.6, 2.85),
                   (0.7 - 0.55, 0.7 + 0.55, 1.35, 2.95),
                   (3.0 - 0.55, 3.0 + 0.55, 1.35, 2.95)]
     front_open += [(u - 0.52, u + 0.52, 3.95, 5.5) for u in (-2.9, 0.0, 2.9)]
-    wall(b, 'front', W, D, W, 0.6, wall_top, 0.3, front_open, "Plaster",
-         tint=tint, detail=detail, shade_top=3.55, shade_factor=0.78,
-         shade_u=(-3.7, -0.7))
+    if variant == 2:
+        lower_open = [o for o in front_open if o[3] < 3.6]
+        upper_open = [o for o in front_open if o[2] > 3.6]
+        wall(b, 'front', W, D, W, 0.6, 3.42, 0.3, lower_open, "Plaster",
+             tint=tint, detail=detail, shade_top=3.55, shade_factor=0.86,
+             shade_u=(-3.7, -0.7), ao_top_band=False)
+        wall(b, 'front', W, D, W, 3.42, wall_top, 0.3, upper_open, "Timber",
+             tint=(0.93, 0.81, 0.67), siding=True, detail=detail)
+    else:
+        wall(b, 'front', W, D, W, 0.6, wall_top, 0.3, front_open, "Plaster",
+             tint=tint, detail=detail, shade_top=3.55, shade_factor=0.86,
+             shade_u=(-3.7, -0.7))
     back_open = [(1.8 - 0.5, 1.8 + 0.5, 0.6, 2.8),
                  (-2.4 - 0.55, -2.4 + 0.55, 1.35, 2.95),
                  (-0.2 - 0.55, -0.2 + 0.55, 1.35, 2.95)]
@@ -2336,29 +3007,53 @@ def build_village(detail=0):
         wall(b, side, W, D, D, 0.6, wall_top, 0.3, side_open, "Plaster",
              tint=tuple(t * 0.98 for t in tint), detail=detail)
         for (u, zb, hh) in [(-1.6, 1.4, 1.5), (1.7, 1.4, 1.5), (0.0, 4.0, 1.45)]:
+            if (variant == 1 and side == 'right' and u == -1.6) or \
+                    (variant == 2 and side == 'left' and u == 1.7):
+                # annex covers this bay; fill the opening flush
+                wbox(b, side, W, D, u, -0.15, zb + hh / 2, 1.0, 0.3, hh,
+                     "Plaster", tint=tint, ao=0.9, ao_bottom=0.7)
+                continue
             window_unit(b, side, W, D, u, zb, 1.0, hh, thick=0.3, detail=detail,
                         cols=2, rows=3, backing='warm' if zb > 3 else 'curtain',
-                        shutters=(side == 'right'), shutter_tint=(0.42, 0.50, 0.43),
+                        shutters=(side == 'right'), shutter_tint=shutter_tint,
+                        shutter_state=('closed' if (variant == 1 and side == 'right'
+                                                    and zb > 3) else None),
                         lintel=(0.52, 0.44, 0.36))
+    door_tint = ((0.22, 0.41, 0.43), (0.52, 0.30, 0.22),
+                 (0.20, 0.36, 0.34))[variant]
     door_unit(b, 'front', W, D, -2.2, 0.6, 1.1, 2.25, thick=0.3, detail=detail,
-              tint=(0.22, 0.41, 0.43), glass_top=True)
+              tint=door_tint, glass_top=True)
     door_unit(b, 'back', W, D, 1.8, 0.6, 1.0, 2.2, thick=0.3, detail=detail,
               tint=(0.47, 0.31, 0.24))
+    front_states = {
+        0: {(2.9, 3.95): 'closed', (0.0, 3.95): 'one'},
+        1: {(-2.9, 3.95): 'closed', (2.9, 3.95): 'one'},
+        2: {(0.0, 3.95): 'closed', (3.0, 1.35): 'one'},
+    }[variant]
     for (u, zb, hh, warm, flower) in [(0.7, 1.35, 1.6, False, True),
                                       (3.0, 1.35, 1.6, True, True),
                                       (-2.9, 3.95, 1.55, False, False),
                                       (0.0, 3.95, 1.55, True, True),
                                       (2.9, 3.95, 1.55, False, False)]:
-        window_unit(b, 'front', W, D, u, zb, 1.04 if zb < 3 else 1.04, hh,
+        window_unit(b, 'front', W, D, u, zb, 1.04, hh,
                     thick=0.3, detail=detail, cols=2, rows=3,
                     backing='warm' if warm else 'curtain', shutters=True,
-                    shutter_tint=(0.42, 0.50, 0.43), lintel=(0.52, 0.44, 0.36),
-                    flower=flower)
+                    shutter_tint=shutter_tint,
+                    shutter_state=front_states.get((u, zb)),
+                    lintel=(0.52, 0.44, 0.36),
+                    flower=flower and variant != 1,
+                    awning=((0.62, 0.36, 0.28) if (variant == 1 and zb < 3)
+                            else (0.40, 0.48, 0.44) if (variant == 2 and zb < 3
+                                                        and u > 2)
+                            else None),
+                    awning_striped=(variant == 1),
+                    curtain_cover=(1.0 if (variant == 2 and zb > 3) else None),
+                    glass_tint=((0.62, 0.72, 0.80) if variant == 1 else None))
     for (u, zb) in [(-2.4, 1.35), (-0.2, 1.35), (-2.6, 3.95), (0.4, 3.95), (3.0, 3.95)]:
         window_unit(b, 'back', W, D, u, zb, 1.04, 1.55, thick=0.3, detail=detail,
                     cols=2, rows=3, backing='curtain', lintel=(0.52, 0.44, 0.36))
     # half-timber frame: corners, floor band, studs, braces
-    timber = (0.51, 0.43, 0.35)
+    timber = (0.60, 0.51, 0.43)
     corner_posts(b, W, D, 0.6, wall_top, size=0.24, tint=timber)
     beam_band(b, W, D, 3.42, h=0.24, tint=timber, detail=detail)
     beam_band(b, W, D, 5.78, h=0.22, tint=timber, detail=detail)
@@ -2374,13 +3069,32 @@ def build_village(detail=0):
         # gable timber king post + struts
         gx = sx * (W / 2 + 0.03)
         b.box(gx, 0, 6.9, 0.07, 0.16, 1.9, "Timber", tint=timber, ao=0.92)
-    gable_roof(b, W, D, wall_top, rise, 0.75, 0.78, 'tile', (0.99, 0.65, 0.51),
+    gable_roof(b, W, D, wall_top, rise, 0.75, 0.78, roof_kind, roof_tint,
                detail=detail, fascia_tint=timber)
-    chimney(b, 2.7, -0.35, 6.9, 9.30, detail=detail)
+    chimney_x = (2.7, -2.7, 0.2)[variant]
+    chimney(b, chimney_x, -0.35, 6.9, 9.30, detail=detail,
+            mat="Brick" if variant != 2 else "Stone",
+            tint=(1, 1, 1) if variant != 2 else (0.88, 0.86, 0.82))
+    antenna(b, -3.4 if variant != 1 else 3.4, 0.55, 8.05,
+            rot=0.5 + variant * 0.7)
+    if variant == 1:
+        dormer(b, 1.55, -D / 2 - 0.55, 5.95, 1.5, 1.32, detail=detail,
+               tint=roof_tint, wall_tint=tint)
+        side_annex(b, 1, W, -2.9, 0.9, 2.55, "Plaster",
+                   tuple(t * 0.96 for t in tint), 'metal', roof_tint,
+                   detail=detail, door_tint=door_tint, depth=1.9, seed=11)
+        sign_board(b, (1.85, -D / 2 - 0.20, 3.42), 3.3, 0.56,
+                   text="KARANG BAKERY", facing='front', detail=detail,
+                   board_tint=(0.24, 0.20, 0.16))
+    if variant == 2:
+        side_annex(b, -1, W, -0.6, 2.6, 2.35, "Timber", (0.66, 0.55, 0.44),
+                   'tile', roof_tint, detail=detail,
+                   door_tint=(0.36, 0.28, 0.21), depth=1.8, seed=17)
     # entry porch over door
     px0, px1 = -3.55, -0.85
     lean_to_roof(b, px0, px1, -D / 2 + 0.05, 3.62, -D / 2 - 1.62, 3.08,
-                 'tile', (0.96, 0.63, 0.50), detail=detail, fascia_tint=timber)
+                 roof_kind, tuple(min(1.0, t * 1.03) for t in roof_tint),
+                 detail=detail, fascia_tint=timber)
     for px in (px0 + 0.18, px1 - 0.18):
         b.box(px, -D / 2 - 1.42, (0.55 + 3.02) / 2, 0.15, 0.15, 3.02 - 0.55,
               "Timber", tint=timber, ao=0.92, ao_bottom=0.7)
@@ -2401,28 +3115,68 @@ def build_village(detail=0):
     crate(b, 3.95, -D / 2 - 0.55, 0, 0.72, rot=0.15, detail=detail)
     barrel(b, 3.15, -D / 2 - 0.62, 0, tint=(0.44, 0.38, 0.31), h=0.85, detail=detail)
     # wood pile on right side, path, fences
-    wood_pile(b, W / 2 + 0.85, 1.9, 0, rot=math.pi / 2, rows=4, length=1.6, detail=detail)
+    if variant != 1:
+        wood_pile(b, W / 2 + 0.85, 1.9, 0, rot=math.pi / 2, rows=4,
+                  length=1.6, detail=detail)
+    else:
+        wood_pile(b, -W / 2 - 0.85, 1.9, 0, rot=math.pi / 2, rows=3,
+                  length=1.4, detail=detail)
     path_stones(b, -2.2, -D / 2 - 2.75, -2.2, -D / 2 - 4.6, detail=detail)
-    fence_run(b, -6.4, -D / 2 - 2.55, -3.15, -D / 2 - 2.55, detail=detail)
-    fence_run(b, -1.25, -D / 2 - 2.55, 6.4, -D / 2 - 2.55, detail=detail)
-    fence_run(b, -6.4, -D / 2 - 2.55, -6.4, 1.5, detail=detail)
-    fence_run(b, 6.4, -D / 2 - 2.55, 6.4, 1.5, detail=detail)
+    fence_style = ('picket', 'rail', 'hedge')[variant]
+    fence_tint = ((0.68, 0.65, 0.59), (0.63, 0.59, 0.54),
+                  (0.68, 0.65, 0.59))[variant]
+    fence_run(b, -6.4, -D / 2 - 2.55, -3.15, -D / 2 - 2.55, detail=detail,
+              tint=fence_tint, style=fence_style)
+    fence_run(b, -1.25, -D / 2 - 2.55, 6.4, -D / 2 - 2.55, detail=detail,
+              tint=fence_tint, style=fence_style)
+    fence_run(b, -6.4, -D / 2 - 2.55, -6.4, 1.5, detail=detail,
+              tint=fence_tint, style='picket' if variant == 2 else fence_style)
+    fence_run(b, 6.4, -D / 2 - 2.55, 6.4, 1.5, detail=detail,
+              tint=fence_tint, style='picket' if variant == 2 else fence_style)
+    if variant == 1:
+        garden_beds(b, -4.9, -D / 2 - 1.35, beds=2, detail=detail, seed=21)
+    if variant == 2:
+        garden_beds(b, 5.2, -1.2, rot=math.pi / 2, beds=2, detail=detail, seed=27)
+        laundry_line(b, 5.1, 0.6, 5.1, 4.1, detail=detail, seed=31)
     # garden bed strip along front wall with shrubs
     b.box(1.85, -D / 2 - 0.42, 0.14, 4.6, 0.75, 0.28, "Stone",
           tint=(0.85, 0.83, 0.79), ao=0.9, ao_bottom=0.60)
+    b.box(1.85, -D / 2 - 0.42, 0.30, 4.45, 0.62, 0.06, "Concrete",
+          tint=(0.34, 0.29, 0.22), ao=0.9, ao_bottom=0.7)
     rng = random.Random(23)
     for i in range(6 if detail == 0 else 4):
         sx = 0.1 + i * 0.72 + rng.uniform(-0.08, 0.08)
         shrub(b, sx, -D / 2 - 0.42, 0.26, rng.uniform(0.34, 0.46), rng, detail)
+    if variant == 0:
+        vine(b, 4.02, -D / 2 - 0.13, 0.75, 4.55, detail=detail, lean=-0.55)
+    elif variant == 1:
+        vine(b, -4.02, -D / 2 - 0.13, 0.75, 3.9, detail=detail, lean=0.5)
+    facade_weathering(b, W, D, wall_top, seed=100 + variant * 37,
+                      eave_tint=(1.0, 0.98, 0.94),
+                      found_tint=(0.90, 1.0, 0.86))
     return b
 
 # ---------------------------------------------------------------- coffee
-def build_coffee(detail=0):
+def build_coffee(detail=0, variant=0):
+    # variant 0 Karang Coffee rust metal roof, 1 Roast House pale sage
+    # siding with tile roof and dormer, 2 Hill Coffee grey brown siding
+    # with slate metal roof and hedge yard. Same porch footprint.
     b = Builder(detail)
     W, D = 11.0, 7.2
     wall_top = 3.95
     plinth(b, W, D, 0.5, mat="Stone", tint=(0.87, 0.85, 0.81))
-    siding_tint = (0.92, 0.78, 0.62)
+    # Distance luminance: the facade texture mean already carries
+    # the surface value, so vertex tints near 0.5 multiplied it down
+    # again into dollhouse dark. Tints now carry hue at near full
+    # value; variant separation stays in the ratios.
+    siding_tint = ((1.0, 0.92, 0.80), (0.94, 1.0, 0.88),
+                   (0.85, 0.77, 0.69))[variant]
+    shutter_tint = ((0.36, 0.29, 0.23), (0.24, 0.34, 0.29),
+                    (0.28, 0.30, 0.34))[variant]
+    roof_kind = ('metal', 'tile', 'metal')[variant]
+    roof_tint = ((0.80, 0.68, 0.62), (0.88, 0.70, 0.58),
+                 (0.64, 0.72, 0.80))[variant]
+    sign_text_main = ("KARANG COFFEE", "ROAST HOUSE", "HILL COFFEE")[variant]
     front_open = [(-0.85, 0.85, 0.5, 2.95),
                   (-3.55 - 0.65, -3.55 + 0.65, 1.05, 3.0),
                   (3.55 - 0.65, 3.55 + 0.65, 1.05, 3.0),
@@ -2430,7 +3184,7 @@ def build_coffee(detail=0):
                   (5.0 - 0.4, 5.0 + 0.4, 1.3, 2.7)]
     wall(b, 'front', W, D, W, 0.5, wall_top, 0.28, front_open, "Timber",
          tint=siding_tint, siding=True, detail=detail,
-         shade_top=3.95, shade_factor=0.72)
+         shade_top=3.95, shade_factor=0.83)
     back_open = [(2.6 - 0.5, 2.6 + 0.5, 0.5, 2.75),
                  (-3.2 - 0.6, -3.2 + 0.6, 1.15, 2.9),
                  (0.2 - 0.6, 0.2 + 0.6, 1.15, 2.9),
@@ -2445,31 +3199,44 @@ def build_coffee(detail=0):
         for u in (-1.9, 1.9):
             window_unit(b, side, W, D, u, 1.15, 1.1, 1.75, thick=0.28, detail=detail,
                         cols=2, rows=3, backing='warm' if u > 0 else 'curtain',
-                        shutters=True, shutter_tint=(0.48, 0.38, 0.29),
-                        frame_tint=(0.87, 0.84, 0.78))
+                        shutters=True, shutter_tint=shutter_tint,
+                        shutter_state=('closed' if (variant == 0 and side == 'right'
+                                                    and u < 0) else
+                                       'one' if (variant == 2 and side == 'left'
+                                                 and u > 0) else None),
+                        awning=((0.46, 0.52, 0.48) if variant == 2 else None),
+                        frame_tint=(0.76, 0.73, 0.67))
+    door_tint = ((0.45, 0.30, 0.21), (0.24, 0.40, 0.38),
+                 (0.52, 0.32, 0.24))[variant]
     door_unit(b, 'front', W, D, 0, 0.5, 1.7, 2.45, thick=0.28, detail=detail,
-              tint=(0.45, 0.30, 0.21), double=True, glass_top=True,
-              frame_tint=(0.87, 0.84, 0.78))
+              tint=door_tint, double=True, glass_top=True,
+              frame_tint=(0.76, 0.73, 0.67))
     door_unit(b, 'back', W, D, 2.6, 0.5, 1.0, 2.25, thick=0.28, detail=detail,
-              tint=(0.45, 0.30, 0.21), frame_tint=(0.87, 0.84, 0.78))
+              tint=door_tint, frame_tint=(0.76, 0.73, 0.67))
     for (u, w, zb, hh, warm) in [(-3.55, 1.3, 1.05, 1.95, True), (3.55, 1.3, 1.05, 1.95, True),
                                  (-5.0, 0.8, 1.3, 1.4, False), (5.0, 0.8, 1.3, 1.4, False)]:
         window_unit(b, 'front', W, D, u, zb, w, hh, thick=0.28, detail=detail,
                     cols=2, rows=3, backing='warm' if warm else 'curtain',
-                    shutters=(w > 1.0), shutter_tint=(0.48, 0.38, 0.29),
-                    frame_tint=(0.87, 0.84, 0.78), flower=(w > 1.0))
+                    shutters=(w > 1.0), shutter_tint=shutter_tint,
+                    shutter_state=('closed' if (variant == 2 and u == -5.0)
+                                   else 'one' if (variant == 1 and u == 5.0)
+                                   else None),
+                    frame_tint=(0.76, 0.73, 0.67),
+                    flower=(w > 1.0 and variant != 2),
+                    curtain_cover=(0.45 if variant == 1 and warm else None))
     for (u, w, zb, hh) in [(-3.2, 1.2, 1.15, 1.75), (0.2, 1.2, 1.15, 1.75),
                            (4.6, 0.9, 1.3, 1.4)]:
         window_unit(b, 'back', W, D, u, zb, w, hh, thick=0.28, detail=detail,
-                    cols=2, rows=3, backing='curtain', frame_tint=(0.87, 0.84, 0.78))
-    timber = (0.41, 0.33, 0.25)
+                    cols=2, rows=3, backing='curtain', frame_tint=(0.76, 0.73, 0.67))
+    timber = (0.57, 0.47, 0.37)
     corner_posts(b, W, D, 0.5, wall_top, size=0.22, tint=timber)
     beam_band(b, W, D, wall_top - 0.10, h=0.22, tint=timber, detail=detail)
     # gables plaster with loft windows, low wide metal roof
     rise = 2.45
     for sx in (-1, 1):
         gable_end(b, sx, W, D, wall_top, rise, 0.28, "Plaster",
-                  (0.91, 0.85, 0.74), detail)
+                  ((0.86, 0.80, 0.70), (0.84, 0.84, 0.74),
+                   (0.78, 0.74, 0.68))[variant], detail)
         surface_window(b, 'right' if sx > 0 else 'left', W, D, 0, 4.55, 0.95, 1.15,
                        detail=detail, backing='warm', cols=2, rows=2)
         gx = sx * (W / 2 + 0.03)
@@ -2477,9 +3244,32 @@ def build_coffee(detail=0):
         for sgn in (-1, 1):
             b.box(gx, sgn * 0.85, 4.85, 0.06, 1.9, 0.13, "Timber", tint=timber,
                   ao=0.9, rot=(sgn * 0.62, 0, 0))
-    gable_roof(b, W, D, wall_top, rise, 0.72, 0.92, 'metal', (0.80, 0.54, 0.44),
+    gable_roof(b, W, D, wall_top, rise, 0.72, 0.92, roof_kind, roof_tint,
                detail=detail, fascia_tint=timber)
-    chimney(b, -3.9, 0.4, 4.9, 7.05, detail=detail, mat="Stone", tint=(0.88, 0.86, 0.82))
+    chimney_x = (-3.9, 3.9, -1.8)[variant]
+    chimney(b, chimney_x, 0.4, 4.9, 7.05, detail=detail,
+            mat="Stone" if variant != 1 else "Brick",
+            tint=(0.88, 0.86, 0.82) if variant != 1 else (1, 1, 1))
+    antenna(b, 4.6 if variant == 0 else -4.6, 0.7, 6.15,
+            rot=0.4 + variant * 0.9)
+    if variant == 1:
+        dormer(b, 2.7, -D / 2 - 0.45, 4.15, 1.5, 1.28, detail=detail,
+               tint=roof_tint, wall_tint=(0.92, 0.92, 0.82))
+    if variant == 2:
+        dormer(b, -2.9, -D / 2 - 0.45, 4.15, 1.3, 1.15, detail=detail,
+               tint=roof_tint, wall_tint=(0.88, 0.82, 0.74))
+    if variant == 0:
+        # louvered roof vent stack breaking the long metal slope
+        b.box(1.9, -0.9, 6.05, 0.55, 0.55, 0.75, "MetalRoof",
+              tint=(0.72, 0.66, 0.60), ao=0.92)
+        b.cyl(1.9, -0.9, 6.58, 0.42, 0.22, "Metal", axis='z', seg=12,
+              tint=(0.55, 0.52, 0.48), r_top=0.10)
+    if variant == 2:
+        # stovepipe with rain cap beside the chimney
+        b.cyl(2.9, -0.9, 6.15, 0.11, 1.5, "Metal", axis='z', seg=10,
+              tint=(0.36, 0.37, 0.39), ao=0.92)
+        b.cyl(2.9, -0.9, 6.98, 0.20, 0.16, "Metal", axis='z', seg=10,
+              tint=(0.32, 0.33, 0.35), r_top=0.05)
     # full width porch: deck planks, posts, lean-to roof, railing
     deck_y0, deck_y1 = -D / 2 - 2.45, -D / 2 + 0.05
     b.box(0, (deck_y0 + deck_y1) / 2, 0.22, W + 0.5, deck_y1 - deck_y0, 0.44,
@@ -2501,7 +3291,8 @@ def build_coffee(detail=0):
     # porch beam + roof
     b.box(0, deck_y0 + 0.22, 3.24, W + 0.6, 0.18, 0.20, "Timber", tint=timber, ao=0.92)
     lean_to_roof(b, -W / 2 - 0.55, W / 2 + 0.55, -D / 2 + 0.10, 4.02,
-                 deck_y0 - 0.28, 3.30, 'metal', (0.76, 0.52, 0.43),
+                 deck_y0 - 0.28, 3.30, roof_kind,
+                 tuple(t * 0.98 for t in roof_tint),
                  detail=detail, fascia_tint=timber)
     # railing between posts, gap at center steps
     for i in range(len(post_xs) - 1):
@@ -2519,14 +3310,34 @@ def build_coffee(detail=0):
                 b.box(bx, deck_y0 + 0.22, 1.02, 0.045, 0.045, 0.86, "Timber",
                       tint=tuple(t * 1.08 for t in timber), ao=0.92)
     steps(b, 0, deck_y0, 0.51, 2.0, n=3, run=0.36, mat="Stone")
-    # hanging sign perpendicular at east porch post, readable from +X approach
-    b.box(5.25, deck_y0 - 0.05, 3.02, 0.07, 1.15, 0.07, "Metal", tint=(0.28, 0.28, 0.3))
-    b.box(5.25, deck_y0 - 0.52, 2.86, 0.05, 0.05, 0.34, "Metal", tint=(0.28, 0.28, 0.3))
-    sign_board(b, (5.25, deck_y0 - 0.52, 2.38), 1.55, 0.58, text="KARANG COFFEE",
-               facing='right', detail=detail, board_tint=(0.19, 0.25, 0.20))
+    contact_decal(b, 0, deck_y0 - 0.55, W + 2.2, 2.6, z=0.014)
     if detail == 0:
-        sign_text(b, "KARANG COFFEE", (5.25 - 0.055, deck_y0 - 0.52, 2.38), 1.33,
-                  facing='left', tint=(0.95, 0.92, 0.85))
+        # A frame menu board by the steps, chalk panel with pale lines
+        for sgn in (-1, 1):
+            b.box(1.72, deck_y0 + 0.62 + sgn * 0.17, 0.98, 0.72, 0.045, 1.02,
+                  "Timber", tint=(0.40, 0.32, 0.24), ao=0.92,
+                  rot=(sgn * 0.30, 0, 0))
+        b.box(1.72, deck_y0 + 0.42, 1.00, 0.58, 0.02, 0.82, "Paint",
+              tint=(0.16, 0.19, 0.18), ao=0.95, rot=(-0.30, 0, 0))
+        for li in range(4):
+            b.box(1.72, deck_y0 + 0.40 - li * 0.012, 1.26 - li * 0.17,
+                  0.42 - li * 0.05, 0.012, 0.035, "Paint",
+                  tint=(0.84, 0.82, 0.76), ao=0.9, rot=(-0.30, 0, 0))
+    # hanging sign perpendicular at east porch post, readable from +X approach
+    sign_x = 5.25 if variant != 1 else -5.25
+    sign_face = 'right' if variant != 1 else 'left'
+    b.box(sign_x, deck_y0 - 0.05, 3.02, 0.07, 1.15, 0.07, "Metal", tint=(0.28, 0.28, 0.3))
+    b.box(sign_x, deck_y0 - 0.52, 2.86, 0.05, 0.05, 0.34, "Metal", tint=(0.28, 0.28, 0.3))
+    sign_board(b, (sign_x, deck_y0 - 0.52, 2.38), 1.55, 0.58,
+               text=sign_text_main, facing=sign_face, detail=detail,
+               board_tint=((0.19, 0.25, 0.20), (0.30, 0.22, 0.16),
+                           (0.20, 0.24, 0.28))[variant])
+    if detail == 0:
+        sign_text(b, sign_text_main,
+                  (sign_x + (0.055 if variant == 1 else -0.055),
+                   deck_y0 - 0.52, 2.38), 1.33,
+                  facing='right' if variant == 1 else 'left',
+                  tint=(0.95, 0.92, 0.85))
     lantern(b, 'front', W, D, -1.25, 2.55, detail)
     lantern(b, 'front', W, D, 1.25, 2.55, detail)
     # porch furniture and coffee work props
@@ -2556,35 +3367,61 @@ def build_coffee(detail=0):
     crate(b, 4.75, -D / 2 - 0.62, 0.51, 0.78, rot=-0.08, detail=detail)
     crate(b, 4.85, -D / 2 - 0.58, 1.29, 0.62, rot=0.22, detail=detail)
     barrel(b, 3.85, -D / 2 - 0.55, 0.51, tint=(0.50, 0.39, 0.30), h=0.88, detail=detail)
-    # drying rack beside east wall with bean tray
-    rx, ry = W / 2 + 1.7, -1.2
+    # drying rack beside a side wall with bean tray, side varies
+    rx, ry = (W / 2 + 1.7 if variant != 1 else -W / 2 - 1.7), -1.2
     for dx in (-1.05, 1.05):
         for dy in (-0.55, 0.55):
             b.box(rx + dx, ry + dy, 0.48, 0.09, 0.09, 0.96, "Timber", tint=timber,
                   ao=0.9, ao_bottom=0.65)
     b.box(rx, ry, 0.99, 2.35, 1.3, 0.07, "Timber", tint=(0.66, 0.54, 0.4), ao=0.94)
-    b.box(rx, ry, 1.06, 2.2, 1.15, 0.07, "Burlap", tint=(0.60, 0.35, 0.25), ao=0.96)
+    b.box(rx, ry, 1.06, 2.2, 1.15, 0.07, "Burlap", tint=(0.52, 0.34, 0.24), ao=0.96)
     for dx in (-1.14, 1.14):
         b.box(rx + dx, ry, 1.10, 0.06, 1.3, 0.16, "Timber", tint=timber)
     for dy in (-0.62, 0.62):
         b.box(rx, ry + dy, 1.10, 2.35, 0.06, 0.16, "Timber", tint=timber)
+    for dy in (-0.55, 0.55):
+        b.box(rx, ry + dy, 0.48, 2.25, 0.06, 0.08, "Timber", tint=timber,
+              ao=0.9, rot=(0, 0.42, 0))
+        b.box(rx, ry + dy, 0.48, 2.25, 0.06, 0.08, "Timber", tint=timber,
+              ao=0.9, rot=(0, -0.42, 0))
+    contact_decal(b, rx, ry, 3.6, 2.5, z=0.014)
     sack(b, rx - 1.55, ry + 0.5, 0, detail=detail); sack(b, rx + 1.5, ry - 0.6, 0, tint=(0.92, 0.87, 0.78), detail=detail)
     # path, fence, signpost, shrubs
     path_stones(b, 0, deck_y0 - 1.15, 0.35, deck_y0 - 3.1, detail=detail, w=1.0)
+    fence_style = ('picket', 'rail', 'hedge')[variant]
+    fence_tint = ((0.67, 0.64, 0.58), (0.62, 0.59, 0.54),
+                  (0.67, 0.64, 0.58))[variant]
     fence_run(b, -7.6, deck_y0 - 1.45, -1.3, deck_y0 - 1.45, detail=detail,
-              tint=(0.78, 0.76, 0.72))
+              tint=fence_tint, style=fence_style)
     fence_run(b, 1.7, deck_y0 - 1.45, 7.6, deck_y0 - 1.45, detail=detail,
-              tint=(0.78, 0.76, 0.72))
+              tint=fence_tint, style=fence_style)
     signpost(b, 2.6, deck_y0 - 1.95, detail=detail,
-             boards_text=("COFFEE", "VILLAGE"))
-    rng = random.Random(31)
+             boards_text=(("COFFEE", "VILLAGE"), ("ROAST", "HARBOR"),
+                          ("HILL", "VILLAGE"))[variant])
+    rng = random.Random(31 + variant * 7)
+    shrub_x0 = -6.7 if variant != 1 else 4.6
     for i in range(5 if detail == 0 else 3):
-        shrub(b, -6.7 + i * 0.55, -D / 2 - 1.15, 0.02, rng.uniform(0.38, 0.52), rng, detail)
+        shrub(b, shrub_x0 + i * 0.55, -D / 2 - 1.15, 0.02,
+              rng.uniform(0.38, 0.52), rng, detail)
+    if variant == 0:
+        garden_beds(b, 6.9, deck_y0 + 0.55, rot=math.pi / 2, beds=2,
+                    detail=detail, seed=43)
+    elif variant == 1:
+        garden_beds(b, -6.9, deck_y0 + 0.55, rot=math.pi / 2, beds=2,
+                    detail=detail, seed=47)
+    else:
+        wood_pile(b, W / 2 + 0.9, 1.8, 0, rot=math.pi / 2, rows=4,
+                  length=1.6, detail=detail)
+        laundry_line(b, -7.0, 0.8, -7.0, 4.3, detail=detail, seed=53)
+    facade_weathering(b, W, D, wall_top, seed=300 + variant * 41,
+                      eave_tint=(1.02, 0.98, 0.92) if variant == 2
+                      else (1.0, 0.97, 0.93),
+                      found_tint=(0.90, 1.0, 0.86), eave_h=0.95)
     return b
 
 # ---------------------------------------------------------------- keeper
 def dormer(b, x_c, y_front, z_base, w, h, detail=0, tint=(0.38, 0.42, 0.50),
-           wall_tint=(0.93, 0.89, 0.81)):
+           wall_tint=(0.87, 0.83, 0.76)):
     """Front dormer: cheeks, face with window, own gable cap ridge along Y."""
     depth = 1.55
     y_back = y_front + depth
@@ -2601,7 +3438,7 @@ def dormer(b, x_c, y_front, z_base, w, h, detail=0, tint=(0.38, 0.42, 0.50),
     fake_D = -2 * y_front
     surface_window(b, 'front', 10.0, fake_D, x_c, z_base + 0.28, w - 0.55, h - 0.55,
                    detail=detail, backing='warm', cols=2, rows=3,
-                   frame_tint=(0.88, 0.87, 0.82))
+                   frame_tint=(0.76, 0.74, 0.69))
     # gable cap: two sloped tile sheets
     rz = z_base + h + 0.62
     for sgn in (-1, 1):
@@ -2635,17 +3472,20 @@ def dormer(b, x_c, y_front, z_base, w, h, detail=0, tint=(0.38, 0.42, 0.50),
               w / 2 + 0.34, 0.05, 0.15, "Timber", tint=(0.48, 0.39, 0.31),
               rot=(0, sgn * ang, 0))
 
-def build_keeper(detail=0):
+def build_keeper(detail=0, variant=0):
+    # variant 0 slate roof keeper cottage, 1 warm tile roof cottage
+    # with mirrored dormer and chimney, stone fence and laundry yard
     b = Builder(detail)
     W, D = 6.6, 5.8
     wall_top = 4.35
     plinth(b, W, D, 0.75, mat="Stone", tint=(0.88, 0.86, 0.82), over=0.2)
-    tint = (0.93, 0.89, 0.81)
+    tint = ((0.89, 0.85, 0.78), (0.86, 0.86, 0.82))[variant]
+    shutter_tint = ((0.24, 0.30, 0.38), (0.21, 0.32, 0.26))[variant]
     front_open = [(1.7 - 0.52, 1.7 + 0.52, 0.75, 3.0),
                   (-1.9 - 0.55, -1.9 + 0.55, 1.45, 3.05),
                   (0.1 - 0.42, 0.1 + 0.42, 1.6, 2.9)]
     wall(b, 'front', W, D, W, 0.75, wall_top, 0.3, front_open, "Plaster",
-         tint=tint, detail=detail, shade_top=3.30, shade_factor=0.80,
+         tint=tint, detail=detail, shade_top=3.30, shade_factor=0.87,
          shade_u=(0.6, 2.8))
     back_open = [(-1.5 - 0.55, -1.5 + 0.55, 1.45, 3.05),
                  (1.6 - 0.5, 1.6 + 0.5, 0.75, 2.95),
@@ -2660,39 +3500,50 @@ def build_keeper(detail=0):
         for (u, zb, w, hh) in [(-1.35, 1.5, 1.0, 1.5), (1.45, 1.6, 0.9, 1.3)]:
             window_unit(b, side, W, D, u, zb, w, hh, thick=0.3, detail=detail,
                         cols=3, rows=4, backing='warm' if u < 0 else 'curtain',
-                        shutters=True, shutter_tint=(0.25, 0.34, 0.46),
+                        shutters=True, shutter_tint=shutter_tint,
                         lintel=(0.52, 0.44, 0.36))
+    door_tint = ((0.55, 0.28, 0.23), (0.22, 0.42, 0.44))[variant]
     door_unit(b, 'front', W, D, 1.7, 0.75, 1.04, 2.25, thick=0.3, detail=detail,
-              tint=(0.63, 0.27, 0.22), glass_top=False)
+              tint=door_tint, glass_top=False)
     door_unit(b, 'back', W, D, 1.6, 0.75, 1.0, 2.2, thick=0.3, detail=detail,
-              tint=(0.63, 0.27, 0.22))
+              tint=door_tint)
     window_unit(b, 'front', W, D, -1.9, 1.45, 1.1, 1.6, thick=0.3, detail=detail,
                 cols=3, rows=4, backing='warm', shutters=True,
-                shutter_tint=(0.25, 0.34, 0.46), lintel=(0.52, 0.44, 0.36),
-                flower=True)
+                shutter_tint=shutter_tint, lintel=(0.52, 0.44, 0.36),
+                shutter_state=('one' if variant == 1 else None),
+                awning=((0.52, 0.40, 0.32) if variant == 1 else None),
+                flower=(variant == 0))
     window_unit(b, 'front', W, D, 0.1, 1.6, 0.84, 1.3, thick=0.3, detail=detail,
                 cols=2, rows=3, backing='curtain', lintel=(0.52, 0.44, 0.36))
     window_unit(b, 'back', W, D, -1.5, 1.45, 1.1, 1.6, thick=0.3, detail=detail,
                 cols=3, rows=4, backing='curtain', lintel=(0.52, 0.44, 0.36))
     window_unit(b, 'back', W, D, 0.0, 3.3, 0.84, 0.8, thick=0.3, detail=detail,
                 cols=2, rows=2, backing='warm')
-    timber = (0.41, 0.33, 0.26)
+    timber = (0.57, 0.47, 0.38)
+    stone_quoins(b, W, D, 0.75, wall_top, detail=detail)
     corner_posts(b, W, D, 0.75, wall_top, size=0.20, tint=timber)
     beam_band(b, W, D, wall_top - 0.08, h=0.2, tint=timber, detail=detail)
     # steep slate tile roof + dormer + chimney
     rise = 2.75
-    slate = (0.56, 0.66, 0.85)
+    slate = ((0.62, 0.70, 0.84), (0.82, 0.62, 0.53))[variant]
     for sx in (-1, 1):
         gable_end(b, sx, W, D, wall_top, rise, 0.3, "Plaster", tint, detail)
-    # round window on east gable, applied proud of face
-    round_window(b, 'right', W + 0.42, D, 0, 5.55, 0.42, detail=detail,
+    # round window on one gable, applied proud of face, side varies
+    round_side = 'right' if variant == 0 else 'left'
+    surf_side = 'left' if variant == 0 else 'right'
+    round_window(b, round_side, W + 0.42, D, 0, 5.55, 0.42, detail=detail,
                  backing='warm')
-    surface_window(b, 'left', W, D, 0, 5.05, 0.8, 1.0, detail=detail,
+    surface_window(b, surf_side, W, D, 0, 5.05, 0.8, 1.0, detail=detail,
                    backing='curtain', cols=2, rows=2)
     gable_roof(b, W, D, wall_top, rise, 0.68, 0.72, 'tile', slate,
                detail=detail, fascia_tint=timber, roof_mat="RoofTile")
-    dormer(b, -1.55, -D / 2 - 0.55, 4.62, 1.5, 1.35, detail=detail, tint=slate)
-    chimney(b, 2.25, -0.25, 5.6, 7.95, detail=detail)
+    dormer(b, -1.55 if variant == 0 else 1.55, -D / 2 - 0.55, 4.62, 1.5,
+           1.35, detail=detail, tint=slate, wall_tint=tint)
+    chimney(b, 2.25 if variant == 0 else -2.25, -0.25, 5.6, 7.95,
+            detail=detail, mat="Brick" if variant == 0 else "Stone",
+            tint=(1, 1, 1) if variant == 0 else (0.88, 0.86, 0.82))
+    antenna(b, -2.6 if variant == 0 else 2.6, 0.6, 6.55,
+            rot=0.8 + variant * 0.6)
     # gabled entry porch over door on brackets + posts
     py = -D / 2 - 1.05
     for sgn in (-1, 1):
@@ -2722,28 +3573,43 @@ def build_keeper(detail=0):
           tint=(0.87, 0.85, 0.81), ao=0.94, ao_bottom=0.58)
     steps(b, 1.7, -D / 2 - 1.30, 0.72, 1.4, n=3, run=0.36)
     lantern(b, 'front', W, D, 0.82, 2.62, detail)
-    sign_board(b, (1.7, py - 0.02, 2.98), 1.15, 0.38, text="KEEPER",
+    sign_board(b, (1.7, py - 0.02, 2.98), 1.15, 0.38,
+               text="KEEPER" if variant == 0 else "COTTAGE 7",
                facing='front', detail=detail, board_tint=(0.23, 0.20, 0.17))
     # wood pile west side, rain barrel under downspout, crates, path, fence
     wood_pile(b, -W / 2 - 0.85, 1.55, 0, rot=math.pi / 2, rows=4, length=1.5, detail=detail)
     barrel(b, -2.95, -D / 2 - 0.55, 0, tint=(0.40, 0.35, 0.29), h=0.88, detail=detail)
     crate(b, 3.15, -D / 2 - 0.5, 0, 0.66, rot=0.18, detail=detail)
     path_stones(b, 1.7, -D / 2 - 2.55, 1.85, -D / 2 - 4.5, detail=detail)
+    fence_style = 'picket' if variant == 0 else 'stone'
     fence_run(b, -5.6, -D / 2 - 2.4, 0.75, -D / 2 - 2.4, detail=detail,
-              tint=(0.90, 0.88, 0.85))
+              tint=(0.56, 0.54, 0.50), style=fence_style, h=1.0)
     fence_run(b, 2.85, -D / 2 - 2.4, 5.6, -D / 2 - 2.4, detail=detail,
-              tint=(0.90, 0.88, 0.85))
-    rng = random.Random(41)
+              tint=(0.56, 0.54, 0.50), style=fence_style, h=1.0)
+    rng = random.Random(41 + variant * 9)
     for i in range(5 if detail == 0 else 3):
         shrub(b, -2.85 + i * 0.62, -D / 2 - 0.48, 0.22, rng.uniform(0.32, 0.44), rng, detail)
+    if variant == 0:
+        vine(b, -3.02, -D / 2 - 0.13, 0.85, 3.85, detail=detail, lean=0.45)
+    else:
+        vine(b, 3.02, -D / 2 - 0.13, 0.85, 3.6, detail=detail, lean=-0.45)
+        garden_beds(b, 4.55, -D / 2 - 1.25, beds=2, detail=detail, seed=59)
+        laundry_line(b, -4.9, 0.4, -4.9, 3.9, detail=detail, seed=61)
+    facade_weathering(b, W, D, wall_top, seed=500 + variant * 43,
+                      eave_tint=(1.0, 0.98, 0.95),
+                      found_tint=(0.90, 1.0, 0.86))
     return b
 
 # ---------------------------------------------------------------- props
-def build_props(detail=0):
+def build_props(detail=0, variant=0):
+    # variant 1 mirrors the yard layout, rail fence, blue grey tarp and
+    # swapped signpost boards so repeated laybys stop matching
     b = Builder(detail)
+    m = 1.0 if variant == 0 else -1.0
     # packed gravel yard with broken irregular edge, never a placed slab:
     # overlapping rotated dirt patches at slightly varied heights
     rng = random.Random(67)
+    contact_decal(b, 0, 0, 11.4, 8.8, z=0.012)
     b.box(0, 0, 0.035, 8.6, 6.2, 0.07, "Concrete",
           tint=(0.78, 0.72, 0.62), ao=0.95, ao_bottom=0.76)
     for i in range(12):
@@ -2777,22 +3643,29 @@ def build_props(detail=0):
             ellipsoid(b, px * 1.04, py * 1.04, 0.06, 0.27, 0.23, 0.075,
                       "Foliage", tint=(0.82, 1.0, 0.78), seg=10, rings=5,
                       jitter=0.32, seed=rng.uniform(0, 6.28))
-    crate(b, -2.9, -1.5, 0.10, 0.95, rot=0.08, detail=detail)
-    crate(b, -1.85, -1.65, 0.10, 0.8, rot=-0.14, detail=detail)
-    crate(b, -2.65, -1.55, 1.05, 0.72, rot=0.30, detail=detail)
-    crate(b, -3.55, -0.35, 0.10, 0.78, rot=0.5, detail=detail)
-    pallet(b, -0.4, -1.7, 0.10, rot=0.04, detail=detail)
-    sack(b, -0.68, -1.78, 0.25, detail=detail)
-    sack(b, -0.12, -1.6, 0.25, tint=(0.92, 0.87, 0.78), detail=detail)
-    sack(b, -0.42, -1.68, 0.72, scale=0.92, detail=detail)
+    crate(b, m * -2.9, -1.5, 0.10, 0.95, rot=m * 0.08, detail=detail)
+    crate(b, m * -1.85, -1.65, 0.10, 0.8, rot=m * -0.14, detail=detail)
+    crate(b, m * -2.65, -1.55, 1.05, 0.72, rot=m * 0.30, detail=detail)
+    crate(b, m * -3.55, -0.35, 0.10, 0.78, rot=m * 0.5, detail=detail)
+    pallet(b, m * -0.4, -1.7, 0.10, rot=m * 0.04, detail=detail)
+    sack(b, m * -0.68, -1.78, 0.25, detail=detail)
+    sack(b, m * -0.12, -1.6, 0.25, tint=(0.92, 0.87, 0.78), detail=detail)
+    sack(b, m * -0.42, -1.68, 0.72, scale=0.92, detail=detail)
     for i, (bx, by) in enumerate([(1.35, -1.85), (2.05, -1.55), (1.7, -0.95), (2.45, -2.15)]):
-        barrel(b, bx, by, 0.10, tint=[(0.40, 0.52, 0.55), (0.58, 0.37, 0.26),
-                                      (0.37, 0.46, 0.39), (0.50, 0.52, 0.54)][i],
+        barrel(b, m * bx, by, 0.10,
+               tint=[(0.40, 0.52, 0.55), (0.58, 0.37, 0.26),
+                     (0.37, 0.46, 0.39), (0.50, 0.52, 0.54)][(i + variant) % 4],
                detail=detail)
-    fence_run(b, -4.1, 1.15, -0.4, 1.15, detail=detail, tint=(0.80, 0.78, 0.74))
-    fence_run(b, -4.1, 1.15, -4.1, 2.9, detail=detail, tint=(0.80, 0.78, 0.74))
-    signpost(b, 3.35, -0.55, detail=detail)
-    power_pole(b, 3.1, 2.15, h=7.8, rot=0.35, transformer=True)
+    fence_run(b, m * -4.1, 1.15, m * -0.4, 1.15, detail=detail,
+              tint=(0.54, 0.52, 0.48),
+              style='picket' if variant == 0 else 'rail')
+    fence_run(b, m * -4.1, 1.15, m * -4.1, 2.9, detail=detail,
+              tint=(0.54, 0.52, 0.48),
+              style='picket' if variant == 0 else 'rail')
+    signpost(b, m * 3.35, -0.55, detail=detail,
+             boards_text=("HARBOR", "COFFEE") if variant == 0
+             else ("VILLAGE", "HARBOR"))
+    power_pole(b, m * 3.1, 2.15, h=7.8, rot=m * 0.35, transformer=True)
     bollard(b, 0.9, -2.75); bollard(b, 3.9, -2.75)
     wood_pile(b, -2.2, 2.35, 0.10, rot=0.0, rows=3, length=1.5, detail=detail)
     # hand cart: bed, wheels, handles, sacks
@@ -2823,13 +3696,14 @@ def build_props(detail=0):
     crate(b, cx + 0.05, cy - 0.05, 1.28, 0.55, rot=0.2, detail=detail)
     # worked yard dressing: canvas tarp over the crate stack, leaning
     # planks on the fence, a rust bucket and broken slats on the ground
-    tarp = (0.46, 0.49, 0.39)
-    b.box(-2.62, -1.52, 1.84, 1.55, 1.35, 0.07, "Burlap", tint=tarp,
-          ao=0.96, rot=(0.06, -0.05, 0.18))
-    b.box(-2.62, -2.22, 1.48, 1.55, 0.06, 0.78, "Burlap",
-          tint=tuple(t * 0.88 for t in tarp), ao=0.9, rot=(0.10, 0, 0.18))
-    b.box(-3.38, -1.45, 1.50, 0.06, 1.30, 0.72, "Burlap",
-          tint=tuple(t * 0.82 for t in tarp), ao=0.88, rot=(0, -0.10, 0.18))
+    tarp = ((0.46, 0.49, 0.39), (0.42, 0.50, 0.58))[variant]
+    b.box(m * -2.62, -1.52, 1.84, 1.55, 1.35, 0.07, "Burlap", tint=tarp,
+          ao=0.96, rot=(0.06, m * -0.05, m * 0.18))
+    b.box(m * -2.62, -2.22, 1.48, 1.55, 0.06, 0.78, "Burlap",
+          tint=tuple(t * 0.88 for t in tarp), ao=0.9, rot=(0.10, 0, m * 0.18))
+    b.box(m * -3.38, -1.45, 1.50, 0.06, 1.30, 0.72, "Burlap",
+          tint=tuple(t * 0.82 for t in tarp), ao=0.88,
+          rot=(0, m * -0.10, m * 0.18))
     for i, lx in enumerate((-3.55, -3.28, -3.02)):
         b.box(lx, 0.86, 0.78, 0.24, 0.045, 1.85, "Timber",
               tint=(0.72 - i * 0.07, 0.62 - i * 0.05, 0.50 - i * 0.04),
@@ -2847,10 +3721,24 @@ def build_props(detail=0):
 
 BUILDINGS = {
     "warehouse": (build_warehouse, "building-harbor-warehouse"),
+    "warehouse-b": (lambda detail: build_warehouse(detail, 1),
+                    "building-harbor-warehouse-b"),
     "village": (build_village, "building-village-house"),
+    "village-b": (lambda detail: build_village(detail, 1),
+                  "building-village-house-b"),
+    "village-c": (lambda detail: build_village(detail, 2),
+                  "building-village-house-c"),
     "coffee": (build_coffee, "building-coffee-farmhouse"),
+    "coffee-b": (lambda detail: build_coffee(detail, 1),
+                 "building-coffee-farmhouse-b"),
+    "coffee-c": (lambda detail: build_coffee(detail, 2),
+                 "building-coffee-farmhouse-c"),
     "keeper": (build_keeper, "building-keeper-cottage"),
+    "keeper-b": (lambda detail: build_keeper(detail, 1),
+                 "building-keeper-cottage-b"),
     "props": (build_props, "building-props-cluster"),
+    "props-b": (lambda detail: build_props(detail, 1),
+                "building-props-cluster-b"),
 }
 
 # ---------------------------------------------------------------- export
@@ -2863,7 +3751,10 @@ def fixup_glb(path):
     Blender puts real vertex colors in COLOR_1 when a base color texture is
     multiplied in nodes and adds a white COLOR_0; swap them, drop orphan
     accessors/views, pack COLOR_0 to uint8 and indices to uint16 where they
-    fit, and set Glass to blend. Deterministic, no geometry change."""
+    fit, and set Glass to blend. Facade pack images become relative
+    URIs into desktop-v3 (shared, not embedded per GLB) and the ORM
+    image doubles as occlusionTexture. Deterministic, no geometry
+    change."""
     import array as _array
     data = open(path, 'rb').read()
     assert data[:4] == b'glTF'
@@ -2881,11 +3772,30 @@ def fixup_glb(path):
         if mat['name'] == 'Glass':
             mat['alphaMode'] = 'BLEND'
             mat['doubleSided'] = True
+        if mat['name'] in ('GroundDecal', 'Weathering'):
+            mat['alphaMode'] = 'BLEND'
+            mat['doubleSided'] = False
         if mat['name'] in MATDEF:
             col = MATDEF[mat['name']][1]
             alpha = MATDEF[mat['name']][7]
             pbr = mat.setdefault('pbrMetallicRoughness', {})
             pbr['baseColorFactor'] = [col[0], col[1], col[2], alpha]
+            # Scalar factors multiply the ORM texels; keep them at 1
+            # so capture roughness and metalness read as authored.
+            if 'metallicRoughnessTexture' in pbr:
+                pbr['roughnessFactor'] = 1.0
+                pbr['metallicFactor'] = 1.0
+                mat['occlusionTexture'] = {
+                    'index': pbr['metallicRoughnessTexture']['index'],
+                    'strength': 0.34}
+    facade_files = set(os.listdir(FACADE)) if os.path.isdir(FACADE) else set()
+    for im in js.get('images', []):
+        stem = im.get('name', '')
+        fname = stem[3:] + '.webp' if stem.startswith('bk-') else ''
+        if fname in facade_files:
+            im.pop('bufferView', None)
+            im['uri'] = FACADE_URI + fname
+            im['mimeType'] = 'image/webp' 
     used_acc = set()
     for mesh in js.get('meshes', []):
         for prim in mesh['primitives']:
@@ -2915,7 +3825,8 @@ def fixup_glb(path):
     view_users = {}
     for acc in js['accessors']:
         view_users.setdefault(acc['bufferView'], []).append(acc)
-    used_views = set(view_users) | {im['bufferView'] for im in js.get('images', [])}
+    used_views = set(view_users) | {im['bufferView'] for im in js.get('images', [])
+                                   if 'bufferView' in im}
     view_map = {}
     new_views = []
     new_bin = bytearray()
@@ -2951,7 +3862,8 @@ def fixup_glb(path):
     for acc in js['accessors']:
         acc['bufferView'] = view_map[acc['bufferView']]
     for im in js.get('images', []):
-        im['bufferView'] = view_map[im['bufferView']]
+        if 'bufferView' in im:
+            im['bufferView'] = view_map[im['bufferView']]
     js['bufferViews'] = new_views
     js['buffers'][0]['byteLength'] = len(new_bin)
     jb = json.dumps(js, separators=(',', ':')).encode()
@@ -2964,10 +3876,53 @@ def fixup_glb(path):
     open(path, 'wb').write(out)
 
 
+def _accessor_array(js, bin_data, index):
+    acc = js['accessors'][index]
+    view = js['bufferViews'][acc['bufferView']]
+    start = view.get('byteOffset', 0) + acc.get('byteOffset', 0)
+    comp = {5120: 'b', 5121: 'B', 5122: 'h', 5123: 'H', 5125: 'I',
+            5126: 'f'}[acc['componentType']]
+    ncomp = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}[acc['type']]
+    count = acc['count'] * ncomp
+    raw = bin_data[start:start + count * struct.calcsize(comp)]
+    arr = np.frombuffer(raw, dtype=np.dtype(comp)).astype(np.float64)
+    if acc.get('normalized'):
+        arr = arr / float(np.iinfo(np.dtype(comp)).max)
+    return arr.reshape(-1, ncomp), acc
+
 def validate_glb(path):
     data = open(path, 'rb').read()
+    assert data[:4] == b'glTF', path
+    assert struct.unpack('<I', data[8:12])[0] == len(data), path
     jlen = struct.unpack('<I', data[12:16])[0]
     js = json.loads(data[20:20 + jlen])
+    rest = data[20 + jlen:]
+    blen = struct.unpack('<I', rest[:4])[0]
+    bin_data = rest[8:8 + blen]
+    uv_min, uv_max = 1e9, -1e9
+    normal_err = 0.0
+    index_ok = True
+    finite_ok = True
+    for mesh in js.get('meshes', []):
+        for prim in mesh['primitives']:
+            pos, _ = _accessor_array(js, bin_data,
+                                     prim['attributes']['POSITION'])
+            finite_ok &= bool(np.isfinite(pos).all())
+            if 'TEXCOORD_0' in prim['attributes']:
+                uv, _ = _accessor_array(js, bin_data,
+                                        prim['attributes']['TEXCOORD_0'])
+                finite_ok &= bool(np.isfinite(uv).all())
+                uv_min = min(uv_min, float(uv.min()))
+                uv_max = max(uv_max, float(uv.max()))
+            if 'NORMAL' in prim['attributes']:
+                nrm, _ = _accessor_array(js, bin_data,
+                                         prim['attributes']['NORMAL'])
+                lens = np.linalg.norm(nrm, axis=1)
+                normal_err = max(normal_err,
+                                 float(np.abs(lens - 1.0).max(initial=0.0)))
+            if 'indices' in prim:
+                idx, _ = _accessor_array(js, bin_data, prim['indices'])
+                index_ok &= bool(idx.max(initial=0) < len(pos))
     tris = 0; prims = 0
     mins = [1e9] * 3; maxs = [-1e9] * 3
     has_uv = has_n = has_c = True
@@ -2986,10 +3941,19 @@ def validate_glb(path):
             has_c &= 'COLOR_0' in prim['attributes']
     images = []
     for im in js.get('images', []):
-        bv = js['bufferViews'][im['bufferView']]
-        images.append({"name": im.get('name', '?'),
-                       "mime": im.get('mimeType', '?'),
-                       "bytes": bv['byteLength']})
+        if 'uri' in im:
+            ext = os.path.normpath(os.path.join(os.path.dirname(path),
+                                                im['uri']))
+            images.append({"name": im.get('name', '?'),
+                           "mime": im.get('mimeType', '?'),
+                           "uri": im['uri'],
+                           "bytes": os.path.getsize(ext)
+                           if os.path.exists(ext) else -1})
+        else:
+            bv = js['bufferViews'][im['bufferView']]
+            images.append({"name": im.get('name', '?'),
+                           "mime": im.get('mimeType', '?'),
+                           "bytes": bv['byteLength']})
     return {
         "file": os.path.basename(path), "bytes": len(data),
         "sha256": hashlib.sha256(data).hexdigest()[:16],
@@ -2997,18 +3961,34 @@ def validate_glb(path):
         "materials": sorted(m['name'] for m in js.get('materials', [])),
         "normal_textures": sum(1 for m in js.get('materials', [])
                                if 'normalTexture' in m),
+        "roughness_textures": sum(
+            1 for m in js.get('materials', [])
+            if 'metallicRoughnessTexture' in m.get('pbrMetallicRoughness', {})),
+        "blend_materials": sorted(m['name'] for m in js.get('materials', [])
+                                  if m.get('alphaMode') == 'BLEND'),
         "images": images,
-        "image_bytes": sum(i["bytes"] for i in images),
+        "image_bytes": sum(i["bytes"] for i in images if "uri" not in i),
+        "external_images": sum(1 for i in images if "uri" in i),
+        "external_image_bytes": sum(i["bytes"] for i in images
+                                    if "uri" in i),
         "bbox_min": [round(v, 2) for v in mins],
         "bbox_max": [round(v, 2) for v in maxs],
         "size_m": [round(maxs[i] - mins[i], 2) for i in range(3)],
         "uv": has_uv, "normals": has_n, "color0": has_c,
+        "uv_range": [round(uv_min, 3), round(uv_max, 3)],
+        "normal_length_err": round(normal_err, 4),
+        "index_ok": index_ok, "finite_ok": finite_ok,
+        "material_count": len(js.get('materials', [])),
+        "valid": bool(has_uv and has_n and has_c and index_ok
+                      and finite_ok and normal_err < 0.02
+                      and all(i["bytes"] > 0 for i in images)),
     }
 
 def export_building(name, detail):
     fn, stem = BUILDINGS[name]
     reset_scene()
-    mats = make_materials(detail)
+    variant = 1 if name.endswith("-b") else 2 if name.endswith("-c") else 0
+    mats = make_materials(detail, variant)
     builder = fn(detail)
     ob = builder.finalize(stem + f"-lod{detail}", mats)
     bpy.ops.object.select_all(action='DESELECT')
@@ -3022,6 +4002,7 @@ def export_building(name, detail):
                               export_jpeg_quality=84)
     fixup_glb(path)
     info = validate_glb(path)
+    assert info["valid"], info
     info["builder_triangles"] = builder.tri_count()
     print("METRIC " + json.dumps(info))
     return info
@@ -3029,10 +4010,13 @@ def export_building(name, detail):
 def save_blend():
     reset_scene()
     mats = make_materials(0)
-    x = -26
-    for name, (fn, stem) in BUILDINGS.items():
+    x, y = -42, 0
+    for i, (name, (fn, stem)) in enumerate(BUILDINGS.items()):
+        if i == 6:
+            x, y = -42, 26
         ob = fn(0).finalize(stem + "-lod0", mats)
         ob.location.x = x
+        ob.location.y = y
         x += 17
     path = os.path.join(os.path.dirname(__file__), "building-kit.blend")
     bpy.ops.wm.save_as_mainfile(filepath=path)
@@ -3074,8 +4058,8 @@ def ground_plane(name, cx, cy, sx, sy, z, mat, uv_repeat):
     bpy.context.collection.objects.link(ob)
     return ob
 
-def import_glb(stem, loc=(0, 0, 0), rot_z=0.0, scale=1.0):
-    path = os.path.join(MODELS, stem + "-lod0.glb")
+def import_glb(stem, loc=(0, 0, 0), rot_z=0.0, scale=1.0, lod=0):
+    path = os.path.join(MODELS, stem + f"-lod{lod}.glb")
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=path)
     new = [o for o in bpy.data.objects if o not in before]
@@ -3144,11 +4128,22 @@ def setup_render_scene():
         for p in ob.data.polygons:
             p.use_smooth = True
     # render settings
-    sc.render.engine = 'CYCLES'
+    engine = os.environ.get("BK_ENGINE", "CYCLES")
+    if engine == "EEVEE":
+        sc.render.engine = 'BLENDER_EEVEE'
+        try:
+            sc.eevee.taa_render_samples = 64
+            sc.eevee.use_shadow = True
+            sc.eevee.shadow_ray_count = 2
+            sc.eevee.shadow_step_count = 6
+        except Exception:
+            pass
+    else:
+        sc.render.engine = 'CYCLES' 
     sc.cycles.samples = int(os.environ.get("BK_SAMPLES", "48"))
     sc.cycles.use_denoising = True
     sc.cycles.use_adaptive_sampling = True
-    sc.cycles.adaptive_threshold = 0.05
+    sc.cycles.adaptive_threshold = float(os.environ.get("BK_THRESHOLD", "0.05"))
     sc.cycles.max_bounces = 4
     sc.cycles.diffuse_bounces = 2
     sc.cycles.glossy_bounces = 2
@@ -3219,12 +4214,11 @@ def render_individual(name):
         "keeper": ((9.8, -12.5, 4.2), (0, -0.4, 2.9), 34),
         "props": ((9.8, -12.2, 6.0), (0.2, 0, 2.0), 34),
     }
-    loc, target, lens = views[name]
-    if name == "warehouse":
+    base = name.split('-')[0]
+    loc, target, lens = views[base]
+    if base == "warehouse":
         add_road(-14.6)
-    elif name in ("village", "keeper"):
-        pass
-    elif name == "coffee":
+    elif base == "coffee":
         add_road(-13.4, width=6.4, dirt=True)
     set_camera(sc, loc, target, lens)
     render_to(sc, stem + "-front-three-quarter.png")
@@ -3235,7 +4229,9 @@ def render_individual(name):
         "keeper": ((5.4, -8.8, 2.5), (0.2, -0.8, 2.7), 36),
         "props": ((5.8, -7.8, 3.2), (-0.3, -0.2, 1.0), 36),
     }
-    loc, target, lens = close_views[name]
+    if os.environ.get("BK_VIEWS") == "front":
+        return
+    loc, target, lens = close_views[base]
     set_camera(sc, loc, target, lens)
     render_to(sc, stem + "-close.png")
 
@@ -3257,6 +4253,37 @@ def render_village_scene():
     add_road(-8.2, width=6.6, dirt=True)
     set_camera(sc, (1.5, -24.5, 7.0), (2.5, 2.0, 2.5), 32)
     render_to(sc, "village-coffee-diorama.png")
+
+def render_distance():
+    """Variant rows at frame distance, the read the gate scores.
+    Village row uses LOD1 at about 55 m, coffee row LOD0 at about
+    45 m, keeper and warehouse row LOD1. Proof stage only, flat grass
+    and one sun, not an in game frame."""
+    rows = [
+        ("distance-village-row-lod1.png",
+         [("building-village-house", -17, 14, 0.04, 1.15),
+          ("building-village-house-b", 0, 16, -0.03, 1.22),
+          ("building-village-house-c", 17, 14, 0.06, 1.10)], 1,
+         (0, -40, 6.5), (0, 8, 3.0)),
+        ("distance-coffee-row-lod0.png",
+         [("building-coffee-farmhouse", -19, 12, 0.05, 1.10),
+          ("building-coffee-farmhouse-b", 0, 14, -0.04, 1.18),
+          ("building-coffee-farmhouse-c", 19, 12, 0.03, 1.05)], 0,
+         (0, -43, 6.0), (0, 6, 2.6)),
+        ("distance-keeper-warehouse-row-lod1.png",
+         [("building-keeper-cottage", -24, 12, 0.05, 1.05),
+          ("building-keeper-cottage-b", -13, 14, -0.04, 1.12),
+          ("building-harbor-warehouse", 6, 16, 0.02, 1.05),
+          ("building-harbor-warehouse-b", 27, 15, -0.03, 1.10)], 1,
+         (1, -47, 7.0), (1, 8, 3.0)),
+    ]
+    for filename, items, lod, cam, target in rows:
+        sc = setup_render_scene()
+        for stem, x, y, rot, scale in items:
+            import_glb(stem, loc=(x, y, 0), rot_z=rot, scale=scale, lod=lod)
+        add_road(-9.5, width=7.0, dirt=True)
+        set_camera(sc, cam, target, 34)
+        render_to(sc, filename)
 
 # ---------------------------------------------------------------- main
 def main():
@@ -3281,15 +4308,18 @@ def main():
         targets = names or list(BUILDINGS)
         for name in targets:
             for detail in (0, 1):
-                if name == "props" and detail == 1:
+                if name.startswith("props") and detail == 1:
                     continue
                 export_building(name, detail)
         if not names:
             save_blend()
     if mode in ("render", "all"):
-        targets = names or list(BUILDINGS) + ["harbor", "village-scene"]
+        targets = names or list(BUILDINGS) + ["harbor", "village-scene",
+                                              "distance"]
         for name in targets:
-            if name == "harbor":
+            if name == "distance":
+                render_distance()
+            elif name == "harbor":
                 render_harbor()
             elif name == "village-scene":
                 render_village_scene()

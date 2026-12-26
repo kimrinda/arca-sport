@@ -47,6 +47,24 @@ export interface CarState {
   boostActive: boolean;
   /** Seconds left of the current gear change; thrust is cut while it runs. */
   shiftTimer: number;
+  /** Smoothed gas pedal 0 to 1 as the sim actually applies it. Audio load
+   * and HUD should read this, not the raw binary keyboard input. */
+  throttlePedal: number;
+  /** Smoothed brake pedal 0 to 1 as the sim actually applies it. */
+  brakePedal: number;
+  /** Engine load 0 to 1 for audio: pedal through the torque band, dipped
+   * hard during a shift, lifted by boost. */
+  engineLoad: number;
+  /** Thrust multiplier right now from the shift cut, 1 outside a shift. */
+  shiftCutFactor: number;
+  /** Direction of the current or last shift: 1 up, -1 down, 0 none yet. */
+  shiftDirection: number;
+  /** Share of foot brake force at the front axle right now. */
+  brakeBias: number;
+  /** 0 to 1 lift-off state: rear axle unloaded after a sudden lift. */
+  liftOff: number;
+  /** 0 to 1 boost ramp level, eases in and out instead of stepping. */
+  boostLevel: number;
   /** 0 to 1 exhaust pop flare on lift-off and downshift, for audio and VFX. */
   exhaustPop: number;
   /** 0 to 1 driven wheel slip under power, for audio, smoke, and HUD. */
@@ -74,10 +92,10 @@ export const SIM_STEP = 1 / 120;
 const GRAVITY = 9.81;
 
 const SURFACE = {
-  asphalt: { mu: 1.62, drag: 0.16, stiffness: 13.5 },
-  concrete: { mu: 1.52, drag: 0.18, stiffness: 12.8 },
-  gravel: { mu: 1.28, drag: 0.52, stiffness: 10.2 },
-  dirt: { mu: 1.16, drag: 0.68, stiffness: 9.4 },
+  asphalt: { mu: 1.66, drag: 0.16, stiffness: 13.5 },
+  concrete: { mu: 1.56, drag: 0.18, stiffness: 12.8 },
+  gravel: { mu: 1.34, drag: 0.52, stiffness: 10.2 },
+  dirt: { mu: 1.2, drag: 0.68, stiffness: 9.4 },
   grass: { mu: 0.82, drag: 1.7, stiffness: 7.6 }
 } as const;
 
@@ -121,6 +139,14 @@ export function createCarState(specOrId?: CarSpec | CarId | string): CarState {
     boostCooldown: 0,
     boostActive: false,
     shiftTimer: 0,
+    throttlePedal: 0,
+    brakePedal: 0,
+    engineLoad: 0,
+    shiftCutFactor: 1,
+    shiftDirection: 0,
+    brakeBias: 0.62,
+    liftOff: 0,
+    boostLevel: 0,
     exhaustPop: 0,
     wheelSlip: 0,
     frontDriveShare: spec.driveFrontShare,
@@ -178,6 +204,14 @@ export function resetCarToStation(
   state.gear = 1;
   state.rpm = spec.idleRpm;
   state.shiftTimer = 0;
+  state.throttlePedal = 0;
+  state.brakePedal = 0;
+  state.engineLoad = 0;
+  state.shiftCutFactor = 1;
+  state.shiftDirection = 0;
+  state.brakeBias = 0.62;
+  state.liftOff = 0;
+  state.boostLevel = 0;
   state.exhaustPop = 0;
   state.wheelSlip = 0;
   state.frontDriveShare = spec.driveFrontShare;
@@ -208,7 +242,7 @@ export function maxSteerLock(
   specOrId?: CarSpec | CarId | string
 ): number {
   const spec = resolveSpec(specOrId);
-  const base = (0.1 + 0.46 / (1 + Math.pow(Math.abs(speed) / 9.5, 2))) * spec.steerLockScale;
+  const base = (0.088 + 0.49 / (1 + Math.pow(Math.abs(speed) / 10, 2))) * spec.steerLockScale;
   const countersteer = steerInput * slipAngle > 0.02;
   return countersteer ? Math.min(0.72, base + 0.26 * spec.steerLockScale) : base;
 }
@@ -300,7 +334,13 @@ export function stepCar(
   const speed = Math.hypot(vForward, vSide);
   state.slipAngle = Math.atan2(vSide, Math.max(2.5, Math.abs(vForward)));
 
-  // Steering rack: fast return and countersteer, calmer turn in at speed.
+  // Steering rack. The old rates (2.8 turn in, 4.4 return, 4.0 reversal,
+  // 5.2 countersteer, in rad/s) stacked with the keyboard ramp in main.ts
+  // and read as heavy: about 0.30 s for a full opposite lock swing at a
+  // standstill. Turn in is now quick at low speed and tapers with speed
+  // so a binary key stays calm in fast sweepers, while return, reversal,
+  // and countersteer stay fast at any speed so a slide can be caught.
+  // Loose surfaces soften turn in only; countersteer keeps full rate.
   const lock = maxSteerLock(vForward, input.steer, state.slipAngle, spec);
   const targetSteer = input.steer * lock;
   const reversingSteer =
@@ -309,47 +349,115 @@ export function stepCar(
     Math.sign(targetSteer) !== Math.sign(state.steerAngle);
   const returning = Math.abs(targetSteer) < Math.abs(state.steerAngle);
   const countersteering = input.steer * state.slipAngle > 0.02;
+  const speedTaper = clamp((Math.abs(vForward) - 8) / 37, 0, 1);
+  let turnInRate = lerp(6.2, 3.2, speedTaper);
+  if (state.surface === "gravel" || state.surface === "dirt" || state.surface === "grass") {
+    turnInRate *= lerp(1, 0.78, clamp((Math.abs(vForward) - 6) / 10, 0, 1));
+  }
   const rackRate =
-    (countersteering ? 5.2 : returning ? 4.4 : reversingSteer ? 4.0 : 2.8) * spec.steerRateScale;
+    (countersteering ? 9.5 : returning ? 10 : reversingSteer ? 8.5 : turnInRate) *
+    spec.steerRateScale;
   const steerDelta = clamp(targetSteer - state.steerAngle, -rackRate * stepDt, rackRate * stepDt);
   state.steerAngle += steerDelta;
 
   state.handbrakeLock = clamp(
-    state.handbrakeLock + (input.handbrake ? 10 * spec.handbrakeScale : -7) * stepDt,
+    state.handbrakeLock + (input.handbrake ? 13 * spec.handbrakeScale : -6.5) * stepDt,
     0,
     1
   );
 
+  // Pedal smoothing lives in the sim so keyboard, touch, gamepad, AI, and
+  // replay all share one driveline feel, and audio load can read the same
+  // pedal the physics used. Gas attacks at 7.5/s and releases at 6/s: a
+  // binary key reaches half pedal in about 0.07 s and full in 0.13 s,
+  // which sells weight without feeling like lag. The brake bites faster,
+  // 18/s in and 9/s out, because a late brake reads as a heavy car.
+  const pedalBefore = state.throttlePedal;
+  state.throttlePedal = clamp(
+    state.throttlePedal +
+      clamp(input.throttle - state.throttlePedal, -6 * stepDt, 7.5 * stepDt),
+    0,
+    1
+  );
+  state.brakePedal = clamp(
+    state.brakePedal + clamp(input.brake - state.brakePedal, -9 * stepDt, 18 * stepDt),
+    0,
+    1
+  );
+  const pedal = state.throttlePedal;
+  const brakePedal = state.brakePedal;
+  // Lift-off state: a sudden lift at speed unloads the rear axle and
+  // helps rotation. It rises fast, settles slow, only counts while the
+  // pedal is actually shut, and fades at very high speed where a full
+  // rear unload would snap the car instead of rotating it.
+  const liftTarget =
+    pedal < 0.12 && vForward > 9
+      ? clamp((vForward - 9) / 22, 0, 1) * clamp(1 - (vForward - 35) / 30, 0.3, 1)
+      : 0;
+  const liftRate = liftTarget > state.liftOff ? 5.5 : 2.0;
+  state.liftOff = lerp(state.liftOff, liftTarget, 1 - Math.exp(-stepDt * liftRate));
+  const liftEvent = pedalBefore > 0.55 && pedal <= 0.55 && input.throttle < 0.12;
+
   // Gearbox. Gear follows road speed; a change cuts thrust briefly and a
-  // downshift or lift-off flares the exhaust pop for audio and VFX.
+  // downshift or lift-off flares the exhaust pop for audio and VFX. The
+  // cut is a shaped envelope, deepest mid shift at about a third of
+  // thrust on an upshift and shallower on a downshift, instead of the
+  // old flat 65 percent cut that read as the engine dying every gear.
   const gear = selectGear(spec, state.gear, vForward);
   if (gear !== state.gear && state.gear > 0 && gear > 0) {
     state.shiftTimer = spec.shiftSeconds;
-    if (gear < state.gear && input.throttle < 0.35 && speed > 8) {
+    state.shiftDirection = gear > state.gear ? 1 : -1;
+    if (gear < state.gear && pedal < 0.35 && speed > 8) {
       state.exhaustPop = Math.min(1, state.exhaustPop + 0.8);
     }
   }
   state.gear = gear;
   state.shiftTimer = Math.max(0, state.shiftTimer - stepDt);
-  const shiftCut = state.shiftTimer > 0 ? 0.35 : 1;
+  const shiftPhase =
+    state.shiftTimer > 0 ? 1 - state.shiftTimer / Math.max(0.01, spec.shiftSeconds) : 1;
+  const shiftEnvelope = Math.sin(Math.PI * clamp(shiftPhase, 0, 1));
+  const shiftDepth = state.shiftDirection < 0 ? 0.22 : 0.34;
+  const shiftCut = state.shiftTimer > 0 ? 1 - shiftDepth * shiftEnvelope : 1;
+  state.shiftCutFactor = shiftCut;
   const revs = revFraction(spec, gear, vForward);
   // Clutch slip at launch keeps the engine in its torque band off the line.
-  const torqueRevs = gear === 1 ? Math.max(revs, input.throttle * 0.42) : revs;
+  const torqueRevs = gear === 1 ? Math.max(revs, pedal * 0.42) : revs;
   const torque = torqueFactor(spec, torqueRevs);
+  // Engine load for audio: pedal weighted by where the torque band is,
+  // dipped hard through the shift envelope, lifted by boost below.
+  state.engineLoad = clamp(
+    pedal * (0.45 + 0.55 * torque) * (1 - 0.78 * (state.shiftTimer > 0 ? shiftEnvelope : 0)),
+    0,
+    1
+  );
 
   // Longitudinal demand from the spec: power curve, torque curve, gear
   // limiter, brake strength, aero drag, slope, and surface drag.
   let longitudinal = 0;
   let driveDemand = 0;
   const reversing = vForward < -0.35;
-  if (input.throttle > 0.01 && !input.handbrake) {
+  if (pedal > 0.01) {
     const topGearSpeed = spec.gearSpeeds[spec.gearSpeeds.length - 1];
     const limiter = clamp((topGearSpeed + 1.5 - Math.max(0, vForward)) / 5, 0, 1);
-    const powerCurve = clamp(13.2 - Math.max(0, vForward) * 0.1, 0, 13.2);
-    driveDemand = input.throttle * spec.powerScale * torque * powerCurve * limiter * shiftCut;
+    // Thrust curve plus an explicit cap. The old curve peaked near
+    // 13.4 m/s^2 and launched harder than the class, which exaggerated
+    // wheelspin and camera surge. Demand now peaks near 12 at rest
+    // and falls with speed, while the top end keeps enough thrust to
+    // hold the spec top speed against drag.
+    const powerCurve = clamp(12.15 - Math.max(0, vForward) * 0.082, 0, 12.15);
+    const thrustCap =
+      clamp(11.95 - Math.max(0, vForward) * 0.078, 2.2, 11.95) *
+      (0.9 + 0.1 * spec.powerScale);
+    // Handbrake and a pressed brake pedal both strangle drive smoothly
+    // instead of switching it off in one step.
+    const driveGate = (1 - state.handbrakeLock * 0.92) * (1 - brakePedal * 0.8);
+    driveDemand = Math.min(
+      pedal * spec.powerScale * torque * powerCurve * limiter * shiftCut * driveGate,
+      thrustCap * Math.max(pedal, 0.35)
+    );
     // Traction cap: all-wheel drive launches harder, loose surfaces spin up.
     const tractionCap =
-      (spec.driveFrontShare > 0 ? 13.6 : 11.4) *
+      (spec.driveFrontShare > 0 ? 12.4 : 10.1) *
       spec.gripScale *
       clamp(surface.mu / SURFACE.asphalt.mu, 0.35, 1.05);
     if (driveDemand > tractionCap) {
@@ -362,31 +470,49 @@ export function stepCar(
   } else {
     state.wheelSlip = Math.max(0, state.wheelSlip - stepDt * 3.5);
   }
-  // Lift-off at speed flares the exhaust; it fades once back on power.
-  if (input.throttle < 0.05 && vForward > 14) {
-    state.exhaustPop = Math.min(0.85, state.exhaustPop + stepDt * 5);
+  // Exhaust pop is gated by revs so it feels earned: one burst on the
+  // lift event itself, then a lower overrun simmer while the pedal
+  // stays shut at high revs. It fades once back on power.
+  if (liftEvent && revs > 0.38 && vForward > 10) {
+    state.exhaustPop = Math.min(1, state.exhaustPop + 0.85);
+  } else if (pedal < 0.08 && revs > 0.42 && vForward > 14) {
+    state.exhaustPop = Math.min(0.6, state.exhaustPop + stepDt * 2.4);
   } else {
-    state.exhaustPop = Math.max(0, state.exhaustPop - stepDt * 2.2);
+    state.exhaustPop = Math.max(0, state.exhaustPop - stepDt * 3.2);
   }
 
-  if (input.brake > 0.01) {
+  // Foot brake demand is shaped for analog triggers, mild at the top of
+  // the travel and full at the stop. The cap rises from 11.5 to 13.2
+  // times brake scale: a weak brake makes a car feel heavy more than a
+  // weak engine does. Surface mu still caps loose ground.
+  const brakeDemand = brakePedal * (0.82 + 0.18 * brakePedal);
+  if (brakePedal > 0.01) {
     if (vForward > 0.45) {
-      const brakeAccel = Math.min(11.5 * spec.brakeScale, surface.mu * GRAVITY * 1.02);
-      longitudinal -= input.brake * brakeAccel;
+      const brakeAccel = Math.min(13.8 * spec.brakeScale, surface.mu * GRAVITY * 1.04);
+      longitudinal -= brakeDemand * brakeAccel;
       state.reverseTimer = 0;
     } else {
       state.reverseTimer += stepDt;
       if (reversing || state.reverseTimer > 0.28) {
         longitudinal -=
-          input.brake * clamp(5.2 - Math.abs(vForward) * 0.42, 0.8, 5.2) * (0.7 + spec.powerScale * 0.3);
+          brakeDemand * clamp(5.2 - Math.abs(vForward) * 0.42, 0.8, 5.2) * (0.7 + spec.powerScale * 0.3);
       }
     }
   } else {
     state.reverseTimer = 0;
   }
-  if (input.throttle < 0.05 && vForward > 1 && !input.handbrake) longitudinal -= 1.15;
-  if (input.handbrake) {
-    longitudinal -= Math.sign(vForward) * Math.min(Math.abs(vForward) / stepDt, 4.8 * spec.handbrakeScale);
+  // Engine braking grows with speed and revs instead of sitting flat,
+  // so lifting at speed actually slows and rotates the car.
+  if (pedal < 0.35 && vForward > 1 && !input.handbrake) {
+    const liftFactor = clamp((0.35 - pedal) / 0.35, 0, 1);
+    const speedFactor = clamp((vForward - 5) / 38, 0, 1);
+    longitudinal -= liftFactor * (0.95 + 1.35 * speedFactor) * (0.78 + 0.34 * revs) * (1 - brakePedal);
+  }
+  if (state.handbrakeLock > 0.01) {
+    longitudinal -=
+      Math.sign(vForward) *
+      Math.min(Math.abs(vForward) / stepDt, 5.4 * spec.handbrakeScale) *
+      Math.pow(state.handbrakeLock, 1.2);
   }
 
   state.nitroCooldown = Math.max(0, state.nitroCooldown - stepDt);
@@ -396,10 +522,22 @@ export function stepCar(
   }
   state.prevNitro = boostPressed;
   state.nitroActive = state.nitroTime > 0;
+  // Boost ramps in and out through boostLevel and fades to nothing near
+  // 61 m/s, so it punches in the mid range instead of stretching the
+  // top end and flattening the gearing feel.
+  const boostTarget = state.nitroActive ? 1 : 0;
+  const boostRate = boostTarget > state.boostLevel ? 6 : 4;
+  state.boostLevel = clamp(
+    state.boostLevel + clamp(boostTarget - state.boostLevel, -boostRate * stepDt, boostRate * stepDt),
+    0,
+    1
+  );
   if (state.nitroActive) {
     state.nitroTime = Math.max(0, state.nitroTime - stepDt);
-    const boostAccel = clamp(12.5 - Math.max(0, vForward) * 0.2, 0, 12.5) * spec.boostScale;
+    const boostAccel =
+      clamp(11 - Math.max(0, vForward) * 0.18, 0, 11) * spec.boostScale * state.boostLevel;
     longitudinal += boostAccel;
+    state.engineLoad = clamp(state.engineLoad + 0.18 * state.boostLevel, 0, 1);
   }
   syncBoost(state);
 
@@ -420,19 +558,24 @@ export function stepCar(
   // approximated from ride height, wheelbase spreads the transfer.
   const cgHeight = spec.rideHeight + 0.34;
   const transferDemand = clamp((longitudinal * cgHeight) / (spec.wheelbase * GRAVITY), -0.09, 0.07);
-  state.loadTransfer = lerp(state.loadTransfer, transferDemand, 1 - Math.exp(-stepDt * 7));
+  state.loadTransfer = lerp(state.loadTransfer, transferDemand, 1 - Math.exp(-stepDt * 12));
   const frontLoad = clamp(spec.frontWeight - state.loadTransfer, 0.3, 0.68);
   const rearLoad = 1 - frontLoad;
 
   // Drive split. Rear-drive cars send nothing forward; the all-wheel-drive
   // car shifts torque rearward as it starts to slide. Braking is front biased.
   let frontShare = 0;
-  if (longitudinal > 0 && spec.driveFrontShare > 0) {
+  if (driveDemand > 0.01 && spec.driveFrontShare > 0) {
     frontShare = clamp(spec.driveFrontShare - state.skid * 0.1, 0.24, 0.45);
   }
   state.frontDriveShare = frontShare;
-  const driveFront = longitudinal > 0 ? longitudinal * frontShare : longitudinal * 0.62;
-  const driveRear = longitudinal > 0 ? longitudinal * (1 - frontShare) : longitudinal * 0.38;
+  // Brake bias follows load transfer: as the nose dives the front axle
+  // takes up to about two thirds of the braking, settling near 0.58 at
+  // light pedal so trail braking keeps some rear rotation.
+  state.brakeBias = clamp(0.58 - state.loadTransfer * 0.9, 0.55, 0.7);
+  const driveFront = longitudinal > 0 ? longitudinal * frontShare : longitudinal * state.brakeBias;
+  const driveRear =
+    longitudinal > 0 ? longitudinal * (1 - frontShare) : longitudinal * (1 - state.brakeBias);
 
   const frontAxle = spec.frontAxle;
   const rearAxle = spec.rearAxle;
@@ -449,7 +592,7 @@ export function stepCar(
     spec.downforce * 2.4
   );
   const gripBase = (surface.mu * GRAVITY + downforceAccel) * spec.gripScale;
-  const tractionScale = 1.18 - state.skid * 0.16;
+  const tractionScale = 1.2 - state.skid * 0.22;
   const axleCapacity = (load: number, axleGrip: number, driveForce: number) => {
     const base = gripBase * load * axleGrip * tractionScale;
     const used = Math.abs(driveForce) * 0.62;
@@ -468,11 +611,15 @@ export function stepCar(
   };
   // Rear tyres run stiffer than fronts: that balance is what keeps the
   // car stable in fast sweepers instead of winding itself into a slide.
+  // The front axle is a little less soft than before so turn in answers
+  // before the rear lets go, and a lift unloads the rear a touch.
   let forceFront =
-    -frontCapacity * Math.tanh(stiffness * 0.82 * alphaFront) * falloff(alphaFront, 0.24);
+    -frontCapacity * Math.tanh(stiffness * 0.84 * alphaFront) * falloff(alphaFront, 0.24);
   let forceRear =
-    -rearCapacity * Math.tanh(stiffness * 1.3 * alphaRear) * falloff(alphaRear, 0.12);
-  forceRear *= 1 - state.handbrakeLock * Math.min(0.92, 0.85 * spec.handbrakeScale);
+    -rearCapacity * Math.tanh(stiffness * 1.28 * alphaRear) * falloff(alphaRear, 0.12);
+  forceFront *= 1 + state.liftOff * 0.03;
+  forceRear *= (1 - state.liftOff * 0.045) *
+    (1 - state.handbrakeLock * Math.min(0.9, 0.88 * spec.handbrakeScale));
 
   const lateralAccel = forceFront + forceRear + bankAccel;
   const inertiaFactor = clamp(spec.inertia / spec.massKg, 0.9, 1.9) * 0.84;
@@ -488,13 +635,19 @@ export function stepCar(
   // Yaw damping: stronger while countersteering or past a recoverable slip
   // angle, weaker for loose cars so a held drift stays alive.
   let yawDamping = speed < 3 ? 5.5 : 0.55 + spec.stability * 0.45;
+  // Extra settle at high speed while gripping, so a binary key tap does
+  // not leave the nose hunting. It fades out in a slide, where the
+  // countersteer and excess slip terms below own the damping.
+  if (state.skid < 0.3 && !countersteering) {
+    yawDamping += clamp((Math.abs(vForward) - 30) / 70, 0, 0.32);
+  }
   if (countersteering && !input.handbrake) yawDamping += 0.9;
   const excessSlip = Math.max(0, Math.abs(state.slipAngle) - 0.5);
   if (excessSlip > 0 && !input.handbrake) yawDamping += excessSlip * 2.4;
   state.yawRate *= Math.exp(-stepDt * yawDamping);
   state.yawRate = clamp(state.yawRate, -3.2, 3.2);
 
-  if (speed < 2.2 && input.throttle < 0.05 && input.brake < 0.05) {
+  if (speed < 2.2 && pedal < 0.05 && brakePedal < 0.05) {
     vForward *= Math.exp(-stepDt * 5);
     vSide *= Math.exp(-stepDt * 8);
     if (Math.abs(vForward) < 0.03) vForward = 0;
@@ -507,7 +660,7 @@ export function stepCar(
     0,
     1
   );
-  const skidRate = skidTarget > state.skid ? 5.5 : 1.45;
+  const skidRate = skidTarget > state.skid ? 5.5 : 1.3;
   state.skid = lerp(state.skid, skidTarget, 1 - Math.exp(-stepDt * skidRate));
 
   state.yaw += state.yawRate * stepDt;
@@ -577,13 +730,21 @@ export function stepCar(
     state.suspension[i] = lerp(state.suspension[i], target, 1 - Math.exp(-stepDt * 14));
   }
 
-  // Engine speed display follows the gear and road speed, with a throttle
-  // flare at low speed so launches and downshifts read on the tachometer.
+  // Engine speed follows the gear and road speed, with theatre where a
+  // real engine has its own life: clutch flare on launch, wheelspin and
+  // slide flare under power, a fast drop through an upshift, a blip on
+  // a downshift, and rev hang on lift instead of snapping to the gear.
+  const flare =
+    (speed < 6 ? pedal * (spec.redline - spec.idleRpm) * 0.22 : pedal * 220) +
+    state.wheelSlip * pedal * 900 +
+    state.skid * pedal * 650;
   const rpmTarget =
-    spec.idleRpm +
-    revs * (spec.redline - spec.idleRpm) +
-    (speed < 6 ? input.throttle * (spec.redline - spec.idleRpm) * 0.22 : input.throttle * 220);
-  state.rpm = lerp(state.rpm, clamp(rpmTarget, spec.idleRpm * 0.85, spec.redline), 1 - Math.exp(-stepDt * 16));
+    spec.idleRpm + revs * (spec.redline - spec.idleRpm) + flare;
+  const rpmClamped = clamp(rpmTarget, spec.idleRpm * 0.85, spec.redline);
+  let rpmRate = rpmClamped > state.rpm ? 15 : 10;
+  if (state.shiftTimer > 0) rpmRate = state.shiftDirection < 0 ? 20 : 22;
+  else if (pedal < 0.1 && speed > 10 && rpmClamped < state.rpm) rpmRate = 7.5;
+  state.rpm = lerp(state.rpm, rpmClamped, 1 - Math.exp(-stepDt * rpmRate));
 
   return state;
 }
@@ -606,6 +767,13 @@ export function interpolateCar(a: CarState, b: CarState, alpha: number): CarStat
   out.rpm = lerp(a.rpm, b.rpm, alpha);
   out.exhaustPop = lerp(a.exhaustPop, b.exhaustPop, alpha);
   out.wheelSlip = lerp(a.wheelSlip, b.wheelSlip, alpha);
+  out.throttlePedal = lerp(a.throttlePedal, b.throttlePedal, alpha);
+  out.brakePedal = lerp(a.brakePedal, b.brakePedal, alpha);
+  out.engineLoad = lerp(a.engineLoad, b.engineLoad, alpha);
+  out.shiftCutFactor = lerp(a.shiftCutFactor, b.shiftCutFactor, alpha);
+  out.brakeBias = lerp(a.brakeBias, b.brakeBias, alpha);
+  out.liftOff = lerp(a.liftOff, b.liftOff, alpha);
+  out.boostLevel = lerp(a.boostLevel, b.boostLevel, alpha);
   for (let i = 0; i < 4; i++) out.suspension[i] = lerp(a.suspension[i], b.suspension[i], alpha);
   return out;
 }

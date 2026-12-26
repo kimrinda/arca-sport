@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { AtlasRect } from "./textures.js";
 
 // Shared procedural geometry for the Karang Selatan world: a vertex colored
@@ -105,6 +104,14 @@ function remapUv(geo: THREE.BufferGeometry, rect: AtlasRect): void {
 
 // Collects transformed, vertex colored parts and merges them into one
 // geometry, so a whole chunk of props or a building cluster is one draw.
+//
+// The merge keeps parts indexed. The old path ran toNonIndexed on
+// every part, tripling the vertex count of every box, cylinder and
+// card batch in the world: more vertex memory, more vertex shader
+// work with no index cache reuse, and a full copy of every part at
+// startup. Triangles, shading and draw count are unchanged; only
+// duplicated vertices are gone. Non indexed parts (displaced
+// blobs, prisms) get a sequential index in the same merge.
 export class GeoBatch {
   private parts: THREE.BufferGeometry[] = [];
   private white = new THREE.Color(1, 1, 1);
@@ -114,11 +121,12 @@ export class GeoBatch {
   }
 
   add(geo: THREE.BufferGeometry, matrix?: THREE.Matrix4, color?: THREE.Color, uvRect?: AtlasRect): this {
-    let part = geo.index ? geo.toNonIndexed() : geo.clone();
+    const part = geo.clone();
+    const count = (part.attributes.position as THREE.BufferAttribute).count;
     if (!part.attributes.uv) {
-      const count = (part.attributes.position as THREE.BufferAttribute).count;
       part.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(count * 2), 2));
     }
+    if (!part.attributes.normal) part.computeVertexNormals();
     if (uvRect) remapUv(part, uvRect);
     ensureColor(part, color ?? this.white);
     if (matrix) part.applyMatrix4(matrix);
@@ -186,9 +194,67 @@ export class GeoBatch {
   }
 
   build(): THREE.BufferGeometry {
-    const merged = mergeGeometries(this.parts, false) as THREE.BufferGeometry;
-    for (const part of this.parts) part.dispose();
+    let vertexCount = 0;
+    let indexCount = 0;
+    for (const part of this.parts) {
+      vertexCount += (part.attributes.position as THREE.BufferAttribute).count;
+      indexCount += part.index
+        ? part.index.count
+        : (part.attributes.position as THREE.BufferAttribute).count;
+    }
+    const positions = new Float32Array(vertexCount * 3);
+    const normals = new Float32Array(vertexCount * 3);
+    const uvs = new Float32Array(vertexCount * 2);
+    const colors = new Float32Array(vertexCount * 3);
+    const indices = new Uint32Array(indexCount);
+    let vertexBase = 0;
+    let indexBase = 0;
+    for (const part of this.parts) {
+      const count = (part.attributes.position as THREE.BufferAttribute).count;
+      const copy = (
+        target: Float32Array, attribute: THREE.BufferAttribute, itemSize: number
+      ): void => {
+        const source = attribute.array as ArrayLike<number>;
+        const scale = attribute.normalized
+          ? (source instanceof Uint8Array || source instanceof Uint8ClampedArray
+            ? 1 / 255
+            : source instanceof Uint16Array ? 1 / 65535 : 1)
+          : 1;
+        if (scale === 1 && source instanceof Float32Array &&
+          attribute.itemSize === itemSize) {
+          target.set(source.subarray(0, count * itemSize), vertexBase * itemSize);
+          return;
+        }
+        for (let i = 0; i < count * itemSize; i++) {
+          target[vertexBase * itemSize + i] = source[i] * scale;
+        }
+      };
+      copy(positions, part.attributes.position as THREE.BufferAttribute, 3);
+      copy(normals, part.attributes.normal as THREE.BufferAttribute, 3);
+      copy(uvs, part.attributes.uv as THREE.BufferAttribute, 2);
+      copy(colors, part.attributes.color as THREE.BufferAttribute, 3);
+      if (part.index) {
+        const source = part.index.array as ArrayLike<number>;
+        for (let i = 0; i < part.index.count; i++) {
+          indices[indexBase + i] = vertexBase + source[i];
+        }
+        indexBase += part.index.count;
+      } else {
+        for (let i = 0; i < count; i++) {
+          indices[indexBase + i] = vertexBase + i;
+        }
+        indexBase += count;
+      }
+      vertexBase += count;
+      part.dispose();
+    }
     this.parts = [];
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+    merged.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+    merged.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    merged.setIndex(new THREE.BufferAttribute(indices, 1));
     merged.computeBoundingSphere();
     return merged;
   }
@@ -578,20 +644,11 @@ export function farCanopyGeo(seed: number): THREE.BufferGeometry {
   return batch.build();
 }
 
-// Guardrail segment, 4 m along local +X: two W-beam rails on a post with a
-// reflector. Local +Z faces the road when placed on the left side.
+// Legacy alias. The old two rail segment read as stacked planks and
+// nothing places it any more; it now returns the single W beam panel
+// so no second guardrail source can creep back into the frame.
 export function guardrailGeo(): THREE.BufferGeometry {
-  const batch = new GeoBatch();
-  const steel = new THREE.Color(0x8f979a);
-  const steelDark = new THREE.Color(0x646b6d);
-  for (const y of [0.62, 0.38]) {
-    batch.addBox(4.06, 0.17, 0.05, 0, y, 0, steel);
-    batch.addBox(4.06, 0.05, 0.10, 0, y - 0.10, -0.02, steelDark);
-  }
-  batch.addBox(0.16, 0.78, 0.16, -1.6, 0.32, -0.10, new THREE.Color(0x5d5148));
-  batch.addBox(0.16, 0.78, 0.16, 1.6, 0.32, -0.10, new THREE.Color(0x5d5148));
-  batch.addBox(0.10, 0.14, 0.03, 0, 0.62, 0.045, new THREE.Color(0xe8e2d2));
-  return batch.build();
+  return wBeamGuardrailGeo();
 }
 
 export function tireStackGeo(): THREE.BufferGeometry {
@@ -629,9 +686,12 @@ export function barrelGeo(): THREE.BufferGeometry {
   const batch = new GeoBatch();
   const body = new THREE.CylinderGeometry(0.32, 0.32, 0.92, 9);
   batch.add(body, composeMatrix(0, 0.46, 0), new THREE.Color(0xffffff));
+  // Ribs as open cylinder bands at the torus outer radius: same
+  // silhouette and highlight line for 18 triangles a rib instead
+  // of 60, on a prop nobody inspects at chase distance.
   for (const y of [0.18, 0.5, 0.82]) {
-    const rib = new THREE.TorusGeometry(0.325, 0.022, 3, 10);
-    batch.add(rib, composeMatrix(0, y, 0, 0, 1, 1, Math.PI / 2), new THREE.Color(0xd8d8d8));
+    const rib = new THREE.CylinderGeometry(0.347, 0.347, 0.044, 9, 1, true);
+    batch.add(rib, composeMatrix(0, y, 0), new THREE.Color(0xd8d8d8));
   }
   return batch.build();
 }
@@ -785,8 +845,13 @@ interface CardOptions {
 // local Y. The normal is faked toward the sky so crossed cards light like a
 // volume instead of flashing black edge on.
 function foliageCard(w: number, h: number, options: CardOptions): THREE.BufferGeometry {
+  // Two columns keep the horizontal bend and shade falloff; one
+  // row is enough vertically because shade and normal already
+  // interpolate linearly from skirt to top. The old 2 by 2 card
+  // paid 8 triangles for that linear ramp, this pays 4, across
+  // every procedural canopy, shrub and coffee card instance.
   const segX = options.segmentsX === 0 ? 1 : 2;
-  const geo = new THREE.PlaneGeometry(w, h, segX, options.segmentsX === 0 ? 1 : 2);
+  const geo = new THREE.PlaneGeometry(w, h, segX, 1);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const uv = geo.attributes.uv as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
@@ -1186,38 +1251,123 @@ export function tireWallGeo(): THREE.BufferGeometry {
   return batch.build();
 }
 
-// W beam guardrail segment, 4 m along local X: galvanized gray blue
-// folded beam with a proud center rib, dark blockout post and a small
-// amber reflector on the post line. Local +Z faces the road. Vertex
-// colors are linear and deliberately dark: under the late sun plus sky
-// fill, mid gray values blew out to white toy blocks, so the beam sits
-// near a fifth reflectance and the rib alone catches the highlight.
+// W beam guardrail panel for the sectors outside the continuous
+// ribbon ranges in brutalRoadside.ts. Local +X runs along the road,
+// local +Z faces the road. One extruded W profile prism: top fold,
+// upper valley, proud center rib, lower valley and bottom fold carry
+// baked galvanized shading, the rib alone catches the highlight.
+//
+// Segment length contract: track samples sit 1.338 m apart, so the
+// instanced panels in world.ts step two samples, 2.676 m of centerline
+// arc. The rail arc on the outside of a curve stretches by
+// 1 + curvature * offset, so a 2.74 m panel left real gaps on curves
+// and the yaw only instances stair stepped on grades. Inside the gate
+// ranges brutalRoadside.ts now builds a continuous ribbon instead and
+// these panels must be suppressed there. For the remaining sectors
+// this panel is 3.30 m long with recessed splice laps at both ends:
+// the lap steps the profile back 18 mm over the last 0.35 m, so the
+// overlap against the next panel reads as a lapped splice instead of
+// two coplanar faces fighting, and curve stretch up to curvature
+// 0.025 at a 9.35 m offset stays covered. Posts are slim sections
+// with timber blockouts and a reflector, run to
+// y -0.78 so they stay buried on falling banks. Beam bottom sits at
+// y 0.40 and top at y 0.76 in instance space.
+export const GUARDRAIL_SEGMENT_LENGTH = 3.30;
+
 export function wBeamGuardrailGeo(): THREE.BufferGeometry {
   const batch = new GeoBatch();
-  const rib = new THREE.Color(0.30, 0.34, 0.39);
-  const post = new THREE.Color(0.055, 0.055, 0.06);
-  const reflector = new THREE.Color(0.52, 0.15, 0.055);
-  // One beam box with a baked vertical gradient, lit galvanized top
-  // fold falling to a dark lower fold, plus the proud center rib.
-  // Four boxes total keeps the segment near the old triangle cost.
-  const beam = new THREE.BoxGeometry(4.36, 0.36, 0.05);
-  const beamPos = beam.attributes.position as THREE.BufferAttribute;
-  const beamColors = new Float32Array(beamPos.count * 3);
-  const top = new THREE.Color(0.225, 0.26, 0.305);
-  const bottom = new THREE.Color(0.09, 0.11, 0.14);
-  const beamColor = new THREE.Color();
-  for (let i = 0; i < beamPos.count; i++) {
-    const t = beamPos.getY(i) / 0.36 + 0.5;
-    beamColor.copy(bottom).lerp(top, t);
-    beamColors[i * 3] = beamColor.r;
-    beamColors[i * 3 + 1] = beamColor.g;
-    beamColors[i * 3 + 2] = beamColor.b;
+  const post = new THREE.Color(0.16, 0.17, 0.19);
+  const blockout = new THREE.Color(0.30, 0.23, 0.16);
+  const reflector = new THREE.Color(0.85, 0.16, 0.07);
+  const half = GUARDRAIL_SEGMENT_LENGTH / 2;
+  // W profile, top to bottom: y, z toward road, baked fold shade.
+  // Values are linear and mid gray; the instance tint in world.ts
+  // multiplies on top, so these must not start near black.
+  const profile: Array<[number, number, THREE.Color]> = [
+    [0.760, -0.010, new THREE.Color(0.30, 0.32, 0.35)],
+    [0.735, 0.045, new THREE.Color(0.44, 0.47, 0.50)],
+    [0.685, 0.018, new THREE.Color(0.24, 0.26, 0.29)],
+    [0.635, 0.082, new THREE.Color(0.52, 0.55, 0.58)],
+    [0.580, 0.098, new THREE.Color(0.60, 0.63, 0.66)],
+    [0.525, 0.082, new THREE.Color(0.50, 0.53, 0.56)],
+    [0.475, 0.018, new THREE.Color(0.23, 0.25, 0.28)],
+    [0.425, 0.045, new THREE.Color(0.40, 0.42, 0.45)],
+    [0.400, -0.010, new THREE.Color(0.28, 0.27, 0.25)]
+  ];
+  const backZ = -0.058;
+  const backColor = new THREE.Color(0.17, 0.18, 0.20);
+  // Length stations with galvanized panel shade drift, darker splice
+  // ends and the recessed lap step at both panel ends.
+  const stations: Array<[number, number, number]> = [
+    [-half, 0.88, -0.018],
+    [-half + 0.35, 0.97, 0],
+    [-0.55, 1.0, 0],
+    [0.55, 1.04, 0],
+    [half - 0.35, 0.97, 0],
+    [half, 0.90, -0.018]
+  ];
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const push = (x: number, y: number, z: number, c: THREE.Color, shade: number): number => {
+    const i = positions.length / 3;
+    positions.push(x, y, z);
+    colors.push(c.r * shade, c.g * shade, c.b * shade);
+    uvs.push(x / 3.81 + 0.5, (y - 0.40) / 0.36);
+    return i;
+  };
+  const quad = (a: number, b: number, c: number, d: number): void => {
+    indices.push(a, b, c, b, d, c);
+  };
+  const front: number[][] = stations.map(([x, shade, lap]) =>
+    profile.map(([y, z, c]) => push(x, y, z + lap, c, shade)));
+  for (let sIdx = 0; sIdx < stations.length - 1; sIdx++) {
+    for (let band = 0; band < profile.length - 1; band++) {
+      const a = front[sIdx][band];
+      const b = front[sIdx + 1][band];
+      const c = front[sIdx][band + 1];
+      const d = front[sIdx + 1][band + 1];
+      indices.push(a, c, b, b, c, d);
+    }
   }
-  beam.setAttribute("color", new THREE.BufferAttribute(beamColors, 3));
-  batch.add(beam, composeMatrix(0, 0.55, 0.03), new THREE.Color(1, 1, 1));
-  batch.addBox(4.36, 0.065, 0.105, 0, 0.55, 0.05, rib);
-  batch.addBox(0.15, 0.86, 0.15, 0, 0.36, -0.15, post);
-  batch.addBox(0.11, 0.085, 0.03, 0, 0.66, 0.075, reflector);
+  const topY = profile[0][0];
+  const bottomY = profile[profile.length - 1][0];
+  const backTop = stations.map(([x, shade, lap]) => push(x, topY, backZ + lap, backColor, shade));
+  const backBottom = stations.map(([x, shade, lap]) => push(x, bottomY, backZ + lap, backColor, shade));
+  for (let sIdx = 0; sIdx < stations.length - 1; sIdx++) {
+    quad(backTop[sIdx], backTop[sIdx + 1], backBottom[sIdx], backBottom[sIdx + 1]);
+    quad(front[sIdx][0], front[sIdx + 1][0], backTop[sIdx], backTop[sIdx + 1]);
+    const last = profile.length - 1;
+    const a = front[sIdx][last];
+    const b = front[sIdx + 1][last];
+    indices.push(a, backBottom[sIdx], b, b, backBottom[sIdx], backBottom[sIdx + 1]);
+  }
+  for (const endIdx of [0, stations.length - 1]) {
+    const ring = [...front[endIdx], backBottom[endIdx], backTop[endIdx]];
+    for (let i = 1; i < ring.length - 1; i++) {
+      if (endIdx === 0) indices.push(ring[0], ring[i + 1], ring[i]);
+      else indices.push(ring[0], ring[i], ring[i + 1]);
+    }
+  }
+  const beam = new THREE.BufferGeometry();
+  beam.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
+  beam.setAttribute("color", new THREE.BufferAttribute(new Float32Array(colors), 3));
+  beam.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uvs), 2));
+  beam.setIndex(indices);
+  beam.computeVertexNormals();
+  batch.add(beam, undefined, new THREE.Color(1, 1, 1));
+  // Two posts with blockouts. Post spacing inside the panel is
+  // 1.34 m, matching the two sample instance step so posts land
+  // on an even rhythm along the run. One box per post at the C
+  // channel outer dimensions: the inner flanges and 6 cm bolt
+  // heads never resolve from the road, and they cost about a
+  // third of this panel's triangles on every instanced copy.
+  for (const px of [-0.67, 0.67]) {
+    batch.addBox(0.15, 1.52, 0.135, px, -0.02, -0.165, post);
+    batch.addBox(0.15, 0.30, 0.13, px, 0.58, -0.115, blockout);
+  }
+  batch.addBox(0.11, 0.085, 0.03, 0.67, 0.685, 0.052, reflector);
   return batch.build();
 }
 

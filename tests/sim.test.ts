@@ -332,13 +332,22 @@ test("braking distance ordering rewards the strong brakes", () => {
 });
 
 test("all-wheel drive launches clean while rear drive spins up", () => {
-  const kaze = createCarState("kaze-gt");
-  stepCar(kaze, { ...idle, throttle: 1 });
-  assert.ok(kaze.frontDriveShare > 0.25, `front share ${kaze.frontDriveShare}`);
-  const vulcano = createCarState("vulcano-v10");
-  stepCar(vulcano, { ...idle, throttle: 1 });
-  assert.equal(vulcano.frontDriveShare, 0);
-  assert.ok(vulcano.wheelSlip > kaze.wheelSlip, `slip ${vulcano.wheelSlip} vs ${kaze.wheelSlip}`);
+  // Pedals ramp inside the sim, so launch slip is measured over the
+  // first second of full throttle rather than the first step.
+  const launch = (carId: CarId) => {
+    const car = createCarState(carId);
+    let peakSlip = 0;
+    for (let i = 0; i < 120; i++) {
+      stepCar(car, { ...idle, throttle: 1 });
+      peakSlip = Math.max(peakSlip, car.wheelSlip);
+    }
+    return { car, peakSlip };
+  };
+  const kaze = launch("kaze-gt");
+  assert.ok(kaze.car.frontDriveShare > 0.25, `front share ${kaze.car.frontDriveShare}`);
+  const vulcano = launch("vulcano-v10");
+  assert.equal(vulcano.car.frontDriveShare, 0);
+  assert.ok(vulcano.peakSlip > kaze.peakSlip, `slip ${vulcano.peakSlip} vs ${kaze.peakSlip}`);
   for (const spec of CAR_SPECS) {
     if (spec.driveFrontShare === 0) {
       const car = createCarState(spec.id);
@@ -493,6 +502,126 @@ test("simulation is deterministic for identical inputs", () => {
   assert.equal(run(), run());
 });
 
+test("pedals ramp inside the sim and the brake bites faster than the gas", () => {
+  const car = createCarState("kaze-gt");
+  let gasHalf = -1;
+  let gasFull = -1;
+  for (let i = 0; i < 60; i++) {
+    stepCar(car, { ...idle, throttle: 1 });
+    if (gasHalf < 0 && car.throttlePedal >= 0.5) gasHalf = (i + 1) / 120;
+    if (gasFull < 0 && car.throttlePedal >= 0.99) gasFull = (i + 1) / 120;
+  }
+  assert.ok(gasHalf > 0.04 && gasHalf < 0.1, `gas half at ${gasHalf}`);
+  assert.ok(gasFull > 0.1 && gasFull < 0.18, `gas full at ${gasFull}`);
+  assert.ok(car.engineLoad > 0.7, `engine load ${car.engineLoad}`);
+  // Lift releases slower than the attack, and load follows the pedal down.
+  let gasShut = -1;
+  for (let i = 0; i < 60; i++) {
+    stepCar(car, idle);
+    if (gasShut < 0 && car.throttlePedal <= 0.01) gasShut = (i + 1) / 120;
+  }
+  assert.ok(gasShut > gasFull, `release ${gasShut} vs attack ${gasFull}`);
+  assert.ok(car.engineLoad < 0.05, `load after lift ${car.engineLoad}`);
+  const braking = createCarState("kaze-gt");
+  let brakeFull = -1;
+  for (let i = 0; i < 60; i++) {
+    stepCar(braking, { ...idle, brake: 1 });
+    if (brakeFull < 0 && braking.brakePedal >= 0.99) brakeFull = (i + 1) / 120;
+  }
+  assert.ok(brakeFull > 0 && brakeFull < gasFull, `brake full at ${brakeFull}`);
+});
+
+test("shift cut is a shallow envelope and dips engine load", () => {
+  let minCut = 1;
+  let sawDirection = 0;
+  let loadBeforeShift = 0;
+  let minLoadDuringShift = 1;
+  let previousGear = 1;
+  dyno("alpen-rs", 6, (_t, state) => {
+    if (state.gear !== previousGear) {
+      sawDirection = state.shiftDirection;
+      loadBeforeShift = Math.max(loadBeforeShift, state.engineLoad);
+      previousGear = state.gear;
+    }
+    if (state.shiftTimer > 0) {
+      minCut = Math.min(minCut, state.shiftCutFactor);
+      minLoadDuringShift = Math.min(minLoadDuringShift, state.engineLoad);
+    }
+    return { ...idle, throttle: 1 };
+  });
+  assert.equal(sawDirection, 1);
+  assert.ok(minCut > 0.58 && minCut < 0.78, `deepest cut factor ${minCut}`);
+  assert.ok(minLoadDuringShift < 0.45, `load dip ${minLoadDuringShift}`);
+});
+
+test("brake bias moves to the front axle under braking", () => {
+  const car = drive(4, { throttle: 1 });
+  const cruiseBias = car.brakeBias;
+  for (let i = 0; i < 40; i++) stepCar(car, { ...idle, brake: 1 });
+  assert.ok(car.brakeBias > cruiseBias + 0.05, `bias ${cruiseBias} to ${car.brakeBias}`);
+  assert.ok(car.brakeBias <= 0.7, `bias cap ${car.brakeBias}`);
+});
+
+test("lift-off unloads the rear and pops the exhaust at revs", () => {
+  const car = drive(4, { throttle: 1 });
+  assert.ok(car.forwardSpeed > 25, `speed ${car.forwardSpeed}`);
+  let peakLift = 0;
+  let peakPop = 0;
+  for (let i = 0; i < 120; i++) {
+    stepCar(car, idle);
+    peakLift = Math.max(peakLift, car.liftOff);
+    peakPop = Math.max(peakPop, car.exhaustPop);
+  }
+  assert.ok(peakLift > 0.5, `lift off state ${peakLift}`);
+  assert.ok(peakPop > 0.4, `exhaust pop ${peakPop}`);
+  assert.equal(car.throttlePedal, 0);
+});
+
+test("boost ramps in and fades with speed", () => {
+  const gain = (initialSpeed: number, nitro: boolean) => {
+    const car = dyno("kaze-gt", 0.5, () => ({ ...idle, throttle: 1, nitro }), initialSpeed);
+    return car.forwardSpeed - initialSpeed;
+  };
+  const car = createCarState("kaze-gt");
+  stepCar(car, { ...idle, throttle: 1, nitro: true });
+  assert.ok(car.boostLevel > 0 && car.boostLevel < 0.2, `boost ramp ${car.boostLevel}`);
+  const lowSpeedGain = gain(20, true) - gain(20, false);
+  const highSpeedGain = gain(55, true) - gain(55, false);
+  assert.ok(lowSpeedGain > 2, `boost gain at 20 m/s ${lowSpeedGain}`);
+  assert.ok(highSpeedGain < lowSpeedGain * 0.45, `boost fade ${highSpeedGain} vs ${lowSpeedGain}`);
+});
+
+test("high speed lock is calm and opposite lock still arrives fast", () => {
+  assert.ok(maxSteerLock(55, 1, 0, "kaze-gt") < 0.115, `lock ${maxSteerLock(55, 1, 0, "kaze-gt")}`);
+  assert.ok(maxSteerLock(0, 1, 0, "kaze-gt") > 0.5, "parking lock stays generous");
+  const car = createCarState("kaze-gt");
+  const start = sampleAtDistance(0);
+  const pin = () => {
+    car.x = start.x;
+    car.z = start.z;
+    car.stationIndex = 0;
+    const mag = Math.hypot(car.vx, car.vz);
+    if (mag > 0.01) {
+      car.vx *= 40 / mag;
+      car.vz *= 40 / mag;
+    }
+  };
+  car.vx = Math.cos(car.yaw) * 40;
+  car.vz = Math.sin(car.yaw) * 40;
+  for (let i = 0; i < 120; i++) {
+    pin();
+    stepCar(car, { ...idle, steer: 1, throttle: 0.4 });
+  }
+  const lock = maxSteerLock(40, 1, 0, "kaze-gt");
+  let oppositeAt = -1;
+  for (let i = 0; i < 60; i++) {
+    pin();
+    stepCar(car, { ...idle, steer: -1, throttle: 0.4 });
+    if (oppositeAt < 0 && car.steerAngle <= -0.9 * lock) oppositeAt = (i + 1) / 120;
+  }
+  assert.ok(oppositeAt > 0 && oppositeAt <= 0.17, `opposite lock at ${oppositeAt}`);
+});
+
 test("desktop quality profiles carry grass, draw distance, and tier fields", () => {
   const { low, medium, high, ultra } = QUALITY_PROFILES;
   assert.equal(ultra.targetWidth, 2560);
@@ -505,7 +634,10 @@ test("desktop quality profiles carry grass, draw distance, and tier fields", () 
   assert.deepEqual([low.postTier, medium.postTier, high.postTier, ultra.postTier], [0, 1, 2, 3]);
   assert.ok(low.shadowDistance < medium.shadowDistance && medium.shadowDistance < high.shadowDistance && high.shadowDistance < ultra.shadowDistance);
   assert.equal(ultra.shadowMap, 4096);
-  assert.equal(high.anisotropy, 16);
+  // High is the default desktop tier and is budgeted for a smooth
+  // frame first, so it carries a 2048 shadow map and anisotropy 8.
+  assert.equal(high.shadowMap, 2048);
+  assert.equal(high.anisotropy, 8);
 });
 
 test("render scale respects quality width targets and governor floor", () => {

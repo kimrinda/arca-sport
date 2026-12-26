@@ -1,12 +1,25 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { ENV_SUN_DIRECTION } from "./textures.js";
+import { decimateShadowProxyGeometry } from "./progressiveMerge.js";
 
 // Authored Blender GLB loading and instancing for the desktop asset gate.
 // Models are original project assets under public/assets/models. The game
 // keeps its procedural fallback until a model resolves, so a missing or
 // slow GLB never blanks the car or the circuit.
 
+// Building GLBs share the desktop-v3 facade pack by relative URI and
+// model GLBs share external textures under models/shared. Without the
+// three.js cache every GLB decode re-downloads and re-decodes the same
+// 2048 WebP into a fresh bitmap, which exhausted capture memory in
+// wave 3. Cache shares the decoded image across loaders.
+THREE.Cache.enabled = true;
 const loader = new GLTFLoader();
+// Class change compression: shipped GLBs carry EXT_meshopt_compression
+// geometry and shared external textures. The decoder is the three.js
+// addon build of meshoptimizer, no extra download beyond the bundle.
+loader.setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map<string, Promise<THREE.Group>>();
 const windUniform = { value: 0 };
 const leafMaterials = new Set<THREE.Material>();
@@ -22,6 +35,25 @@ export function setAuthoredAlphaToCoverage(enabled: boolean): void {
       material.alphaToCoverage !== enabled) {
       material.alphaToCoverage = enabled;
       material.needsUpdate = true;
+    }
+  }
+}
+
+let authoredAnisotropy = 8;
+
+/** Authored maps used to force anisotropy 8 on every tier, so Low
+ *  paid High sampling and Ultra never got its 16. World quality
+ *  owns the tier value; this setter applies it to the canonical
+ *  shared textures already resident and to every later load.
+ *  Coordinator wiring: call beside setAuthoredAlphaToCoverage in
+ *  world setQuality with the same desired anisotropy value. */
+export function setAuthoredAnisotropy(value: number): void {
+  if (!Number.isFinite(value) || value <= 0) return;
+  authoredAnisotropy = value;
+  for (const texture of canonicalTextures.values()) {
+    if (texture.anisotropy !== value) {
+      texture.anisotropy = value;
+      texture.needsUpdate = true;
     }
   }
 }
@@ -42,10 +74,82 @@ export function authoredAssetUrl(file: string): string {
   return `${base}assets/models/${file}`;
 }
 
+// Canonical shared textures. THREE.Cache shares the decoded image
+// across GLB loads, but GLTFLoader still mints a fresh Texture object
+// per material, and every Texture object uploads its own GPU copy.
+// The building facade pack and the vegetation maps are referenced by
+// relative URI from up to twenty GLBs, so without this the same 2048
+// WebP lived on the GPU many times over. Materials now point at one
+// canonical Texture per image source plus sampling state, which is
+// also what lets the cell merge below recognize the same surface
+// across templates. Sampling state stays in the key: a color map and
+// a data map over one image, or two wraps of one image, never merge.
+const canonicalTextures = new Map<string, THREE.Texture>();
+
+function textureSourceKey(texture: THREE.Texture): string {
+  const image = texture.image as { src?: string; currentSrc?: string } | undefined;
+  const source = image?.currentSrc || image?.src || texture.uuid;
+  return `${source}|${texture.colorSpace}|${texture.wrapS}|${texture.wrapT}|` +
+    `${texture.repeat.x},${texture.repeat.y}|${texture.offset.x},${texture.offset.y}|` +
+    `${texture.center.x},${texture.center.y}|${texture.rotation}|` +
+    `${texture.flipY ? 1 : 0}|${texture.generateMipmaps ? 1 : 0}|` +
+    `${texture.minFilter}|${texture.magFilter}`;
+}
+
+function shareMaterialTextures(material: THREE.Material): void {
+  if (!(material instanceof THREE.MeshStandardMaterial)) return;
+  const slots = [
+    "map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap"
+  ] as const;
+  for (const slot of slots) {
+    const texture = material[slot];
+    if (!texture) continue;
+    const key = textureSourceKey(texture);
+    const canonical = canonicalTextures.get(key);
+    if (canonical) material[slot] = canonical;
+    else canonicalTextures.set(key, texture);
+  }
+}
+
+// Limit parallel GLB loads. Waves start many jobs at once and every
+// building GLB references the same facade pack textures; unbounded
+// parallel loads all miss the image cache together and decode the
+// same 2048 WebP many times over, which starved authored final for
+// minutes under software rendering. Four in flight keeps the network
+// busy while later loads hit the warm texture cache.
+let activeLoads = 0;
+const loadWaiters: Array<() => void> = [];
+async function acquireLoadSlot(): Promise<void> {
+  if (activeLoads < 4) {
+    activeLoads++;
+    return;
+  }
+  await new Promise<void>((resolve) => loadWaiters.push(resolve));
+  activeLoads++;
+}
+function releaseLoadSlot(): void {
+  activeLoads--;
+  loadWaiters.shift()?.();
+}
+
 export function loadAuthoredModel(file: string): Promise<THREE.Group> {
   const existing = cache.get(file);
   if (existing) return existing;
-  const promise = loader.loadAsync(authoredAssetUrl(file)).then((gltf) => {
+  const promise = (async () => {
+    await acquireLoadSlot();
+    if (typeof document !== "undefined") {
+      document.body.dataset.arcaAuthoredLoad = `start:${file}`;
+    }
+    try {
+      const gltf = await loader.loadAsync(authoredAssetUrl(file));
+      if (typeof document !== "undefined") {
+        document.body.dataset.arcaAuthoredLoad = `done:${file}`;
+      }
+      return gltf;
+    } finally {
+      releaseLoadSlot();
+    }
+  })().then((gltf) => {
     const root = gltf.scene;
     root.name = file.replace(/\.glb$/i, "");
     root.traverse((node) => {
@@ -53,12 +157,22 @@ export function loadAuthoredModel(file: string): Promise<THREE.Group> {
         node.castShadow = true;
         node.receiveShadow = true;
         const materials = Array.isArray(node.material) ? node.material : [node.material];
-        for (const material of materials) enhanceMaterial(material, node.geometry, file);
+        for (const material of materials) {
+          shareMaterialTextures(material);
+          enhanceMaterial(material, node.geometry, file);
+        }
       }
     });
     return root;
   });
   cache.set(file, promise);
+  // A failed load must not poison the cache for the session: a
+  // transient network drop during wave 1 would otherwise make
+  // every later wave retry return the same rejection and the
+  // asset could never land without a page reload.
+  promise.catch(() => {
+    if (cache.get(file) === promise) cache.delete(file);
+  });
   return promise;
 }
 
@@ -83,11 +197,24 @@ function enhanceMaterial(
   const groundLeaf = /^(shrub|grass)$/i.test(name) ||
     (leaf && /shrub|groundcover/i.test(sourceName));
   const impostorLeaf = /impostor|silhouette/i.test(name);
-  material.envMapIntensity = groundLeaf ? 0.20 : impostorLeaf ? 0.22 : leaf ? 0.30
-    : /glass/i.test(name) ? 1.0
-    : /metal|steel|roof/i.test(name) ? 0.58
-    : /plaster|paint|concrete|stone|brick|terracotta|timber|burlap|curtain|sign/i.test(name) ? 0.54
-    : 0.50;
+  // Building distance grade: facade materials get more sky bounce
+  // than the first integration pass. Stacked with texture AO bake,
+  // ORM occlusion and vertex AO, env 0.68 left shade facades reading
+  // dark dollhouse at chase distance while isolation proof was
+  // bright. The pack and kit now carry less baked darkening, and
+  // this term finishes the match to the frame.
+  material.envMapIntensity = groundLeaf ? 0.34 : impostorLeaf ? 0.36 : leaf ? 0.48
+    : /glass/i.test(name) ? 1.15
+    : /metal|steel|roof/i.test(name) ? 0.84
+    : /plaster|paint|concrete|stone|brick|terracotta|timber|burlap|curtain|sign/i.test(name) ? 0.82
+    : 0.62;
+  if (/^(grounddecal|weathering)$/i.test(name)) {
+    material.transparent = true;
+    material.depthWrite = false;
+    material.polygonOffset = true;
+    material.polygonOffsetFactor = -2;
+    material.polygonOffsetUnits = -2;
+  }
   if (geometry?.attributes.color) material.vertexColors = true;
   const color = material.color;
   // Templates are enhanced at load and clones again at instancing; the
@@ -102,23 +229,32 @@ function enhanceMaterial(
     // Shrub and grass cards and impostor silhouettes take the opposite
     // grade: at crown values they read as neon flat mounds and
     // green/black rectangles against the terrain.
-    if (groundLeaf) color.multiply(new THREE.Color(0.58, 0.70, 0.52));
-    else if (impostorLeaf) color.multiply(new THREE.Color(0.62, 0.74, 0.60));
-    else color.multiply(new THREE.Color(0.88, 0.97, 0.80));
+    // Double tint audit: leaf map, baked vertex color and instance
+    // tint already stack three green multiplies before this grade.
+    // The old crown grade added a fourth (green 1.04) and the rim
+    // emissive a fifth, which is the saturated flat canopy mass.
+    // Crown and impostor now desaturate toward olive gray instead.
+    if (groundLeaf) color.multiply(new THREE.Color(0.72, 0.84, 0.62));
+    else if (impostorLeaf) color.multiply(new THREE.Color(0.77, 0.85, 0.75));
+    else color.multiply(new THREE.Color(0.83, 0.90, 0.80));
     material.roughness = Math.max(material.roughness, 0.94);
   } else if (!graded && /plaster|curtain/i.test(name)) {
-    color.multiply(new THREE.Color(0.95, 0.93, 0.89));
+    color.multiply(new THREE.Color(1.04, 0.99, 0.90));
     material.roughness = Math.max(material.roughness, 0.86);
   } else if (/paint|sign/i.test(name) && luminance > 0.55) {
     color.multiplyScalar(0.88);
   } else if (!graded && /concrete|stone/i.test(name)) {
-    color.multiply(new THREE.Color(0.84, 0.83, 0.80));
+    color.multiply(new THREE.Color(0.95, 0.94, 0.91));
     material.roughness = Math.max(material.roughness, 0.92);
   } else if (!graded && /roof/i.test(name)) {
-    color.multiply(new THREE.Color(0.88, 0.86, 0.84));
+    color.multiply(new THREE.Color(1.03, 0.99, 0.95));
     material.roughness = Math.max(material.roughness, 0.78);
-  } else if (!graded && /bark|timber/i.test(name)) {
-    color.multiply(new THREE.Color(0.82, 0.78, 0.72));
+  } else if (!graded && /bark|timber/i.test(name) &&
+      !/siding/i.test(name)) {
+    // TimberSiding is a facade surface, not a beam: the beam grade
+    // multiplied the photographic siding capture down a second time
+    // and was one of the stacked terms behind the dark farmhouses.
+    color.multiply(new THREE.Color(0.91, 0.87, 0.81));
     material.roughness = Math.max(material.roughness, 0.95);
   }
   if (!graded && !leaf && luminance >= 0.075 && luminance < 0.17 &&
@@ -142,7 +278,7 @@ function enhanceMaterial(
   // to coverage under the composer MSAA target, with alphaTest as the
   // fallback on tiers without samples.
   if (material.map) {
-    material.map.anisotropy = Math.max(material.map.anisotropy, 8);
+    material.map.anisotropy = authoredAnisotropy;
     if (material.map.colorSpace === THREE.NoColorSpace && !/normal|rough|metal|ao/i.test(name)) {
       // GLB color maps arrive sRGB from the loader; leave data maps alone.
     }
@@ -167,38 +303,72 @@ function enhanceMaterial(
       // the silhouette into a bright half and a black half. A texture
       // emissive lift stands in for canopy translucency and ambient at
       // backdrop distance, where no card detail resolves anyway.
-      material.emissive.setRGB(0.30, 0.30, 0.30);
+      // Matched to the crown grade below: impostor brightness and
+      // coverage track LOD0 so the swap does not pop lighter or
+      // denser. 0.30 flat emissive read as a pale solid card.
+      material.emissive.setRGB(0.085, 0.095, 0.080);
       material.emissiveMap = material.map;
     }
     leafMaterials.add(material);
     material.transparent = false;
     material.depthWrite = true;
-    // Vegetation v2 wind and translucency. Authored convention from
-    // vegetation_kit.py: uv v runs base 0 to tip 1 on every leaf spray
-    // card, grass blade and palm or fern leaflet strip, so uv.y is the
-    // per card wind weight (tips move, bases stay pinned) on top of the
-    // height sway. Impostor cards keep height sway only, since their uv
-    // spans a whole silhouette. The fragment rim term is a backlight
-    // approximation: leaf edges lift toward sky value instead of going
-    // black on the shade side, paired with the pale underside vertex
-    // colour baked into the assets. Impostors skip the rim so far
-    // silhouettes do not halo.
+    // Vegetation wind, canopy variation and translucency.
+    // Authored convention from vegetation_kit.py: uv v runs base 0
+    // to tip 1 on every leaf spray card, grass blade and palm or
+    // fern leaflet strip, so uv.y is the per card wind weight
+    // (tips move, bases stay pinned) on top of the height sway.
+    // Impostor cards keep height sway only, since their uv spans a
+    // whole silhouette.
+    //
+    // Canopy grade, crown and impostor only, ground leaf and grass
+    // placements untouched: per cluster hue and value variation
+    // from world position cells, desaturation against the stacked
+    // green multiplies, twig read where the painted stem wins over
+    // leaf green, alpha erosion for sky holes inside the card,
+    // crown depth shade from height above the instance origin, and
+    // sun direction backlight translucency replacing the old view
+    // rim emissive that haloed every crown edge saturated green.
     const groundWind = groundLeaf || /grass|fern|flower/i.test(name);
+    const canopyGrade = !groundWind;
     const strength = groundWind ? 0.065 : /palm/i.test(name) ? 0.055 : 0.034;
     const flutter = groundWind ? 0.045 : /palm/i.test(name) ? 0.032 : 0.018;
     const topHeight = groundWind ? 1.2 : 9;
     material.defines = { ...material.defines, USE_UV: "" };
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uAuthoredWindTime = windUniform;
-      shader.vertexShader = `uniform float uAuthoredWindTime;\n${shader.vertexShader.replace(
+      shader.uniforms.uAuthoredSunDir = {
+        value: new THREE.Vector3(...ENV_SUN_DIRECTION).normalize()
+      };
+      shader.vertexShader = `uniform float uAuthoredWindTime;
+      varying vec3 vAuthoredWorld;
+      varying float vAuthoredCrownH;
+      #ifdef USE_AUTHORED_ORIGIN
+        attribute float aAuthoredOriginY;
+      #endif
+      ${shader.vertexShader.replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec4 authoredWorld = instanceMatrix * vec4(transformed, 1.0);
+          float authoredOriginY = instanceMatrix[3].y;
+          float authoredLocalY = position.y;
+        #elif defined(USE_AUTHORED_ORIGIN)
+          // Static super cell merge: placements are baked into world
+          // space, so the per placement ground height rides in an
+          // attribute and crown height plus wind weight stay relative
+          // to each plant instead of saturating on terrain height.
+          vec4 authoredWorld = vec4(transformed, 1.0);
+          float authoredOriginY = aAuthoredOriginY;
+          float authoredLocalY = position.y - aAuthoredOriginY;
         #else
           vec4 authoredWorld = vec4(transformed, 1.0);
+          float authoredOriginY = 0.0;
+          float authoredLocalY = position.y;
         #endif
-        float authoredHeight = clamp(position.y / ${topHeight.toFixed(2)}, 0.0, 1.0);
+        vAuthoredWorld = (modelMatrix * authoredWorld).xyz;
+        vAuthoredCrownH = clamp((authoredWorld.y - authoredOriginY)
+          / ${topHeight.toFixed(2)}, 0.0, 1.0);
+        float authoredHeight = clamp(authoredLocalY / ${topHeight.toFixed(2)}, 0.0, 1.0);
         float authoredTip = ${impostorLeaf ? "1.0" : "0.30 + 0.70 * clamp(vUv.y, 0.0, 1.0)"};
         float authoredWeight = authoredHeight * authoredHeight * authoredTip;
         float authoredPhase = authoredWorld.x * 0.11 + authoredWorld.z * 0.13;
@@ -212,17 +382,92 @@ function enhanceMaterial(
         transformed.z += authoredGust * ${(strength * 0.55).toFixed(3)} * authoredWeight
           + authoredFlutter * 0.6;`
       )}`;
-      if (!impostorLeaf) {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          "#include <emissivemap_fragment>",
-          `#include <emissivemap_fragment>
-          float authoredRim = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.0);
-          totalEmissiveRadiance += diffuseColor.rgb * authoredRim * 0.16;`
-        );
+      if (canopyGrade) {
+        shader.fragmentShader = `uniform vec3 uAuthoredSunDir;
+        varying vec3 vAuthoredWorld;
+        varying float vAuthoredCrownH;
+        float authoredHash(vec3 p) {
+          vec3 p3 = fract(p * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+        ${shader.fragmentShader
+          .replace(
+            "#include <color_fragment>",
+            `#include <color_fragment>
+            {
+              // Cluster cells about 2.6 m: neighbouring spray
+              // clusters take different olive, deep green and
+              // yellow green registers and values, so the crown
+              // stops reading as one flat mass at frame scale.
+              vec3 authoredCell = floor(vAuthoredWorld / 2.6);
+              float authoredCluster = authoredHash(authoredCell);
+              float authoredCluster2 = authoredHash(authoredCell + 17.0);
+              float authoredLum = dot(diffuseColor.rgb,
+                vec3(0.2126, 0.7152, 0.0722));
+              diffuseColor.rgb = mix(diffuseColor.rgb,
+                vec3(authoredLum), ${impostorLeaf ? "0.26" : "0.34"});
+              vec3 authoredHue = mix(vec3(0.92, 1.00, 0.92),
+                vec3(1.04, 1.00, 0.82), authoredCluster);
+              authoredHue = mix(authoredHue, vec3(0.80, 0.94, 0.98),
+                smoothstep(0.72, 0.95, authoredCluster2) * 0.55);
+              diffuseColor.rgb *= authoredHue
+                * (0.76 + authoredCluster2 * 0.30);
+              // Twig and branchlet read: where red nearly matches
+              // green the painted stem is showing, darken it
+              // toward bark brown instead of leaf green.
+              float authoredTwig = smoothstep(0.86, 1.02,
+                diffuseColor.r / max(diffuseColor.g, 0.001));
+              diffuseColor.rgb = mix(diffuseColor.rgb,
+                diffuseColor.rgb * vec3(0.62, 0.48, 0.36),
+                authoredTwig * ${impostorLeaf ? "0.35" : "0.62"});
+              // Crown depth: lower and inner crown sits darker
+              // and cooler, outer top catches the sky.
+              diffuseColor.rgb *= mix(vec3(0.66, 0.74, 0.72),
+                vec3(1.06, 1.04, 0.98), vAuthoredCrownH);
+              // Sky holes: alpha erosion in patch cells cuts
+              // openings inside the card silhouette. Impostor
+              // erosion is milder so far coverage matches LOD0.
+              float authoredHole = authoredHash(
+                floor(vAuthoredWorld / 1.35) + 41.0);
+              diffuseColor.a *= ${impostorLeaf
+                ? "0.90 + authoredHole * 0.18"
+                : "0.78 + authoredHole * 0.40"};
+            }`
+          )
+          .replace(
+            "#include <emissivemap_fragment>",
+            `#include <emissivemap_fragment>
+            {
+              // Backlight translucency: leaves glow warm only
+              // when looking toward the sun through the crown,
+              // scaled by crown height so the shade side and the
+              // trunk line stay dark. Small rim keeps the edge
+              // from going black against sky.
+              vec3 authoredView = normalize(cameraPosition
+                - vAuthoredWorld);
+              float authoredBack = pow(clamp(
+                dot(-authoredView, uAuthoredSunDir), 0.0, 1.0), 3.0);
+              float authoredRim = pow(1.0 - abs(dot(
+                normalize(vViewPosition), normal)), 2.0);
+              totalEmissiveRadiance += diffuseColor.rgb
+                * (authoredBack * ${impostorLeaf ? "0.12" : "0.30"}
+                  * (0.35 + vAuthoredCrownH * 0.65)
+                  + authoredRim * 0.07);
+            }`
+          )}`;
       }
     };
+    // The shader text depends only on the wind and grade
+    // parameters below, never on the species name. Keying by
+    // name minted a separate program for every leaf material
+    // (21 names across the GLB kit) and paid that compile and
+    // program switch cost at startup and in every frame. Three
+    // still keys map, alpha test, vertex color, instancing and
+    // the rest of the material state itself.
     material.customProgramCacheKey = () =>
-      `authored-wind-v2-${name}-${strength}-${flutter}-${topHeight}-${impostorLeaf}`;
+      `authored-canopy-v4-${strength}-${flutter}-${topHeight}-${impostorLeaf}-${canopyGrade}` +
+      `${material.defines?.USE_AUTHORED_ORIGIN !== undefined ? "-origin" : ""}`;
   }
   if (/glass/i.test(name)) {
     material.transparent = true;
@@ -262,15 +507,30 @@ interface SourcePrim {
   material: THREE.Material;
   matrix: THREE.Matrix4;
   name: string;
+  /** Placement tint for static super cell merges, where there is no
+   *  instance color to carry it. */
+  colorMul?: THREE.Color;
+  /** Placement ground height for static leaf wind and crown grade. */
+  originY?: number;
+  /** Template the prim came from, for per template grade rules. */
+  templateName: string;
 }
 
-function collectSourcePrims(template: THREE.Group): SourcePrim[] {
+function collectSourcePrims(
+  template: THREE.Group,
+  placementMatrix?: THREE.Matrix4,
+  colorMul?: THREE.Color,
+  originY?: number
+): SourcePrim[] {
   template.updateMatrixWorld(true);
   const rootInverse = new THREE.Matrix4().copy(template.matrixWorld).invert();
   const prims: SourcePrim[] = [];
   template.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) return;
-    const matrix = new THREE.Matrix4().multiplyMatrices(rootInverse, node.matrixWorld);
+    const local = new THREE.Matrix4().multiplyMatrices(rootInverse, node.matrixWorld);
+    const matrix = placementMatrix
+      ? new THREE.Matrix4().multiplyMatrices(placementMatrix, local)
+      : local;
     if (Array.isArray(node.material) && node.geometry.groups.length > 0) {
       // One GLB mesh with a material per primitive: the renderer draws
       // every group separately, so a farmhouse cell paid 17 main draws
@@ -283,13 +543,19 @@ function collectSourcePrims(template: THREE.Group): SourcePrim[] {
           range: { start: group.start, count: group.count },
           material,
           matrix,
-          name: node.name
+          name: node.name,
+          colorMul,
+          originY,
+          templateName: template.name
         });
       }
     } else {
       const material = Array.isArray(node.material) ? node.material[0] : node.material;
       if (material) {
-        prims.push({ geometry: node.geometry, range: null, material, matrix, name: node.name });
+        prims.push({
+          geometry: node.geometry, range: null, material, matrix,
+          name: node.name, colorMul, originY, templateName: template.name
+        });
       }
     }
   });
@@ -331,27 +597,56 @@ const DETAIL_FLAT_TINTS: Record<string, [number, number, number]> = {
   Burlap: [0.62, 0.52, 0.38],
   Sign: [0.36, 0.28, 0.20],
   LampGlow: [1.0, 0.78, 0.48],
-  Bark: [0.34, 0.26, 0.19]
+  Bark: [0.34, 0.26, 0.19],
+  // Distance bark: at LOD1 and ground single range the trunk read is
+  // silhouette, value and shadow, not bark grain. Flat bark folds
+  // into the same bucket as the untextured needle, frond and grass
+  // prims, which drops pine, palm, shrub and coffee shrub templates
+  // from 3 parts to 2. Hero LOD0 keeps the bark map for the near read.
+  BarkLod1: [0.36, 0.28, 0.20],
+  BarkPineLod1: [0.34, 0.26, 0.19],
+  BarkPalmLod1: [0.42, 0.36, 0.27],
+  // Facade vine at LOD1 range reads as a green value patch; the
+  // photographic leaf map on it was one draw per building cell.
+  Foliage: [0.34, 0.42, 0.26]
 };
 
+function detailFlatApplies(materialName: string, templateName: string): boolean {
+  if (!DETAIL_FLAT_TINTS[materialName]) return false;
+  return /lod1|impostor|props/i.test(templateName) ||
+    /shrub|groundcover/i.test(templateName);
+}
+
+/** Merge identity across templates, not just inside one. The old key
+ *  used texture and material uuids, so the same Stone surface from
+ *  five building GLBs was five buckets and a farmhouse stayed at 17
+ *  parts; the comment claiming 10 was wrong. Identity is now the
+ *  authored material name plus canonical map sources, so prims that
+ *  share a surface merge across variants and across cells in a super
+ *  cell, while distinct facade maps (Stone, Timber, Paint, Metal)
+ *  still keep their own photographic read. */
 function primMergeKey(material: THREE.Material, templateName = ""): string {
-  if (!(material instanceof THREE.MeshStandardMaterial)) return `own:${material.uuid}`;
+  if (!(material instanceof THREE.MeshStandardMaterial)) {
+    return `own:${material.name || material.uuid}`;
+  }
   const emissive = material.emissiveIntensity > 0.05 &&
     (material.emissive.r + material.emissive.g + material.emissive.b) > 0.04;
-  if (material.transparent || material.alphaTest > 0) {
-    return `own:${material.uuid}`;
-  }
   // LampGlow merges flat at LOD1 (warm tint, no emissive pass) and
-  // shrub Bark merges flat; CurtainWarm keeps its emissive windows.
-  if (DETAIL_FLAT_TINTS[material.name] &&
-    (/lod1/i.test(templateName) || /props/i.test(templateName) ||
-      (material.name === "Bark" && /shrub/i.test(templateName)))) {
+  // distance bark merges flat; CurtainWarm keeps its emissive windows.
+  if (detailFlatApplies(material.name, templateName)) {
     return `flat:${material.side}`;
   }
-  if (emissive) return `own:${material.uuid}`;
+  if (material.transparent || material.alphaTest > 0 || emissive) {
+    return `own:${material.name}:` +
+      `${material.map ? textureSourceKey(material.map) : "-"}:${material.side}:` +
+      `${material.transparent ? "blend" : material.alphaTest > 0 ? "mask" : "opaque"}:` +
+      `${emissive ? "emis" : "plain"}`;
+  }
   if (material.map) {
-    return `map:${material.map.uuid}:${material.normalMap?.uuid ?? "-"}:` +
-      `${material.roughnessMap?.uuid ?? "-"}:${material.side}`;
+    return `map:${material.name}:${textureSourceKey(material.map)}:` +
+      `${material.normalMap ? textureSourceKey(material.normalMap) : "-"}:` +
+      `${material.roughnessMap ? textureSourceKey(material.roughnessMap) : "-"}:` +
+      `${material.side}`;
   }
   return `flat:${material.side}`;
 }
@@ -359,118 +654,225 @@ function primMergeKey(material: THREE.Material, templateName = ""): string {
 /** Manual merge of position, normal, uv and color with the graded
  *  material color baked into vertex color. Returns null when a prim
  *  carries attributes this merge does not understand, so the caller can
- *  fall back to the unmerged prim. */
+ *  fall back to the unmerged prim.
+ *
+ *  Class change startup: preallocated typed arrays and direct
+ *  attribute array reads replace JS number array pushes per vertex.
+ *  Wave 3 and 4 template merges were the authored final bottleneck
+ *  under software rendering; this keeps the exact same output
+ *  geometry at memcpy class cost. */
 function mergePrims(
   prims: SourcePrim[],
-  bakeColor: (material: THREE.Material) => THREE.Color,
+  bakeColor: (prim: SourcePrim) => THREE.Color,
   positionOnly = false
 ): THREE.BufferGeometry | null {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const colors: number[] = [];
-  const indices: number[] = [];
-  const vertex = new THREE.Vector3();
-  const normal = new THREE.Vector3();
-  const normalMatrix = new THREE.Matrix3();
+  interface Prepared {
+    prim: SourcePrim;
+    order: Uint32Array;
+    orderCount: number;
+    remap: Int32Array;
+    start: number;
+    count: number;
+  }
+  const prepared: Prepared[] = [];
+  let totalVerts = 0;
+  let totalIndices = 0;
   for (const prim of prims) {
     const geo = prim.geometry;
     const pos = geo.attributes.position as THREE.BufferAttribute | undefined;
     if (!pos) return null;
-    const nor = geo.attributes.normal as THREE.BufferAttribute | undefined;
-    const uv = geo.attributes.uv as THREE.BufferAttribute | undefined;
-    const col = geo.attributes.color as THREE.BufferAttribute | undefined;
-    const tint = bakeColor(prim.material);
-    normalMatrix.getNormalMatrix(prim.matrix);
-    // Compact to vertices the prim index range actually references: a
-    // building GLB is one mesh whose 17 groups share one vertex buffer,
-    // so copying the whole buffer per prim would inflate it 17 times.
     const index = geo.index;
     const start = prim.range ? prim.range.start : 0;
     const count = prim.range ? prim.range.count : (index ? index.count : pos.count);
-    const remap = new Map<number, number>();
-    const order: number[] = [];
-    for (let i = 0; i < count; i++) {
-      const sourceIndex = index ? index.getX(start + i) : start + i;
-      if (!remap.has(sourceIndex)) {
-        remap.set(sourceIndex, order.length);
-        order.push(sourceIndex);
-      }
-    }
-    const base = positions.length / 3;
-    for (const i of order) {
-      vertex.fromBufferAttribute(pos, i).applyMatrix4(prim.matrix);
-      positions.push(vertex.x, vertex.y, vertex.z);
-      if (!positionOnly) {
-        if (nor) {
-          normal.fromBufferAttribute(nor, i).applyMatrix3(normalMatrix).normalize();
-          normals.push(normal.x, normal.y, normal.z);
-        } else {
-          normals.push(0, 1, 0);
+    // Vertex remap as a typed array indexed by source vertex,
+    // not a Map. A building super cell merge touches hundreds
+    // of thousands of indices per wave rebuild, and Map hash
+    // lookups per index were the remaining merge cost after the
+    // attribute copy went typed. Output geometry is identical.
+    const remap = new Int32Array(pos.count).fill(-1);
+    const order = new Uint32Array(count);
+    let orderCount = 0;
+    if (index) {
+      const idx = index.array as ArrayLike<number>;
+      for (let i = 0; i < count; i++) {
+        const sourceIndex = idx[start + i];
+        if (remap[sourceIndex] < 0) {
+          remap[sourceIndex] = orderCount;
+          order[orderCount++] = sourceIndex;
         }
-        uvs.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
-        colors.push(
-          (col ? col.getX(i) : 1) * tint.r,
-          (col ? col.getY(i) : 1) * tint.g,
-          (col ? col.getZ(i) : 1) * tint.b
-        );
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        const sourceIndex = start + i;
+        if (remap[sourceIndex] < 0) {
+          remap[sourceIndex] = orderCount;
+          order[orderCount++] = sourceIndex;
+        }
       }
     }
-    for (let i = 0; i < count; i++) {
-      const sourceIndex = index ? index.getX(start + i) : start + i;
-      indices.push(base + (remap.get(sourceIndex) as number));
+    prepared.push({ prim, order, orderCount, remap, start, count });
+    totalVerts += orderCount;
+    totalIndices += count;
+  }
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = positionOnly ? null : new Float32Array(totalVerts * 3);
+  const uvs = positionOnly ? null : new Float32Array(totalVerts * 2);
+  const colors = positionOnly ? null : new Float32Array(totalVerts * 3);
+  const origins = !positionOnly && prims.some((prim) => prim.originY !== undefined)
+    ? new Float32Array(totalVerts) : null;
+  const indices = new Uint32Array(totalIndices);
+  const normalMatrix = new THREE.Matrix3();
+  let vertexBase = 0;
+  let indexBase = 0;
+  for (const { prim, order, orderCount, remap, start, count } of prepared) {
+    const geo = prim.geometry;
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const nor = geo.attributes.normal as THREE.BufferAttribute | undefined;
+    const uv = geo.attributes.uv as THREE.BufferAttribute | undefined;
+    const col = geo.attributes.color as THREE.BufferAttribute | undefined;
+    const baked = bakeColor(prim);
+    const tint = prim.colorMul
+      ? baked.clone().multiply(prim.colorMul) : baked;
+    const e = prim.matrix.elements;
+    normalMatrix.getNormalMatrix(prim.matrix);
+    const ne = normalMatrix.elements;
+    const posArr = pos.array as ArrayLike<number>;
+    const norArr = nor ? nor.array as ArrayLike<number> : null;
+    const uvArr = uv ? uv.array as ArrayLike<number> : null;
+    const colArr = col ? col.array as ArrayLike<number> : null;
+    const posItem = pos.itemSize;
+    const norItem = nor ? nor.itemSize : 3;
+    const uvItem = uv ? uv.itemSize : 2;
+    const colItem = col ? col.itemSize : 3;
+    // Direct array reads must honor accessor normalization the way
+    // BufferAttribute.getX does. Meshopt quantized and Blender color
+    // attributes arrive as normalized integers; reading raw 0..255
+    // vertex color blew authored trees and buildings to white.
+    const normScale = (attr: THREE.BufferAttribute | undefined): number => {
+      if (!attr?.normalized) return 1;
+      const arr = attr.array;
+      if (arr instanceof Uint8Array || arr instanceof Uint8ClampedArray) return 1 / 255;
+      if (arr instanceof Uint16Array) return 1 / 65535;
+      if (arr instanceof Int8Array) return 1 / 127;
+      if (arr instanceof Int16Array) return 1 / 32767;
+      return 1;
+    };
+    const posScale = normScale(pos);
+    const norScale = normScale(nor);
+    const uvScale = normScale(uv);
+    const colScale = normScale(col);
+    for (let o = 0; o < orderCount; o++) {
+      const i = order[o];
+      const v = vertexBase + o;
+      const px = posArr[i * posItem] * posScale;
+      const py = posArr[i * posItem + 1] * posScale;
+      const pz = posArr[i * posItem + 2] * posScale;
+      positions[v * 3] = e[0] * px + e[4] * py + e[8] * pz + e[12];
+      positions[v * 3 + 1] = e[1] * px + e[5] * py + e[9] * pz + e[13];
+      positions[v * 3 + 2] = e[2] * px + e[6] * py + e[10] * pz + e[14];
+      if (origins) origins[v] = prim.originY ?? 0;
+      if (!positionOnly && normals && uvs && colors) {
+        if (norArr) {
+          const nx = norArr[i * norItem] * norScale;
+          const ny = norArr[i * norItem + 1] * norScale;
+          const nz = norArr[i * norItem + 2] * norScale;
+          let tx = ne[0] * nx + ne[3] * ny + ne[6] * nz;
+          let ty = ne[1] * nx + ne[4] * ny + ne[7] * nz;
+          let tz = ne[2] * nx + ne[5] * ny + ne[8] * nz;
+          const len = Math.sqrt(tx * tx + ty * ty + tz * tz) || 1;
+          tx /= len; ty /= len; tz /= len;
+          normals[v * 3] = tx;
+          normals[v * 3 + 1] = ty;
+          normals[v * 3 + 2] = tz;
+        } else {
+          normals[v * 3] = 0;
+          normals[v * 3 + 1] = 1;
+          normals[v * 3 + 2] = 0;
+        }
+        uvs[v * 2] = uvArr ? uvArr[i * uvItem] * uvScale : 0;
+        uvs[v * 2 + 1] = uvArr ? uvArr[i * uvItem + 1] * uvScale : 0;
+        colors[v * 3] = (colArr ? colArr[i * colItem] * colScale : 1) * tint.r;
+        colors[v * 3 + 1] = (colArr ? colArr[i * colItem + 1] * colScale : 1) * tint.g;
+        colors[v * 3 + 2] = (colArr ? colArr[i * colItem + 2] * colScale : 1) * tint.b;
+      }
     }
+    const index = geo.index;
+    if (index) {
+      const idx = index.array as ArrayLike<number>;
+      for (let i = 0; i < count; i++) {
+        indices[indexBase + i] = vertexBase + remap[idx[start + i]];
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        indices[indexBase + i] = vertexBase + remap[start + i];
+      }
+    }
+    vertexBase += orderCount;
+    indexBase += count;
   }
   const merged = new THREE.BufferGeometry();
-  merged.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
-  if (!positionOnly) {
-    merged.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(normals), 3));
-    merged.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uvs), 2));
-    merged.setAttribute("color", new THREE.BufferAttribute(new Float32Array(colors), 3));
+  merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  if (!positionOnly && normals && uvs && colors) {
+    merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+    merged.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+    merged.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    if (origins) {
+      merged.setAttribute("aAuthoredOriginY", new THREE.BufferAttribute(origins, 1));
+    }
   }
-  merged.setIndex(indices);
+  merged.setIndex(new THREE.BufferAttribute(indices, 1));
   merged.computeBoundingSphere();
   return merged;
 }
 
-function mergedTemplate(template: THREE.Group): MergedTemplate {
-  const cached = mergedCache.get(template);
-  if (cached) return cached;
-  const prims = collectSourcePrims(template);
+/** Bucket prims by shared surface and merge each bucket into one
+ *  geometry. Shared by the per template instanced path and the static
+ *  super cell path, so both grade and bake color identically. */
+function buildMergedParts(
+  prims: SourcePrim[],
+  staticOrigin: boolean
+): { parts: MergedPart[]; opaque: SourcePrim[] } {
   // Grade a clone of each distinct material once, then bake its color.
   const graded = new Map<THREE.Material, THREE.Material>();
-  const gradeOf = (material: THREE.Material, geometry?: THREE.BufferGeometry): THREE.Material => {
-    let entry = graded.get(material);
+  const gradeOf = (prim: SourcePrim): THREE.Material => {
+    let entry = graded.get(prim.material);
     if (!entry) {
-      entry = material.clone();
-      enhanceMaterial(entry, geometry, template.name);
-      graded.set(material, entry);
+      entry = prim.material.clone();
+      enhanceMaterial(entry, prim.geometry, prim.templateName);
+      graded.set(prim.material, entry);
     }
     return entry;
   };
   const buckets = new Map<string, SourcePrim[]>();
   for (const prim of prims) {
-    const key = primMergeKey(gradeOf(prim.material, prim.geometry), template.name);
+    const key = primMergeKey(gradeOf(prim), prim.templateName);
     const list = buckets.get(key) ?? [];
     list.push(prim);
     buckets.set(key, list);
   }
   const parts: MergedPart[] = [];
   for (const [key, list] of buckets) {
-    const first = gradeOf(list[0].material, list[0].geometry);
-    const geometry = mergePrims(list, (material) => {
-      const detailTint = DETAIL_FLAT_TINTS[material.name];
+    // Representative: an untextured leaf material wins a mixed flat
+    // bucket (flat bark plus needle, frond or grass prims) so the
+    // merged part keeps the wind shader and leaf grade instead of
+    // freezing as bark, and no bark map leaks onto needle geometry.
+    const representative = list.find((prim) =>
+      isLeafMaterial(prim.material.name) &&
+      !(prim.material instanceof THREE.MeshStandardMaterial && prim.material.map)) ??
+      list.find((prim) => isLeafMaterial(prim.material.name)) ?? list[0];
+    const geometry = mergePrims(list, (prim) => {
+      const detailTint = DETAIL_FLAT_TINTS[prim.material.name];
       if (detailTint && key.startsWith("flat:") &&
-        material instanceof THREE.MeshStandardMaterial && material.map) {
+        prim.material instanceof THREE.MeshStandardMaterial && prim.material.map) {
         return new THREE.Color(detailTint[0], detailTint[1], detailTint[2]);
       }
-      const gradedMaterial = gradeOf(material);
+      const gradedMaterial = gradeOf(prim);
       return gradedMaterial instanceof THREE.MeshStandardMaterial
         ? gradedMaterial.color
         : new THREE.Color(1, 1, 1);
     });
     if (!geometry) continue;
-    const material = first.clone();
+    const material = gradeOf(representative).clone();
     if (material instanceof THREE.MeshStandardMaterial) {
       // Color now lives in vertex color; keep map, roughness, alpha and
       // wind shader from the representative material of the bucket.
@@ -480,33 +882,75 @@ function mergedTemplate(template: THREE.Group): MergedTemplate {
         material.roughness = Math.max(material.roughness, 0.86);
         material.metalness = 0;
         material.envMapIntensity = 0.5;
+        // Flat means vertex color only. A detail flat representative
+        // (Foliage, Burlap, distance bark) must not drag its map onto
+        // every other prim that folded into the bucket.
+        material.map = null;
+        material.normalMap = null;
+        material.roughnessMap = null;
+        material.metalnessMap = null;
+        material.aoMap = null;
+        material.alphaTest = 0;
       }
       // Material.clone drops onBeforeCompile, so leaf parts would lose
       // the wind shader. Re-enhance leaf clones; the graded flag in
       // userData survives cloning, so color grading does not reapply
       // on top of the baked vertex color.
       if (isLeafMaterial(material.name)) {
-        enhanceMaterial(material, geometry, template.name);
+        enhanceMaterial(material, geometry, representative.templateName);
         material.color.setRGB(1, 1, 1);
         material.vertexColors = true;
+        if (staticOrigin) {
+          material.defines = { ...material.defines, USE_AUTHORED_ORIGIN: "" };
+        }
       }
       material.needsUpdate = true;
     }
     const names = [...new Set(list.map((prim) =>
-      prim.material.name || prim.name || template.name))];
+      prim.material.name || prim.name || prim.templateName))];
     parts.push({ geometry, material, name: names.join("+") });
   }
+  // Shadow proxy prims: opaque structure only. Facade vine,
+  // curtains, lamp glow, ground decals, weathering and flat
+  // concrete aprons cast nothing a chase camera can read, and
+  // vine cards welded into the proxy would cast a solid patch
+  // where the color pass shows leaves. Walls, roof, timber and
+  // props carry the silhouette. The proxy geometry itself is
+  // grid decimated at build time in both callers below.
+  const opaque = prims.filter((prim) => {
+    if (/^(foliage|curtain|lampglow|grounddecal|weathering|concrete)$/i
+      .test(prim.material.name)) return false;
+    const material = gradeOf(prim);
+    return !(material instanceof THREE.MeshStandardMaterial) ||
+      (!material.transparent && material.alphaTest <= 0);
+  });
+  return { parts, opaque };
+}
+
+/** Merge opaque prims into one position only proxy, then weld
+ *  it onto a 20 cm grid. The full detail proxy replayed about
+ *  310k triangles into the coffee shadow map, as much as the
+ *  buildings themselves; decimation keeps the silhouette at
+ *  shadow texel scale for a fraction of that submission. */
+function buildShadowProxy(prims: SourcePrim[]): THREE.BufferGeometry | null {
+  const merged = mergePrims(prims, () => new THREE.Color(1, 1, 1), true);
+  if (!merged) return null;
+  const { geometry } = decimateShadowProxyGeometry(merged, 0.2);
+  if (geometry !== merged) merged.dispose();
+  return geometry;
+}
+
+function mergedTemplate(template: THREE.Group): MergedTemplate {
+  const cached = mergedCache.get(template);
+  if (cached) return cached;
+  const prims = collectSourcePrims(template);
+  const { parts, opaque } = buildMergedParts(prims, false);
   // Shadow proxy only pays when the prim count is high (buildings and
   // props clusters). Trees keep per prim casting so leaf alpha shadows
   // stay cut out instead of solid card silhouettes.
   let shadowProxy: THREE.BufferGeometry | null = null;
   if (prims.length >= 5) {
-    const opaque = prims.filter((prim) => {
-      const material = gradeOf(prim.material);
-      return !(material instanceof THREE.MeshStandardMaterial) ||
-        (!material.transparent && material.alphaTest <= 0);
-    });
-    shadowProxy = mergePrims(opaque, () => new THREE.Color(1, 1, 1), true);
+    shadowProxy = buildShadowProxy(opaque);
   }
   const result: MergedTemplate = { parts, shadowProxy, primCount: prims.length };
   mergedCache.set(template, result);
@@ -518,10 +962,40 @@ const shadowProxyMaterial = new THREE.MeshBasicMaterial({
   depthWrite: false
 });
 
+// Leaf alpha depth material so crown shadows dapple through the
+// card cutout instead of casting the full card rectangle. Cached
+// per source material; the shadow map then matches the sky holes
+// the canopy grade erodes in the color pass as closely as a
+// cutout depth pass can.
+const leafDepthMaterials = new Map<string, THREE.MeshDepthMaterial>();
+function leafDepthMaterial(
+  material: THREE.Material
+): THREE.MeshDepthMaterial | null {
+  if (!(material instanceof THREE.MeshStandardMaterial)) return null;
+  if (!isLeafMaterial(material.name) || !material.map || material.alphaTest <= 0) {
+    return null;
+  }
+  // Keyed by surface, not material object: super cell rebuilds mint
+  // fresh material clones per wave and must not grow this cache.
+  const key = `${material.name}:${textureSourceKey(material.map)}:${material.alphaTest}`;
+  let depth = leafDepthMaterials.get(key);
+  if (!depth) {
+    depth = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+      map: material.map,
+      alphaTest: material.alphaTest
+    });
+    leafDepthMaterials.set(key, depth);
+  }
+  return depth;
+}
+
 /**
  * Instance a GLB across placements with draw architecture: prims merge
- * by shared map or flat color into a handful of instanced parts per
- * cell (farmhouse 17 prims to about 10 parts), and multi material
+ * by shared surface into instanced parts per cell. A building
+ * template keeps one part per distinct facade map (11 at LOD1, up to
+ * 17 at LOD0), which is why buildings use the super cell merge below
+ * instead of one instanced cell per variant. Multi material
  * templates cast shadows through one merged layer 1 proxy instead of
  * replaying every material group into the shadow map. The sun shadow
  * camera must enable layer 1 (world.ts does); the main camera never
@@ -576,6 +1050,10 @@ export function instantiateAuthoredModel(
     instanced.name = part.name || template.name;
     instanced.castShadow = part === castPart;
     instanced.userData.baseCastShadow = instanced.castShadow;
+    if (instanced.castShadow) {
+      const depth = leafDepthMaterial(part.material);
+      if (depth) instanced.customDepthMaterial = depth;
+    }
     instanced.receiveShadow = options.receiveShadow ?? true;
     fill(instanced, true);
     group.add(instanced);
@@ -594,6 +1072,105 @@ export function instantiateAuthoredModel(
   group.userData.authoredPrimCount = merged.primCount;
   group.userData.authoredPartCount = merged.parts.length;
   return group;
+}
+
+export interface AuthoredSuperCellEntry {
+  template: THREE.Group;
+  placements: AuthoredPlacement[];
+}
+
+/**
+ * Static cell merge across templates and placements, by shared
+ * surface. This is the coffee draw budget architecture: building
+ * variants and props clusters in one spatial bin share the facade
+ * pack, so Stone, Timber, Paint, Metal, Glass and the rest each draw
+ * once for the whole bin instead of once per building cell. A coffee
+ * bin holding three farmhouses and a props cluster drops from about
+ * 41 main draws plus 4 shadow proxies to about 12 main draws plus 1
+ * proxy, with identical triangles, density and placement tint (tint
+ * bakes into vertex color, there is no instance color).
+ *
+ * Tradeoffs the caller owns: geometry is baked per bin, so bins stay
+ * small enough for frustum culling and LOD rings to mean something,
+ * and a bin rebuilds when a better template lands in a later wave.
+ * Shadow casting is a whitelist: with shadowProxy the opaque prims
+ * cast through one merged layer 1 proxy and no part casts itself;
+ * without it only alpha leaf buckets cast, through the cutout depth
+ * material, so crowns never cast solid card silhouettes.
+ */
+export function instantiateAuthoredSuperCell(
+  entries: AuthoredSuperCellEntry[],
+  options: {
+    castShadow?: boolean;
+    receiveShadow?: boolean;
+    shadowProxy?: boolean;
+    name?: string;
+  } = {}
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = options.name ?? "authored-super-cell";
+  const prims: SourcePrim[] = [];
+  const quaternion = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const scale = new THREE.Vector3();
+  for (const entry of entries) {
+    for (const placement of entry.placements) {
+      euler.set(placement.leanX ?? 0, placement.rotationY ?? 0, placement.leanZ ?? 0, "YXZ");
+      quaternion.setFromEuler(euler);
+      if (typeof placement.scale === "number") scale.setScalar(placement.scale);
+      else if (placement.scale) scale.copy(placement.scale);
+      else scale.setScalar(1);
+      const matrix = new THREE.Matrix4().compose(placement.position, quaternion, scale);
+      prims.push(...collectSourcePrims(
+        entry.template, matrix, placement.color, placement.position.y));
+    }
+  }
+  if (prims.length === 0) return group;
+  const { parts, opaque } = buildMergedParts(prims, true);
+  const castShadow = options.castShadow ?? true;
+  const useProxy = castShadow && (options.shadowProxy ?? false);
+  for (const part of parts) {
+    const mesh = new THREE.Mesh(part.geometry, part.material);
+    mesh.name = part.name;
+    const leafCast = castShadow && !useProxy &&
+      part.material instanceof THREE.MeshStandardMaterial &&
+      isLeafMaterial(part.material.name) && part.material.alphaTest > 0;
+    mesh.castShadow = leafCast;
+    mesh.userData.baseCastShadow = leafCast;
+    if (leafCast) {
+      const depth = leafDepthMaterial(part.material);
+      if (depth) mesh.customDepthMaterial = depth;
+    }
+    mesh.receiveShadow = options.receiveShadow ?? true;
+    group.add(mesh);
+  }
+  if (useProxy && opaque.length > 0) {
+    const proxyGeometry = buildShadowProxy(opaque);
+    if (proxyGeometry) {
+      const proxy = new THREE.Mesh(proxyGeometry, shadowProxyMaterial);
+      proxy.name = `${group.name}:shadowproxy`;
+      proxy.castShadow = true;
+      proxy.userData.baseCastShadow = true;
+      proxy.receiveShadow = false;
+      proxy.layers.set(1);
+      group.add(proxy);
+    }
+  }
+  group.userData.authoredPrimCount = prims.length;
+  group.userData.authoredPartCount = parts.length;
+  return group;
+}
+
+/** Dispose a merged authored group being replaced by a better LOD.
+ *  Material dispose never touches textures, so canonical shared
+ *  facade and vegetation maps survive the swap. */
+export function disposeAuthoredGroup(root: THREE.Object3D): void {
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    node.geometry.dispose();
+    const materials = Array.isArray(node.material) ? node.material : [node.material];
+    for (const material of materials) material.dispose();
+  });
 }
 
 export function authoredModelStats(root: THREE.Object3D): {

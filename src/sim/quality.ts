@@ -24,14 +24,24 @@ export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
   },
   medium: {
     name: "medium", targetWidth: 1600, minWidth: 960, shadowMap: 2048,
-    shadowDistance: 150, vegetationScale: 0.78, particleScale: 0.75,
-    anisotropy: 8, grassScale: 0.7, drawDistance: 520,
+    shadowDistance: 135, vegetationScale: 0.78, particleScale: 0.75,
+    anisotropy: 8, grassScale: 0.7, drawDistance: 480,
     reflectionTier: 1, postTier: 1
   },
+  // High is the default desktop tier, so it is budgeted for a smooth
+  // frame first: 2048 shadow map over a tighter distance, unit
+  // vegetation and grass density, anisotropy 8 and a 620 m draw
+  // distance. The old profile paid a 4096 shadow map, 760 m draw
+  // distance and above unit density before the governor ever reacted,
+  // which is the heaviness players feel. Ultra keeps the heavy tier.
+  // Shadow distance 165 m: the caster gate in world update scales
+  // with it, so edge cells stop replaying into the shadow map a
+  // little sooner and the 2048 map covers a tighter span, which
+  // sharpens contact shadows instead of thinning the frame.
   high: {
-    name: "high", targetWidth: 1920, minWidth: 1152, shadowMap: 4096,
-    shadowDistance: 220, vegetationScale: 1.18, particleScale: 1,
-    anisotropy: 16, grassScale: 1.25, drawDistance: 760,
+    name: "high", targetWidth: 1920, minWidth: 1152, shadowMap: 2048,
+    shadowDistance: 165, vegetationScale: 1, particleScale: 1,
+    anisotropy: 8, grassScale: 1, drawDistance: 620,
     reflectionTier: 2, postTier: 2
   },
   ultra: {
@@ -71,7 +81,14 @@ export class RenderGovernor {
 
   update(frameMs: number, dt: number): boolean {
     if (!Number.isFinite(frameMs) || frameMs <= 0 || frameMs > 250) return false;
-    this.emaFrameMs = this.emaFrameMs * 0.94 + frameMs * 0.06;
+    // EMA weight 0.10 instead of 0.06: at a steady 25 ms the
+    // average crosses the slow threshold in about 7 frames
+    // instead of 12, so the 0.35 s slow gate starts counting
+    // sooner and the first resolution step lands roughly a
+    // tenth of a second earlier. A single hitch still cannot
+    // trip it, because slow time must accumulate past 0.35 s
+    // while the average stays high.
+    this.emaFrameMs = this.emaFrameMs * 0.90 + frameMs * 0.10;
     this.cooldown = Math.max(0, this.cooldown - dt);
     if (this.emaFrameMs > 19.5) {
       this.slowTime += dt;
@@ -84,14 +101,14 @@ export class RenderGovernor {
       this.fastTime = 0;
     }
     if (this.cooldown > 0) return false;
-    if (this.slowTime > 0.55 && this.level < GOVERNOR_LEVELS.length - 1) {
+    if (this.slowTime > 0.35 && this.level < GOVERNOR_LEVELS.length - 1) {
       this.level++;
       this.scale = GOVERNOR_LEVELS[this.level];
       this.slowTime = 0;
-      this.cooldown = 0.8;
+      this.cooldown = 0.6;
       return true;
     }
-    if (this.fastTime > 3.5 && this.level > 0) {
+    if (this.fastTime > 5 && this.level > 0) {
       this.level--;
       this.scale = GOVERNOR_LEVELS[this.level];
       this.fastTime = 0;

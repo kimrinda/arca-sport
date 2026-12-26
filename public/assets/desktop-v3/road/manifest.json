@@ -1,0 +1,89 @@
+{
+ "generated": "2026-12-26",
+ "purpose": "Road relief mesh textures for src/render/roadRelief.ts. Photographic bases are existing CC0 1.0 Poly Haven files already ledgered in docs/LICENSES.md; all grading, compositing and painted detail is original work by tools/generate_road_textures.py.",
+ "licenceSummary": "CC0 1.0 Universal photographic bases, original derivations. No attribution required. Coordinator should add these rows to docs/LICENSES.md at integration time.",
+ "totalBytes": 2686578,
+ "assets": [
+  {
+   "file": "asphalt-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1235824,
+   "sha256": "19521045b5bbc21eef3ab67910e12a02c93f3c85be5ce1e2f811d190b27b07ca",
+   "provenance": "Derived from Poly Haven asphalt_02 CC0 1.0 via public/assets/desktop/final/road-asphalt-color.webp; original grade, aggregate speckle, blotch registers and tar seams painted by tools/generate_road_textures.py.",
+   "srgb": true,
+   "tileMeters": 5.55
+  },
+  {
+   "file": "asphalt-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 366444,
+   "sha256": "4a518f188a535b0fc7328a12f860c2e0e58a24b7c485bf77665fbfa7937b1409",
+   "provenance": "Poly Haven asphalt_02 CC0 1.0 normal blended with an original aggregate height field from tools/generate_road_textures.py.",
+   "srgb": false
+  },
+  {
+   "file": "asphalt-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 234566,
+   "sha256": "f634cfdc0a0d121e01b8fe701b888aee22db52ccd2ac11e1b074c5a993e90aef",
+   "provenance": "Poly Haven asphalt_02 CC0 1.0 roughness with original blotch and tar seam polish variation.",
+   "srgb": false
+  },
+  {
+   "file": "shoulder-color.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 382682,
+   "sha256": "ce8d639a6ce5cdde80166d0a221362da0e37d15c5939f200019106136cfda58c",
+   "provenance": "Composite of Poly Haven rocky_gravel and gravel_road CC0 1.0 via existing desktop and desktop-v2 files; original damp blotches, stone speckle and grass flecks.",
+   "srgb": true,
+   "tileMeters": 3.1
+  },
+  {
+   "file": "shoulder-normal.webp",
+   "width": 512,
+   "height": 512,
+   "bytes": 87126,
+   "sha256": "5a24a0d976c5c11745ad669076c4a9ef5e7c4408fafebbec47f672a3a74a2167",
+   "provenance": "Poly Haven rocky_gravel CC0 1.0 normal, re-encoded at 512.",
+   "srgb": false
+  },
+  {
+   "file": "grassdirt-color.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 190818,
+   "sha256": "3b17c61b78929895f852d7728de97b9748f9d520c31992c7fc4153843d24ac11",
+   "provenance": "Composite of Poly Haven leafy_grass and gravel_road CC0 1.0 via existing desktop-v2 files; original patch mask and litter speckle. Outer splat blend layer for the road relief.",
+   "srgb": true,
+   "tileMeters": 4.3
+  },
+  {
+   "file": "decal-atlas.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 125410,
+   "sha256": "9d572ea878edf6e926f4c1b2c20fa19f4dce64f13e4eaefd4240a8949e6628d4",
+   "provenance": "Original painted artwork by tools/generate_road_textures.py: crack network, repair patch, tar seam and tire marks in a 2x2 atlas. No external source.",
+   "srgb": true,
+   "cells": [
+    "crack",
+    "patch",
+    "tarSeam",
+    "tireMark"
+   ]
+  },
+  {
+   "file": "marking-worn.webp",
+   "width": 256,
+   "height": 1024,
+   "bytes": 63708,
+   "sha256": "30b69d57e021d07f2dacbb939c4083a63cac12139012719cd565614d8fe46fc2",
+   "provenance": "Original worn road paint strip painted by tools/generate_road_textures.py. No external source, no brand or reference marking copied.",
+   "srgb": true
+  }
+ ]
+}

@@ -38,6 +38,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { CarState } from "../sim/car.js";
 import { getCarSpec, type CarId, type CarSpec } from "../sim/cars.js";
 import { cloneAuthoredModel, loadAuthoredModel } from "./authoredAssets.js";
+import { ENV_SUN_DIRECTION } from "./textures.js";
 
 export type CarViewMode = "exterior" | "hood" | "cockpit" | "bumper";
 
@@ -154,7 +155,7 @@ const PROFILES: Record<string, Profile> = {
     fenderPeak: 0.035, archLip: 0.026, archGap: 0.034, shoulderDrop: 0.20,
     hoodCrown: 0.035, deckCrown: 0.02, grille: "honeycomb", grilleW: 0.52,
     grilleH: 0.26, grilleY: 0.50, head: "twin", tail: "pods", wing: "gt",
-    exhaust: "quad", wheel: "twin5", rimColor: 0x54402a, accent: 0xd7263d,
+    exhaust: "quad", wheel: "twin5", rimColor: 0x3d444d, accent: 0xd7263d,
     caliper: 0xc22430, roof: "carbon", hoodVent: "twinLouver",
     sideVent: "frontVent", splitter: 0.95, diffuserFins: 5, creaseY: 0.72,
     mirror: "sport", seatColor: 0x1c1e24, canards: 0, rearBench: true
@@ -271,15 +272,30 @@ function envTexture(hero = false): THREE.Texture | null {
     const [canvas, ctx] = made;
     const sky = ctx.createLinearGradient(0, 0, 0, H);
     if (hero) {
-      // Stronger horizon band and darker ground so clearcoat, glass and
-      // polished metal read with real contrast instead of a flat wash.
-      sky.addColorStop(0, "#4f83b4");
-      sky.addColorStop(0.34, "#9fc6de");
-      sky.addColorStop(0.47, "#b9cbc6");
-      sky.addColorStop(0.515, "#e3d3ae");
-      sky.addColorStop(0.545, "#8a7f5e");
-      sky.addColorStop(0.60, "#3d4438");
-      sky.addColorStop(1, "#141812");
+      // Designed flank environment, v2. A near vertical door panel
+      // reflects directions close to horizontal, slightly downward
+      // for the shoulder roll and slightly upward for the lower
+      // crest, so the register read lives in the band around the
+      // horizon line (canvas y 0.50), not in the zenith. The v1
+      // gradient put a broad warm wash under the horizon and the
+      // whole door reflected one maroon field in garage light.
+      // Now the horizon itself is a bright pale strip, a dark tree
+      // and building band sits just below it, and a warm road
+      // bounce returns under that. Shoulder, valley and crest
+      // normals sweep across bright, dark and warm in order, which
+      // is the three band read real paint gets from a street edge.
+      // Zenith stays deep blue so roof and hood keep a cool streak
+      // that separates from the warm flank band.
+      sky.addColorStop(0, "#35679c");
+      sky.addColorStop(0.26, "#7fb0d4");
+      sky.addColorStop(0.42, "#c2d9e2");
+      sky.addColorStop(0.485, "#f2e7c8");
+      sky.addColorStop(0.505, "#e8d9b4");
+      sky.addColorStop(0.535, "#5d6650");
+      sky.addColorStop(0.60, "#39412f");
+      sky.addColorStop(0.68, "#6f6248");
+      sky.addColorStop(0.78, "#4a4636");
+      sky.addColorStop(1, "#191c16");
     } else {
       sky.addColorStop(0, "#7fb2d9");
       sky.addColorStop(0.42, "#cfe4ee");
@@ -289,32 +305,62 @@ function envTexture(hero = false): THREE.Texture | null {
     }
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, H);
-    const sunX = W * 0.30;
-    const sunY = H * (hero ? 0.33 : 0.36);
+    // Sun blob at the equirect UV of the world sun direction, the
+    // same mapping textures.ts uses for the scene environment, so
+    // the clearcoat sun streak, the directional light and the cast
+    // shadow agree on azimuth. The old fixed 0.30 position put the
+    // paint sun roughly opposite the real one in the garage frame.
+    const [sx, sy, sz] = ENV_SUN_DIRECTION;
+    const sunLen = Math.hypot(sx, sy, sz);
+    const sunX = (Math.atan2(sz, sx) / (Math.PI * 2) + 0.5) * W;
+    const sunY = (1 - (Math.asin(sy / sunLen) / Math.PI + 0.5)) * H;
     const sunR = H * (hero ? 0.30 : 0.27);
-    const sun = ctx.createRadialGradient(sunX, sunY, 2, sunX, sunY, sunR);
-    sun.addColorStop(0, "rgba(255,252,238,1)");
-    sun.addColorStop(hero ? 0.10 : 0.25, hero ? "rgba(255,240,198,0.72)" : "rgba(255,240,198,0.92)");
-    sun.addColorStop(1, "rgba(255,236,190,0)");
-    ctx.fillStyle = sun;
-    ctx.fillRect(sunX - sunR, 0, sunR * 2, H * 0.72);
+    for (const wrapX of [sunX - W, sunX, sunX + W]) {
+      const sun = ctx.createRadialGradient(wrapX, sunY, 2, wrapX, sunY, sunR);
+      sun.addColorStop(0, "rgba(255,252,238,1)");
+      sun.addColorStop(hero ? 0.10 : 0.25, hero ? "rgba(255,240,198,0.72)" : "rgba(255,240,198,0.92)");
+      sun.addColorStop(1, "rgba(255,236,190,0)");
+      ctx.fillStyle = sun;
+      ctx.fillRect(wrapX - sunR, 0, sunR * 2, H * 0.72);
+    }
     if (hero) {
       // Bright cloud streaks give the roof and hood long reflections.
+      // Drawn wrapped so the equirect seam never cuts a streak.
       ctx.fillStyle = "rgba(255,255,255,0.24)";
       for (let i = 0; i < 14; i++) {
         const y = H * (0.10 + (i % 5) * 0.055);
         const x = ((i * 173) % W);
-        ctx.beginPath();
-        ctx.ellipse(x, y, 90 + (i * 37) % 130, 7 + (i % 3) * 4, 0, 0, Math.PI * 2);
-        ctx.fill();
+        for (const wrapX of [x - W, x, x + W]) {
+          ctx.beginPath();
+          ctx.ellipse(wrapX, y, 90 + (i * 37) % 130, 7 + (i % 3) * 4, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // Pale vertical light cards opposite the sun azimuth: a soft
+      // bright opening in the tree band so the shade flank still
+      // carries one designed reflection edge instead of flat dark.
+      const cardX = ((sunX + W * 0.5) % W);
+      for (const wrapX of [cardX - W, cardX, cardX + W]) {
+        const card = ctx.createLinearGradient(wrapX - W * 0.09, 0, wrapX + W * 0.09, 0);
+        card.addColorStop(0, "rgba(214,228,232,0)");
+        card.addColorStop(0.5, "rgba(214,228,232,0.34)");
+        card.addColorStop(1, "rgba(214,228,232,0)");
+        ctx.fillStyle = card;
+        ctx.fillRect(wrapX - W * 0.09, H * 0.40, W * 0.18, H * 0.20);
       }
     }
-    ctx.fillStyle = hero ? "rgba(26,34,30,0.72)" : "rgba(40,48,44,0.55)";
+    ctx.fillStyle = hero ? "rgba(24,32,28,0.80)" : "rgba(40,48,44,0.55)";
     const blocks = hero ? 44 : 26;
     for (let i = 0; i < blocks; i++) {
       const w = (10 + ((i * 37) % 26)) * (W / 512);
       const h = (14 + ((i * 53) % 34)) * (H / 256);
-      ctx.fillRect((i * 83 * (W / 512)) % W, H * 0.555 - h, w, h);
+      const bx = (i * 83 * (W / 512)) % W;
+      // Tree and roofline band just under the horizon strip: this
+      // is the dark register the door valley reflects.
+      const baseY = hero ? H * 0.60 : H * 0.555;
+      for (const wrapX of [bx - W, bx, bx + W]) {
+        ctx.fillRect(wrapX, baseY - h, w, h);
+      }
     }
     const texture = finishTexture(canvas, true);
     texture.mapping = THREE.EquirectangularReflectionMapping;
@@ -4319,6 +4365,18 @@ function buildCar(
   const effectiveLod: CarDetailLevel = ghost ? 2 : lod === -1 ? 0 : lod;
   const hero = !ghost && effectiveLod === 0;
   const materials = makeMaterials(profile, colorHex, ghost, hero);
+  if (kaze && !ghost) {
+    // Procedural fallback wears the same v3 paint presentation as the
+    // authored car, so the garage frame before the GLB resolves and a
+    // failed load both read as the same car. Other cars are untouched.
+    presentAuthoredPaint(materials.paint, colorHex);
+    materials.paint.metalness = 0;
+    materials.paint.roughness = 0.34;
+    materials.paint.clearcoat = 1;
+    materials.paint.clearcoatRoughness = 0.08;
+    materials.paint.specularIntensity = 0.85;
+    materials.paint.envMapIntensity = 1.08;
+  }
   const ctx: Ctx = {
     spec, p: profile, d: dims,
     detail: !ghost && effectiveLod < 2,
@@ -4481,25 +4539,105 @@ function authoredMaterial(
   return result;
 }
 
-// Crimson Gale (0x7e1224) carries more blue than green, so under the
-// white-blue scene env, a strong sun and ACES it lifts toward pink
-// magenta instead of staying a deep sport red. For saturated dark reds
-// only, pull blue back toward green, deepen the value a touch and keep
-// the red channel leading. Other colours pass through untouched.
+export interface KazeMaterialAuditEntry {
+  name: string;
+  colorHex: string;
+  metalness: number;
+  roughness: number;
+  envMapIntensity: number;
+  vertexColors: boolean;
+  clearcoat: number;
+  clearcoatRoughness: number;
+  side: string;
+  heroEnv: boolean;
+}
+
+/**
+ * Material audit for the authored Kaze after runtime restatement.
+ * Coordinator tooling reads this (or the arcaKazeMaterials dataset
+ * JSON written on authored load) to verify the front material split
+ * in the live build: LampHousing and GrilleFrame must stay dark and
+ * cool, AeroCarbon must not carry the roof Carbon HDR lift, and Rim
+ * must stay graphite. Paint and Plate are included so the side
+ * reflection contract (clearcoat, env) and the single sided plate
+ * can be verified from the same dataset. Names absent from an older
+ * GLB are omitted.
+ */
+export function kazeMaterialAudit(
+  root: THREE.Object3D
+): KazeMaterialAuditEntry[] {
+  const wanted = ["Paint", "Plate", "LampHousing", "GrilleFrame",
+    "AeroCarbon", "Rim", "Metal", "Carbon", "Grille", "Trim"];
+  const found = new Map<string, KazeMaterialAuditEntry>();
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const materials = Array.isArray(node.material)
+      ? node.material : [node.material];
+    for (const material of materials) {
+      if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+      if (!wanted.includes(material.name) || found.has(material.name)) {
+        continue;
+      }
+      const physical = material instanceof THREE.MeshPhysicalMaterial
+        ? material : null;
+      found.set(material.name, {
+        name: material.name,
+        colorHex: "#" + material.color.getHexString(),
+        metalness: material.metalness,
+        roughness: material.roughness,
+        envMapIntensity: material.envMapIntensity,
+        vertexColors: material.vertexColors,
+        clearcoat: physical ? physical.clearcoat : 0,
+        clearcoatRoughness: physical ? physical.clearcoatRoughness : 0,
+        side: material.side === THREE.DoubleSide ? "double"
+          : material.side === THREE.BackSide ? "back" : "front",
+        heroEnv: Boolean(material.userData.arcaHeroEnv)
+      });
+    }
+  });
+  return wanted.filter((name) => found.has(name))
+    .map((name) => found.get(name) as KazeMaterialAuditEntry);
+}
+
+// Hero paint presentation v3. Dark saturated paint (Crimson Gale
+// 0x7e1224, Midnight Indigo, Deep Teal) sank to near black maroon or
+// navy on the shade side: the diffuse is only about 0.21 linear in its
+// lead channel, vertex AO multiplies it down again, and the clearcoat
+// streak carried the whole read. Lift dark saturated colors toward a
+// lightness target in linear space, capped so the color stays itself
+// in the garage. Light, pale and desaturated colors (silver, pearl,
+// graphite, amber) pass through untouched, so every Kaze paint option
+// keeps its identity. Saturated reds also get their blue channel
+// capped against green, because blue led red under a white blue sky
+// probe lifts toward pink magenta instead of staying sport red.
 function authoredPaintColor(colorHex: number): THREE.Color {
   const color = new THREE.Color(colorHex);
-  const { r, g, b } = color;
-  if (r > 2.2 * g && r > 1.6 * b && r < 0.62) {
-    // Pink was fought by deepening, which bought a near black maroon
-    // shade side. Hold blue at or below green against magenta, but
-    // lift the diffuse instead: the shade side now has red to show
-    // and the clearcoat streak carries the sun side highlight.
-    color.b = Math.min(b, g * 0.90);
-    color.g *= 0.95;
-    color.r = Math.min(1, r * 1.07);
-    color.multiplyScalar(1.02);
+  const hsl = { h: 0, s: 0, l: 0 };
+  color.getHSL(hsl, THREE.SRGBColorSpace);
+  if (hsl.s > 0.30 && hsl.l < 0.36) {
+    const lift = Math.min(1.28, 0.36 / Math.max(hsl.l, 0.10));
+    color.multiplyScalar(lift);
+    if (hsl.h > 0.92 || hsl.h < 0.04) {
+      color.b = Math.min(color.b, color.g * 1.6);
+    }
   }
   return color;
+}
+
+// One presentation entry point for authored paint, its cockpit roof
+// clones and the procedural Kaze fallback, so a garage colour change
+// can never leave the roof or the sheen on the previous color. The
+// colored sheen is a grazing angle lift: flank and haunch edges keep
+// a red or teal rim in shade instead of falling to black, while the
+// clearcoat lobe above it carries the sky streak.
+function presentAuthoredPaint(
+  material: THREE.MeshPhysicalMaterial, colorHex: number
+): void {
+  const color = authoredPaintColor(colorHex);
+  material.color.copy(color);
+  material.sheen = 0.08;
+  material.sheenRoughness = 0.60;
+  material.sheenColor.copy(color).lerp(new THREE.Color(0xffffff), 0.10);
 }
 
 // Per material env response for the authored Kaze. The old blanket
@@ -4519,12 +4657,25 @@ function authoredPaintColor(colorHex: number): THREE.Color {
 // export correctly; restating them here keeps the in-game material on
 // spec even if an older GLB is ever loaded. Textured materials keep
 // white so their maps read as made.
+// Textured entries (Grille, Carbon, Plate, Rubber, BrakeDisc) restate
+// white on purpose. Their embedded maps are already near black (carbon
+// and grille strands peak near 14 of 255, tire tread near 8), so the old
+// dark restated factors multiplied them down again and the weave, mesh
+// and tread vanished into flat black. The per material branches below
+// apply a measured HDR multiplier where the map itself needs lifting.
 const AUTHORED_COLOR: Record<string, number> = {
-  Trim: 0x1e1e21, Interior: 0x242529, Leather: 0x2e2723,
-  Fabric: 0x5a5b61, Rim: 0x7e848b, Caliper: 0xa81e18,
-  Metal: 0x33373c, TailLens: 0x4a0508, DRL: 0x9db4c2,
-  AmberLens: 0x3d1e07, Grille: 0x111417, Carbon: 0x14161a, ReverseLens: 0x9aa0a2,
-  BrakeDisc: 0x777c82
+  Trim: 0x23262a, Interior: 0x2a2c30, Leather: 0x38302a,
+  Fabric: 0x4c4e54, Rim: 0x525b64, Caliper: 0xc22418,
+  Metal: 0x4a5058, TailLens: 0x7a0d12, DRL: 0xa9c2d2,
+  // Split front materials: housing, grille frame and aero carbon
+  // used to share Metal and Carbon with exhaust, interior, roof and
+  // wing, so one restate could not keep the fascia dark without
+  // dulling the rest. These names are authored in the GLB and pinned
+  // dark and cool here; vertex colour stays on as authored AO.
+  LampHousing: 0x1a222b, GrilleFrame: 0x20262e, AeroCarbon: 0xffffff,
+  AmberLens: 0x4a2408, Grille: 0xffffff, Carbon: 0xffffff,
+  ReverseLens: 0xb4babe, BrakeDisc: 0xffffff, Plate: 0xffffff,
+  Rubber: 0xffffff
 };
 
 // Paint env was 0.58 against a scene environment intensity near 0.45, so
@@ -4535,11 +4686,12 @@ const AUTHORED_COLOR: Record<string, number> = {
 // grille frame and the steering spokes, and at 0.9 both read as bright
 // hardware, a bronze fascia outside and a white stripe in the cockpit.
 const AUTHORED_ENV: Record<string, number> = {
-  Paint: 1.25, Carbon: 0.22, Glass: 1.25, LampLens: 1.0, Trim: 0.08,
-  Grille: 0.05, Rubber: 0.12, Rim: 0.75, BrakeDisc: 0.65,
-  Caliper: 0.5, Metal: 0.28, Interior: 0.08, Leather: 0.10,
-  Fabric: 0.08, Screen: 0.18, Plate: 0.18, DRL: 0.45, TailLens: 0.45,
-  AmberLens: 0.45, ReverseLens: 0.45, Mirror: 0.9, MirrorGlass: 0.9
+  Paint: 1.08, Carbon: 0.42, Glass: 1.25, LampLens: 1.15, Trim: 0.16,
+  Grille: 0.14, Rubber: 0.22, Rim: 0.80, BrakeDisc: 0.90,
+  LampHousing: 0.32, GrilleFrame: 0.30, AeroCarbon: 0.34,
+  Caliper: 0.65, Metal: 0.45, Interior: 0.08, Leather: 0.14,
+  Fabric: 0.08, Screen: 0.35, Plate: 0.35, DRL: 0.45, TailLens: 0.45,
+  AmberLens: 0.35, ReverseLens: 0.50, Mirror: 1.2, MirrorGlass: 1.2
 };
 
 // Env response for material names a future authored interior may split
@@ -4549,7 +4701,7 @@ function authoredEnvFor(name: string): number {
   const known = AUTHORED_ENV[name];
   if (known !== undefined) return known;
   if (/mirror/i.test(name)) return 1.2;
-  if (/interior|leather|fabric|headliner|dash|seat|carpet|alcantara/i.test(name)) return 0.08;
+  if (/interior|leather|fabric|headliner|dash|seat|carpet|suede|microfiber/i.test(name)) return 0.08;
   return 0.35;
 }
 
@@ -4602,7 +4754,7 @@ function reassignKazeFascia(model: THREE.Group): void {
     }
     if (trimBucket.length === 0) return;
     const next = geometry.clone();
-    next.setIndex([...paintBucket, ...trimBucket]);
+    next.setIndex(paintBucket.concat(trimBucket));
     next.clearGroups();
     next.addGroup(0, paintBucket.length, 0);
     next.addGroup(paintBucket.length, trimBucket.length, 1);
@@ -4672,7 +4824,7 @@ function splitCockpitRoof(model: THREE.Group): THREE.Material[] {
       if (keep.length > 0) {
         nextGroups.push({ start: nextIndex.length, count: keep.length, materialIndex: nextMaterials.length });
         nextMaterials.push(source);
-        nextIndex.push(...keep);
+        for (const v of keep) nextIndex.push(v);
       }
       if (roof.length > 0) {
         const clone = source.clone();
@@ -4681,7 +4833,7 @@ function splitCockpitRoof(model: THREE.Group): THREE.Material[] {
         roofMaterials.push(clone);
         nextGroups.push({ start: nextIndex.length, count: roof.length, materialIndex: nextMaterials.length });
         nextMaterials.push(clone);
-        nextIndex.push(...roof);
+        for (const v of roof) nextIndex.push(v);
       }
     }
     const next = geometry.clone();
@@ -4725,11 +4877,11 @@ function buildAuthoredKaze(
       map: paintSource.map,
       normalMap: paintSource.normalMap,
       roughnessMap: paintSource.roughnessMap,
-      roughness: 0.32,
-      metalness: 0.08,
+      roughness: 0.24,
+      metalness: 0,
       clearcoat: 1,
-      clearcoatRoughness: 0.035,
-      specularIntensity: 0.65,
+      clearcoatRoughness: 0.085,
+      specularIntensity: 0.92,
       envMapIntensity: AUTHORED_ENV.Paint,
       side: THREE.DoubleSide
     });
@@ -4742,19 +4894,28 @@ function buildAuthoredKaze(
       }
     });
   }
-  if (!ghost) paint.color.copy(authoredPaintColor(colorHex));
-  // Metalness 0.08 keeps almost all of the lifted red diffuse alive
-  // on the shade side; roughness 0.32 spreads the base reflection so
-  // the flank curvature shades as a gradient, while a full clearcoat
-  // with a tight 0.035 lobe carries the sky and street reflection as
-  // a streak over the shoulder and haunch. Env 1.25 against the
-  // scene environment near 0.45 lifts shade panels off black. Pink
-  // wash is handled by the blue clamp in authoredPaintColor.
-  paint.metalness = 0.08;
-  paint.roughness = 0.32;
+  if (!ghost) presentAuthoredPaint(paint, colorHex);
+  // Metalness 0 keeps the whole lifted diffuse alive on the shade
+  // side; any metalness tints the reflection and eats diffuse, which
+  // is how deep red went maroon. Base roughness 0.28 and a full
+  // clearcoat with a tight 0.05 lobe draw two defined sky streaks
+  // over the shoulder roll and the lower door crest, with the valley
+  // between them falling off, instead of one broad wash over a flat
+  // flank. Env stays 1.50 against the scene environment near 0.45:
+  // higher values lifted shade panels but washed deep red pink, so
+  // the side read now comes from the sculpted registers and the
+  // sharper lobe, not from more environment.
+  paint.metalness = 0;
+  // Proportion pass paint: base lobe broader (0.30) so colour holds
+  // as a living natural red instead of a candy mirror, clearcoat
+  // lobe tighter (0.06) so the horizon reflection reads as one
+  // defined band travelling over shoulder, valley and crest, env
+  // down to 1.28. Sheen cut in presentAuthoredPaint: at 0.38 it
+  // gave paint a fabric rim that read fake at grazing angles.
+  paint.roughness = 0.34;
   paint.clearcoat = 1;
-  paint.clearcoatRoughness = 0.035;
-  paint.specularIntensity = 0.65;
+  paint.clearcoatRoughness = 0.08;
+  paint.specularIntensity = 0.85;
   paint.envMapIntensity = AUTHORED_ENV.Paint;
 
   const tail = authoredMaterial(model, ["TailLens", "BrakeLight", "TailLight"]) ?? fallbackMaterials.tail;
@@ -4772,8 +4933,9 @@ function buildAuthoredKaze(
   // lenses ride the DRL primitive, so the DRL cap is the one that
   // matters; update() re-applies these caps every frame for authored
   // cars instead of forcing the old bright values back on.
-  head.emissiveIntensity = 0.28;
-  drl.emissiveIntensity = 0.38;
+  head.emissiveIntensity = 0.24;
+  drl.emissiveIntensity = 0.32;
+  tail.emissiveIntensity = 0.50;
 
   const allMaterials = new Set<THREE.Material>(fallbackMaterials.all);
   model.traverse((node) => {
@@ -4786,6 +4948,31 @@ function buildAuthoredKaze(
       if (ghost) continue;
       if (material instanceof THREE.MeshStandardMaterial) {
         material.envMapIntensity = authoredEnvFor(material.name);
+        // Paint marriage: the authored Kaze reflective set carries
+        // the designed hero environment as its baseline envMap
+        // instead of the scene HDRI probe. The scene probe horizon
+        // sits wherever the photographic sky puts it, and in the
+        // garage frame the vertical door reflected dark ground
+        // across the whole panel, which is the flat slab read that
+        // survived three geometry passes. The hero env places a
+        // bright horizon strip, a dark tree band and a warm road
+        // bounce at the reflection heights the flank registers
+        // actually sample, with the sun blob on the world sun
+        // azimuth. This is the baseline for menu, Low and Medium
+        // (no dynamic probe) and for shot captures; on High and
+        // Ultra the staggered cube probe in main.ts still replaces
+        // envMap with the live circuit capture once its first
+        // cycle completes, so driving reflections stay dynamic.
+        // Matte, interior and dark hardware materials keep the
+        // scene environment at their low authored intensity.
+        if (/^(Paint|Glass|Rim|BrakeDisc|Carbon|LampLens|MirrorGlass|Caliper)$/
+            .test(material.name)) {
+          const heroEnv = envTexture(true);
+          if (heroEnv) {
+            material.envMap = heroEnv;
+            material.userData.arcaHeroEnv = true;
+          }
+        }
         const authoredColor = AUTHORED_COLOR[material.name];
         if (authoredColor !== undefined) material.color.set(authoredColor);
         if (material.map) material.map.anisotropy = 8;
@@ -4794,7 +4981,12 @@ function buildAuthoredKaze(
           // splits it out: dark reflective, never a white blank card.
           material.color.set(0x10161c);
           material.metalness = 0.9;
-          material.roughness = 0.08;
+          material.roughness = 0.05;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.clearcoat = 1;
+            material.clearcoatRoughness = 0.05;
+            material.specularIntensity = 1;
+          }
           material.emissive.set(0x000000);
           material.emissiveIntensity = 0;
         } else if (material.name === "Glass") {
@@ -4803,31 +4995,50 @@ function buildAuthoredKaze(
           // that dash and harness still read through the side glass.
           material.transparent = true;
           material.color.set(0x0a141c);
+          // 0.42 opacity with a hard clearcoat: the sky streak and
+          // the cabin depth both read, instead of a pale hollow shell
+          // or a black glass slab. Interior values below are darkened
+          // to match, so dash and seats stay depth, not display.
           material.opacity = 0.50;
-          material.roughness = 0.035;
+          material.roughness = 0.03;
           material.metalness = 0;
           material.depthWrite = false;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.clearcoat = 1;
+            material.clearcoatRoughness = 0.05;
+            material.specularIntensity = 1;
+            material.ior = 1.45;
+          }
         } else if (material.name === "Metal") {
-          // Body Metal carries copper vertex paint on the grille frame
-          // and bars. Multiplied by a bright metal base it read as a
-          // flat orange graphic fascia. Vertex color off, satin grey
-          // metal, so the frame reads as dark hardware around the mesh.
+          // Metal is now only small hardware: exhaust tips, splitter
+          // struts, tow eye and interior brightwork. Lamp housing and
+          // grille frame split into LampHousing and GrilleFrame in the
+          // GLB, because sharing this satin grey restate is what made
+          // flat housing and frame facets reflect warm sun and ground
+          // as one gold sheet. Vertex color off for hardware.
           material.vertexColors = false;
           // Flat grille bars facing the sun and reflecting dry ground
           // in the probe read as a gold panel at high metalness. Darker,
           // rougher and less metallic keeps them dark hardware; the
           // steering spokes sharing this material go gunmetal, which
           // also fixes their white stripe in the cockpit.
-          material.metalness = 0.60;
-          material.roughness = 0.58;
+          // Satin gunmetal with enough env to separate the bars
+          // from the black mesh behind them. Vertex colour is off
+          // above, so no copper tint can return through the base.
+          material.metalness = 0.78;
+          material.roughness = 0.40;
           material.envMapIntensity = AUTHORED_ENV.Metal;
         } else if (material.name === "AmberLens") {
           // The grille surround and bars share this material in the GLB.
           // At authored emissive it read as a flat orange graphic fascia
           // in daylight. Keep it a dark bronze lens register instead.
-          material.emissive.set(0x5a2a06);
-          material.emissiveIntensity = 0.12;
-          material.roughness = 0.42;
+          material.emissive.set(0x6a3208);
+          material.emissiveIntensity = 0.08;
+          material.roughness = 0.32;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.clearcoat = 0.7;
+            material.clearcoatRoughness = 0.12;
+          }
         } else if (material.name === "Screen") {
           // Cluster and center screen: the GLB emissive is white at
           // strength 1.1, which blew the graphics out to a pale card in
@@ -4838,68 +5049,208 @@ function buildAuthoredKaze(
           // the texture is now filled panels and a big dial, bright
           // enough at 1.05 without blooming over the dash.
           material.emissive.set(0xffffff);
-          material.emissiveIntensity = 1.05;
-          material.roughness = 0.32;
+          // 0.85 with a glossy clearcoat face: dial graphics stay
+          // readable, the screen still catches a cabin reflection,
+          // and it stops competing with the road through the glass.
+          material.emissiveIntensity = 0.85;
+          material.roughness = 0.22;
           material.metalness = 0;
-        } else if (/interior|leather|fabric|headliner|dash|seat|carpet|alcantara/i.test(material.name)) {
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.clearcoat = 0.8;
+            material.clearcoatRoughness = 0.12;
+            material.specularIntensity = 0.8;
+          }
+        } else if (/interior|leather|fabric|headliner|dash|seat|carpet|suede|microfiber/i.test(material.name)) {
           // Cockpit surfaces are matte: high roughness, no metalness, so
           // sun through the windshield shades the dash instead of giving
           // it a satin slab highlight. Colors come from AUTHORED_COLOR.
-          material.roughness = /leather/i.test(material.name) ? 0.88 : 0.94;
+          material.roughness = /leather/i.test(material.name) ? 0.82 : 0.92;
           material.metalness = 0;
+          if (material instanceof THREE.MeshPhysicalMaterial &&
+              /leather|fabric|suede/i.test(material.name)) {
+            // Suede-like seat and insert surfaces: a soft sheen rim
+            // separates seat, bolster and dash planes in shade
+            // without a satin slab highlight across the cockpit.
+            material.sheen = 0.35;
+            material.sheenRoughness = 0.7;
+            material.sheenColor.set(0x55504a);
+          }
+        } else if (material.name === "TailLens" ||
+            material.name === "DRL" || material.name === "ReverseLens") {
+          // Lens finish only. Emissive strength is capped at build
+          // and in update, so daytime lamps read as deep red and
+          // pale blue glass with a sky edge, not light sources.
+          // Brake and reverse states still step up hard in update.
+          material.roughness = 0.18;
+          material.metalness = 0;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.clearcoat = 0.9;
+            material.clearcoatRoughness = 0.08;
+            material.specularIntensity = 0.9;
+          }
         } else if (material.name === "Trim") {
           // Fascia frame and bars are Trim and Carbon over near black
           // diffuse, yet the panel read tan gold: broad specular and
           // env reflection of warm sun and dry ground across a flat
           // panel facing the camera. Rough, non metal, low env in the
           // table keeps it dark hardware instead of a lit panel.
-          material.roughness = 0.78;
-          material.metalness = 0;
+          material.roughness = 0.66;
+          material.metalness = 0.08;
           // Low specular level: flat trim reflected sun and warm
           // ground as a grey or gold sheet at default F0.
           if (material instanceof THREE.MeshPhysicalMaterial) {
-            material.specularIntensity = 0.25;
+            material.specularIntensity = 0.38;
           }
         } else if (material.name === "LampLens") {
           material.transparent = true;
           material.color.set(0x2c3842);
-          material.opacity = 0.14;
-          material.roughness = 0.04;
+          // Thinner shell, harder reflection: projector and DRL
+          // detail shows through, the lens edge still catches sky.
+          material.opacity = 0.10;
+          material.roughness = 0.03;
           material.metalness = 0;
           material.depthWrite = false;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.clearcoat = 1;
+            material.clearcoatRoughness = 0.05;
+            material.specularIntensity = 1;
+          }
         } else if (material.name === "Grille") {
           // Alpha tested mesh over a deep cavity. A lower threshold
           // keeps the diamond holes open at distance instead of the
           // mip average closing them into vertical bars.
           material.transparent = false;
-          material.alphaTest = 0.32;
+          material.alphaTest = 0.30;
+          // The grille map strands peak near 12 of 255. A 2.2x HDR
+          // multiplier lifts them to dark gray hardware over the
+          // black cavity instead of one flat black panel, while the
+          // alpha holes stay open. Slight blue keeps it cool against
+          // warm sun and dry ground reflection.
+          material.color.setRGB(1.55, 1.60, 1.70);
           material.side = THREE.DoubleSide;
           // Matte and non metal: the curved mesh must stay a dark
           // cavity in direct sun, never a reflective sheet.
-          material.roughness = 0.88;
+          material.roughness = 0.80;
           material.metalness = 0;
           if (material instanceof THREE.MeshPhysicalMaterial) {
-            material.specularIntensity = 0.2;
+            material.specularIntensity = 0.28;
           }
         } else if (material.name === "Plate") {
-          material.color.set(0xd6d6d6);
-          material.roughness = 0.55;
-        } else if (material.name === "Rim") {
-          // Satin gunmetal silver, not chrome white: roughness up and
-          // env down in the table so spokes shade instead of blowing out.
-          material.roughness = 0.34;
-          material.metalness = 0.95;
-        } else if (material.name === "BrakeDisc") {
-          material.roughness = 0.42;
-          material.metalness = 0.85;
-        } else if (material.name === "Caliper") {
+          // White multiplier: the plate map is already mid gray, the
+          // old 0xd6d6d6 factor grayed the text down again.
+          material.color.set(0xffffff);
           material.roughness = 0.38;
-          material.metalness = 0.1;
-        } else if (material.name === "Rubber") {
-          material.roughness = 0.94;
           material.metalness = 0;
-        } else if (material.name === "Carbon" &&
-            material instanceof THREE.MeshPhysicalMaterial) {
+          // Front side only, matching the authored single sided
+          // plate: the mirrored back of the panel can never render
+          // through the recess or the glass. The plate is not
+          // mirrored in the GLB and must not be flipped here.
+          // Measured on all three LODs: one quad at x -2.394 to
+          // -2.392 with a 2 mm rake, u rises from 0 at z -0.26 to 1
+          // at z 0.26, and +Z is the right hand side of a viewer
+          // behind the car, so u rises toward viewer right and
+          // ARCA-01 reads left to right in chase view. There is no
+          // front plate by design, so the garage front view carries
+          // no plate text. Flipping would mirror a correct plate.
+          // This guard only normalizes a stray repeat, offset or
+          // rotation on a cloned texture, so a shared template
+          // texture is never mutated.
+          material.side = THREE.FrontSide;
+          if (material.map) {
+            const map = material.map;
+            if (map.repeat.x !== 1 || map.repeat.y !== 1 ||
+                map.offset.x !== 0 || map.offset.y !== 0 ||
+                map.rotation !== 0) {
+              const cloned = map.clone();
+              cloned.repeat.set(1, 1);
+              cloned.offset.set(0, 0);
+              cloned.rotation = 0;
+              cloned.wrapS = THREE.ClampToEdgeWrapping;
+              cloned.wrapT = THREE.ClampToEdgeWrapping;
+              cloned.colorSpace = THREE.SRGBColorSpace;
+              cloned.anisotropy = 8;
+              cloned.needsUpdate = true;
+              material.map = cloned;
+            }
+          }
+        } else if (material.name === "Rim") {
+          // Graphite rim, not silver and not gold: mid graphite
+          // base in the table, hero env and a tighter lobe so the
+          // chunkier spokes separate from the tire and arch shadow
+          // in flat light without reading as silver hardware.
+          material.roughness = 0.32;
+          material.metalness = 0.85;
+        } else if (material.name === "BrakeDisc") {
+          // Disc map mean is mid gray already; a small lift plus
+          // env separates drilled face, hat and caliper behind the
+          // spokes.
+          material.color.setRGB(1.12, 1.14, 1.16);
+          material.roughness = 0.34;
+          material.metalness = 0.90;
+        } else if (material.name === "Caliper") {
+          material.roughness = 0.30;
+          material.metalness = 0.05;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.clearcoat = 0.65;
+            material.clearcoatRoughness = 0.18;
+          }
+        } else if (material.name === "Rubber") {
+          // Tire map tread peaks near 8 of 255 and sidewall ticks
+          // near 27. A 1.7x multiplier keeps the tire black while
+          // tread, shoulder and sidewall rings separate in sun.
+          material.color.setRGB(1.7, 1.7, 1.75);
+          material.roughness = 0.90;
+          material.metalness = 0;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.specularIntensity = 0.32;
+          }
+        } else if (material.name === "LampHousing") {
+          // Dark cool housing, low metalness and low env: the flat
+          // plate facing the garage camera must stay near black blue
+          // grey under warm sun, never a gold or silver sheet.
+          material.vertexColors = true;
+          material.metalness = 0.45;
+          material.roughness = 0.42;
+          material.envMapIntensity = AUTHORED_ENV.LampHousing;
+          material.emissive.set(0x000000);
+          material.emissiveIntensity = 0;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.clearcoat = 0.5;
+            material.clearcoatRoughness = 0.18;
+            material.specularIntensity = 0.35;
+          }
+        } else if (material.name === "GrilleFrame") {
+          // Grille frame, louvers, fins and emblem: same dark cool
+          // contract as the housing, slightly more metallic so the
+          // frame separates from the black mesh behind it.
+          material.vertexColors = true;
+          material.metalness = 0.55;
+          material.roughness = 0.42;
+          material.envMapIntensity = AUTHORED_ENV.GrilleFrame;
+          material.emissive.set(0x000000);
+          material.emissiveIntensity = 0;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.specularIntensity = 0.32;
+          }
+        } else if (material.name === "AeroCarbon") {
+          // Splitter, canards and skirts. No HDR lift: the Carbon
+          // multiplier below exists for roof and wing weave and
+          // turned the splitter into a grey shelf.
+          material.vertexColors = true;
+          material.color.setRGB(1.05, 1.08, 1.15);
+          material.metalness = 0.05;
+          // Rough and low specular: the skirt top ledge faces the
+          // sky and reflected the probe as a silver sill band at
+          // roughness 0.52. Splitter and canards share the contract
+          // and stay dark hardware, which is the same trade.
+          material.roughness = 0.55;
+          material.envMapIntensity = AUTHORED_ENV.AeroCarbon;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.clearcoat = 0.15;
+            material.clearcoatRoughness = 0.40;
+            material.specularIntensity = 0.30;
+          }
+        } else if (material.name === "Carbon") {
           // The fascia panel is Carbon with a near black map and grey
           // vertex AO, yet it read as a gold panel in every garage
           // frame: clearcoat reflection of the warm sun and ground
@@ -4907,9 +5258,19 @@ function buildAuthoredKaze(
           // clearcoat and lower env keep carbon dark with a sheen
           // instead of a bronze wash. Roof and splitter share this and
           // lose a little gloss, which is the right trade.
-          material.clearcoat = 0.15;
-          material.clearcoatRoughness = 0.38;
-          material.roughness = 0.58;
+          // The carbon map peaks near 14 of 255, so at a white
+          // multiplier the weave is invisible and only the clearcoat
+          // wash showed, which read gold. Lift the map itself with
+          // a cool HDR multiplier and give the clearcoat a real but
+          // controlled lobe: weave reads dark, the streak stays
+          // neutral, and the fascia stops being a bronze panel.
+          material.color.setRGB(2.6, 2.7, 2.9);
+          material.roughness = 0.44;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.clearcoat = 0.55;
+            material.clearcoatRoughness = 0.20;
+            material.specularIntensity = 0.55;
+          }
         }
         material.needsUpdate = true;
       }
@@ -5216,6 +5577,8 @@ export class CarView {
       // ghost file for a High hero frame.
       if (typeof document !== "undefined" && !ghost) {
         document.body.dataset.arcaAuthoredKaze = lodFile;
+        document.body.dataset.arcaKazeMaterials = JSON.stringify(
+          kazeMaterialAudit(authored.bodyRoot));
       }
       void colorHex;
     }).catch((error: unknown) => {
@@ -5228,6 +5591,11 @@ export class CarView {
   /** Staging diagnostics: authored state plus live wheel rig transforms,
    *  so capture tooling can prove spin and steer move the authored nodes
    *  instead of trusting a still frame. */
+  /** Authored Kaze material audit after runtime restatement. */
+  materialAudit(): KazeMaterialAuditEntry[] {
+    return kazeMaterialAudit(this.built.bodyRoot);
+  }
+
   wheelDiagnostics(): {
     authored: boolean; detailLevel: number; ghost: boolean;
     wheels: Array<{ front: boolean; side: number; spin: number; steer: number;
@@ -5256,12 +5624,15 @@ export class CarView {
         .set(colorHex)
         .lerp(new THREE.Color(0xbfe6f2), 0.72);
     } else if (this.built.authored) {
-      this.built.materials.paint.color.copy(authoredPaintColor(colorHex));
-      // Roof paint clones from splitCockpitRoof carry their own color;
-      // keep them in step or the roof stays the old color in the garage.
+      presentAuthoredPaint(this.built.materials.paint, colorHex);
+      // Roof paint clones from splitCockpitRoof carry their own color
+      // and sheen; keep them in step or the roof stays the old color
+      // in the garage.
       for (const material of this.built.cockpitRoofMaterials ?? []) {
-        if (material.userData.arcaPaintClone &&
-            material instanceof THREE.MeshStandardMaterial) {
+        if (!material.userData.arcaPaintClone) continue;
+        if (material instanceof THREE.MeshPhysicalMaterial) {
+          presentAuthoredPaint(material, colorHex);
+        } else if (material instanceof THREE.MeshStandardMaterial) {
           material.color.copy(authoredPaintColor(colorHex));
         }
       }
@@ -5373,10 +5744,15 @@ export class CarView {
       // 0.85 and head to 0.65 every frame, undoing the build time caps
       // and turning the projector lenses into bright targets in daylight.
       const authored = Boolean(built.authored);
-      built.materials.tail.emissiveIntensity = (authored ? 0.45 : 0.55) + clamp(brake, 0, 1) * 3.2;
+      // Authored daytime caps: tail 0.50 and DRL 0.32 read as lens
+      // glass in sun, brake still steps to about 3.0 and reverse to
+      // 2.4, so state changes stay unmistakable in chase view.
+      built.materials.tail.emissiveIntensity = authored
+        ? 0.50 + clamp(brake, 0, 1) * 2.7
+        : 0.55 + clamp(brake, 0, 1) * 3.2;
       built.materials.reverse.emissiveIntensity = state.forwardSpeed < -0.35 ? 2.4 : 0.06;
-      built.materials.drl.emissiveIntensity = authored ? 0.38 : 0.55;
-      built.materials.head.emissiveIntensity = authored ? 0.28 : 0.45;
+      built.materials.drl.emissiveIntensity = authored ? 0.32 : 0.55;
+      built.materials.head.emissiveIntensity = authored ? 0.24 : 0.45;
     }
 
     // Exhaust flame: pops from the sim if present, blue flame on nitro.
@@ -5402,7 +5778,16 @@ export class CarView {
         0.72 + shown * 0.48);
     }
 
-    this.blobShadow.position.set(state.x, state.y + 0.035, state.z);
+    // Contact shadow offset away from the sun azimuth, matching
+    // the cast shadow direction, so the blob reinforces the real
+    // shadow instead of sitting as a centred ellipse under the car
+    // while the sun shadow falls to one side.
+    const sunHoriz = Math.hypot(ENV_SUN_DIRECTION[0], ENV_SUN_DIRECTION[2]);
+    this.blobShadow.position.set(
+      state.x - (ENV_SUN_DIRECTION[0] / sunHoriz) * 0.30,
+      state.y + 0.035,
+      state.z - (ENV_SUN_DIRECTION[2] / sunHoriz) * 0.30
+    );
     // Plane length axis must line up with the car forward vector
     // (cos yaw, sin yaw) in world XZ, which needs the negative sign here.
     this.blobShadow.rotation.set(-Math.PI / 2, 0, -state.yaw);

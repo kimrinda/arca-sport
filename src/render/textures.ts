@@ -1022,17 +1022,26 @@ export function buildWorldTextures(anisotropy: number): WorldTextures {
 
 // Equirectangular gradient with a warm sun blob, used as the scene
 // environment so car paint and puddles pick up sky and horizon color.
+// This is the baseline IBL before the photographic HDRI resolves and
+// the fallback if it fails, so it carries the same horizon language
+// as the sky shader and fog: deep blue zenith, pale warm horizon
+// strip, dark tree band just below it, warm ground bounce under
+// that. A smooth gradient with no horizon structure made every
+// vertical surface reflect one flat field in flat light.
 export function buildEnvironmentTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(512, 256);
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, "#2c5f9c");
-  grad.addColorStop(0.36, "#7fb0cf");
-  grad.addColorStop(0.50, "#bccfd2");
-  grad.addColorStop(0.545, "#8fa393");
-  grad.addColorStop(0.72, "#46563d");
-  grad.addColorStop(1, "#232b20");
+  const [canvas, ctx] = makeCanvas(1024, 512);
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, "#2a5c94");
+  grad.addColorStop(0.28, "#6ea3c8");
+  grad.addColorStop(0.43, "#b9d2dc");
+  grad.addColorStop(0.49, "#eee0bc");
+  grad.addColorStop(0.51, "#d9c9a2");
+  grad.addColorStop(0.545, "#55624a");
+  grad.addColorStop(0.62, "#37422f");
+  grad.addColorStop(0.72, "#5d5340");
+  grad.addColorStop(1, "#20261e");
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillRect(0, 0, 1024, 512);
   // Sun blob at the equirect UV of ENV_SUN_DIRECTION, using the same
   // direction to UV mapping Three uses for equirect env sampling:
   // u = atan2(z, x) / 2pi + 0.5, v = asin(y) / pi + 0.5, canvas y flips v.
@@ -1040,24 +1049,37 @@ export function buildEnvironmentTexture(): THREE.CanvasTexture {
   const sunLen = Math.hypot(sx, sy, sz);
   const sunU = Math.atan2(sz, sx) / (Math.PI * 2) + 0.5;
   const sunV = Math.asin(sy / sunLen) / Math.PI + 0.5;
-  const sunX = sunU * 512;
-  const sunY = (1 - sunV) * 256;
-  for (const wrapX of [sunX - 512, sunX, sunX + 512]) {
-    const glow = ctx.createRadialGradient(wrapX, sunY, 0, wrapX, sunY, 118);
+  const sunX = sunU * 1024;
+  const sunY = (1 - sunV) * 512;
+  for (const wrapX of [sunX - 1024, sunX, sunX + 1024]) {
+    const glow = ctx.createRadialGradient(wrapX, sunY, 0, wrapX, sunY, 236);
     glow.addColorStop(0, "rgba(255,238,198,0.95)");
     glow.addColorStop(0.10, "rgba(255,208,138,0.72)");
     glow.addColorStop(0.38, "rgba(255,186,104,0.20)");
     glow.addColorStop(1, "rgba(255,180,100,0)");
     ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, 512, 256);
+    ctx.fillRect(0, 0, 1024, 512);
+  }
+  // Tree and roofline silhouettes in the dark band under the
+  // horizon strip, wrapped at the seam, so vertical paint, glass
+  // and facade surfaces reflect a structured edge instead of a
+  // smooth ramp. Deterministic pseudo random from the index.
+  ctx.fillStyle = "rgba(26,34,28,0.78)";
+  for (let i = 0; i < 72; i++) {
+    const w = 16 + ((i * 37) % 44);
+    const h = 22 + ((i * 53) % 58);
+    const bx = (i * 149) % 1024;
+    for (const wrapX of [bx - 1024, bx, bx + 1024]) {
+      ctx.fillRect(wrapX, 512 * 0.615 - h, w, h);
+    }
   }
   // Sea sheen band opposite the hills, kept muted so harbor water and
   // warehouse roofs do not blow out under IBL.
-  const sea = ctx.createLinearGradient(0, 128, 0, 166);
+  const sea = ctx.createLinearGradient(0, 256, 0, 332);
   sea.addColorStop(0, "rgba(74,124,140,0.42)");
   sea.addColorStop(1, "rgba(74,124,140,0)");
   ctx.fillStyle = sea;
-  ctx.fillRect(0, 128, 512, 38);
+  ctx.fillRect(0, 256, 1024, 76);
   const texture = new THREE.CanvasTexture(canvas);
   texture.mapping = THREE.EquirectangularReflectionMapping;
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -1774,14 +1796,26 @@ float arcaNormalStrength = 1.0;
   vec3 wp = vArcaWorld;
   vec3 gN = normalize(vArcaNormal);
   if (!gl_FrontFacing) gN = -gN;
-  float slope = clamp(1.0 - gN.y, 0.0, 1.0);
-  float steep = smoothstep(0.16, 0.52, slope);
-  float cliffness = smoothstep(0.36, 0.70, slope);
-  float edge = clamp(fwidth(slope) * 9.0, 0.0, 1.0);
+  // Slope as grade (tan of face angle), not 1 - ny. The old form
+  // read a 30 degree bank as slope 0.13, under every threshold, so
+  // the whole hillside stayed one grass layer no matter how steep
+  // it looked from the chase camera. Grade 0.58 is 30 degrees,
+  // 1.0 is 45, 1.73 is 60.
+  float slope = sqrt(max(1.0 - gN.y * gN.y, 0.0)) / max(gN.y, 0.18);
+  float steep = smoothstep(0.30, 0.92, slope);
+  float cliffness = smoothstep(0.85, 1.85, slope);
+  float edge = clamp(fwidth(slope) * 2.6, 0.0, 1.0);
   float camDist = length(cameraPosition - wp);
   float nMacro = arcaFbm(wp.xz * 0.043 + 3.1);
   float nMid = arcaFbm(wp.xz * 0.145 + 7.7);
   float nFine = arcaNoise(wp.xz * 0.46 + 1.3);
+  // Mid scale patch fields, 4 to 11 m features. This is the scale
+  // the frame was missing: macro noise moved whole hillsides, the
+  // photo tile repeats every 3 m, and nothing broke the slope into
+  // soil, litter and grass patches at chase distance.
+  float nPatch = arcaFbm(arcaRot(wp.xz) * 0.105 + 17.9);
+  float nPatch2 = arcaFbm(wp.xz * 0.235 + 4.6);
+  float farBlend = smoothstep(34.0, 125.0, camDist);
   float roadDist = vArcaData.x;
   float ao = clamp(vArcaData.z, 0.40, 1.05);
   float bias = vArcaData.w;
@@ -1804,37 +1838,61 @@ float arcaNormalStrength = 1.0;
     grayReg = clamp(1.0 - (max(tint.r, max(tint.g, tint.b))
       - min(tint.r, min(tint.g, tint.b))) * 9.0, 0.0, 1.0);
     darkReg = smoothstep(0.105, 0.035, tintLum);
-    vec3 hue = tint / max(tintLum, 0.02);
-    tintOut = mix(vec3(1.0), hue * 0.88, 0.30)
-      * clamp(0.82 + tintLum * 1.1, 0.80, 1.02);
+    // Double tint audit: the photographic layers already carry the
+    // biome hue and a baked AO grade. Multiplying a full authored
+    // surface color on top squared the saturation and flattened
+    // the photo detail into one green mass. Vertex color now only
+    // steers hue at low strength and shade at reduced strength.
+    vec3 hue = clamp(tint / max(tintLum, 0.02), vec3(0.68), vec3(1.32));
+    tintOut = mix(vec3(1.0), hue, 0.20)
+      * clamp(0.86 + tintLum * 0.55, 0.86, 1.04);
   } else {
     // Register tint: photo leads, vertex hue and shade steer it.
+    // Same double tint fix as biome mode: palette tints were
+    // authored as surface colors, so hue is normalized around
+    // luminance before it touches the photograph.
     greenReg = clamp((tint.g - max(tint.r, tint.b)) * 3.0, 0.0, 1.0);
     brownReg = clamp((tint.r - tint.b) * 2.4, 0.0, 1.0);
     paleReg = clamp((tintLum - 0.82) * 3.0, 0.0, 1.0);
     darkReg = clamp((0.62 - tintLum) * 2.2, 0.0, 1.0);
-    tintOut = mix(vec3(1.0), tint, 0.68);
+    vec3 hue = clamp(tint / max(tintLum, 0.05), vec3(0.70), vec3(1.30));
+    tintOut = mix(vec3(1.0), hue, 0.40)
+      * clamp(0.70 + tintLum * 0.42, 0.70, 1.10);
   }
 
   float moisture = clamp(
-    vArcaData.y + (nMacro - 0.5) * 0.52
+    vArcaData.y + (nMacro - 0.5) * 0.52 + (nPatch - 0.5) * 0.34
     + smoothstep(7.0, 1.0, wp.y) * 0.18
     - steep * 0.30 + uArcaBaseB.z + darkReg * 0.18, 0.0, 1.0);
 
   vec4 wA = uArcaBaseA;
   vec4 wB = uArcaBaseB;
+  // Patch registers: each mid scale field owns one surface break
+  // so neighbouring patches read as different ground, not one
+  // layer with a tint wobble. Litter owns wet patch cores, soil
+  // owns dry patch cores, scree owns the steep patch fringe.
+  float litterPatch = smoothstep(0.52, 0.78, nPatch + moisture * 0.22);
+  float soilPatch = smoothstep(0.55, 0.82, nPatch2 + (0.5 - moisture) * 0.30);
+  float rockPatch = smoothstep(0.58, 0.85, nPatch * 0.6 + nPatch2 * 0.4
+    + steep * 0.28);
   // Forest floor where moisture, macro patch and canopy shade agree.
   wA.y *= 0.30 + moisture * 1.35 + nMacro * 0.55;
   wA.y += greenReg * darkReg * 0.55 + clamp(0.88 - ao, 0.0, 0.5) * 1.1
-    + max(-bias, 0.0) * 0.45;
-  // Grass holds flat to moderate, drained ground.
-  wA.x *= (1.0 - steep * 0.88) * (1.18 - moisture * 0.55);
+    + max(-bias, 0.0) * 0.45
+    + litterPatch * (0.34 + farBlend * 0.30) * (1.0 - cliffness);
+  // Grass holds flat to moderate, drained ground. Far away its
+  // 3.2 m tile mips to flat green, so distance hands share to the
+  // litter and soil patches whose contrast survives the mip chain.
+  wA.x *= (1.0 - steep * 0.88) * (1.18 - moisture * 0.55)
+    * (1.0 - farBlend * 0.34)
+    * (1.0 - litterPatch * 0.45 - soilPatch * 0.38);
   wA.x += greenReg * (1.0 - darkReg) * 0.35 * (1.0 - steep)
     + max(-bias, 0.0) * 0.20;
   // Dry macro patches expose dirt through the grass.
   float dry = smoothstep(0.56, 0.82, nMacro + (0.5 - moisture) * 0.38);
   wA.z += dry * 0.18 * (1.0 - steep) + brownReg * 0.35
-    + smoothstep(0.20, 0.48, slope) * (1.0 - cliffness) * 0.32;
+    + smoothstep(0.34, 0.85, slope) * (1.0 - cliffness) * 0.42
+    + soilPatch * (0.30 + farBlend * 0.22) * (1.0 - cliffness);
   // Shoulder transition: dirt then scree toward the road edge,
   // feathered by noise so the band never rules a line.
   float shoulder = smoothstep(17.0, 11.0, roadDist + (nMid - 0.5) * 3.0)
@@ -1843,11 +1901,13 @@ float arcaNormalStrength = 1.0;
   wA.w += smoothstep(12.5, 9.6, roadDist + (nFine - 0.5) * 1.6)
     * 0.40 * (1.0 - isBasalt);
   // Scree on mid slopes, convex breaks and talus bias.
-  wA.w += steep * (1.0 - cliffness) * 0.70 + edge * 0.45
-    + paleReg * brownReg * 0.55 + max(bias, 0.0) * 0.95;
+  wA.w += steep * (1.0 - cliffness) * 0.85 + edge * 0.45
+    + paleReg * brownReg * 0.55 + max(bias, 0.0) * 0.95
+    + rockPatch * steep * 0.55;
   // Cliff strata take genuinely steep faces on every kind; basalt
   // retaining registers turn to jointed stone instead of concrete.
-  wB.x += cliffness * 2.3 + steep * steep * 0.75 + isBasalt * steep * 1.5;
+  wB.x += cliffness * 2.3 + steep * steep * 0.95 + isBasalt * steep * 1.5
+    + rockPatch * cliffness * 0.8;
   wB.y *= (1.0 - steep * 0.92);
   wB.y += grayReg * smoothstep(5.0, 2.0, wp.y) * 1.9 * (1.0 - steep);
   wA.x *= (1.0 - isDark * 0.7);
@@ -1867,9 +1927,22 @@ float arcaNormalStrength = 1.0;
     texture2D(uArcaForest, uvForest),
     texture2D(uArcaForest, arcaRot(wp.xz) * 0.103 + 0.71),
     smoothstep(0.36, 0.64, nMacro));
-  vec4 sDirt = texture2D(uArcaDirt, wp.xz / 2.8);
-  vec4 sScree = texture2D(uArcaScree, wp.xz / 2.4);
-  vec4 sConcrete = texture2D(uArcaConcrete, wp.xz / 3.4);
+  // Dirt, scree and concrete get the same rotated second scale as
+  // grass and forest. They only lead on shoulders, talus and pads,
+  // exactly where the eye rests, and one axis aligned tile there
+  // read as a repeating stamp down the corridor.
+  vec4 sDirt = mix(
+    texture2D(uArcaDirt, wp.xz / 2.8),
+    texture2D(uArcaDirt, arcaRot(wp.xz) * 0.128 + 0.53),
+    smoothstep(0.36, 0.64, nPatch2));
+  vec4 sScree = mix(
+    texture2D(uArcaScree, wp.xz / 2.4),
+    texture2D(uArcaScree, arcaRot(wp.xz) * 0.151 + 0.19),
+    smoothstep(0.36, 0.64, nPatch));
+  vec4 sConcrete = mix(
+    texture2D(uArcaConcrete, wp.xz / 3.4),
+    texture2D(uArcaConcrete, arcaRot(wp.xz) * 0.105 + 0.81),
+    smoothstep(0.36, 0.64, nMid));
   vec3 axN = abs(gN);
   vec2 uvCliffSide = axN.x > axN.z ? vec2(wp.z, wp.y) / 2.9
     : vec2(wp.x, wp.y) / 2.9;
@@ -1878,12 +1951,15 @@ float arcaNormalStrength = 1.0;
     texture2D(uArcaCliff, wp.xz / 2.9),
     texture2D(uArcaCliff, uvCliffSide),
     sideW);
-  sGrass.rgb *= vec3(0.90, 0.99, 0.82);
-  sForest.rgb *= vec3(0.86, 0.97, 0.80);
-  sDirt.rgb *= 1.02;
-  sScree.rgb *= 1.22;
-  sCliff.rgb *= 1.04;
-  sConcrete.rgb *= 1.12;
+  // Layer gains stay near neutral: the pack grade already baked
+  // saturation and AO into the photographs, and vertex tint plus
+  // these gains were the second and third green multiplies.
+  sGrass.rgb *= vec3(0.95, 1.00, 0.90);
+  sForest.rgb *= vec3(0.94, 0.99, 0.88);
+  sDirt.rgb *= 1.00;
+  sScree.rgb *= 1.06;
+  sCliff.rgb *= 1.02;
+  sConcrete.rgb *= 1.02;
 
   // Height sharpened blend: stones, leaves and strata lips keep
   // their silhouette through transitions instead of crossfade mush.
@@ -1903,10 +1979,16 @@ float arcaNormalStrength = 1.0;
     + 0.93 * nB.x + 0.86 * nB.y;
 
   // Macro albedo variation and dry straw shift break the repeat at
-  // chase distance where detail texels are long gone.
+  // chase distance where detail texels are long gone. Contrast
+  // grows with distance instead of fading, because the mip chain
+  // is already removing the photographic contrast there.
   col *= 0.84 + nMacro * 0.30;
   col *= 0.92 + nMid * 0.16;
+  col *= 1.0 + (nPatch - 0.5) * (0.16 + farBlend * 0.22);
+  col *= 1.0 + (nPatch2 - 0.5) * 0.10;
   col = mix(col, col * vec3(1.08, 1.00, 0.78), dry * 0.30 * nA.x);
+  col = mix(col, col * vec3(0.88, 1.02, 0.84), litterPatch * 0.20);
+  col = mix(col, col * vec3(1.10, 0.98, 0.80), soilPatch * 0.18);
   // Canopy dapple and leaf litter flecks under forest and shade.
   float dapple = arcaFbm(wp.xz * 0.30 + 13.7);
   col *= 1.0 - smoothstep(0.55, 0.86, dapple) * 0.26
@@ -1915,6 +1997,14 @@ float arcaNormalStrength = 1.0;
     * smoothstep(46.0, 16.0, camDist);
   col = mix(col, vec3(0.20, 0.13, 0.06),
     litter * 0.45 * clamp(nA.y + (1.0 - ao) * 0.8, 0.0, 1.0));
+  // Root and litter streaks run down the fall line on planted
+  // slopes: dark organic lines the eye reads as drainage and root
+  // structure between the photo patches.
+  float streakAxis = abs(gN.x) > abs(gN.z) ? wp.z : wp.x;
+  float streak = smoothstep(0.68, 0.92,
+    arcaNoise(vec2(streakAxis * 1.35, wp.y * 0.16) + 9.1));
+  col *= 1.0 - streak * 0.20 * steep * (1.0 - cliffness)
+    * clamp(nA.x + nA.y + moisture * 0.5, 0.0, 1.0);
   // Strata seams and fracture moss on the cliff register.
   float seamD = min(fract(wp.y / 0.85 + nMid * 0.30),
     1.0 - fract(wp.y / 0.85 + nMid * 0.30)) * 0.85;
@@ -1958,13 +2048,20 @@ float arcaNormalStrength = 1.0;
   vec3 nForest = texture2D(uArcaForestN, uvForest).rgb * 2.0 - 1.0;
   vec3 nGravel = texture2D(uArcaGravelN, wp.xz / 2.4).rgb * 2.0 - 1.0;
   vec3 nCliff = texture2D(uArcaCliffN, uvCliffSide).rgb * 2.0 - 1.0;
-  float detailFade = smoothstep(44.0, 15.0, camDist);
+  float detailFade = smoothstep(72.0, 22.0, camDist);
   vec3 nDetail = texture2D(uArcaGrassN, arcaRot(wp.xz) / 0.85).rgb
+    * 2.0 - 1.0;
+  // Mid scale normal from the forest map at 1.9 m, patch weighted,
+  // so relief shading survives past the detail fade instead of the
+  // slope going lambert flat at exactly chase distance.
+  vec3 nMidNormal = texture2D(uArcaForestN, arcaRot(wp.xz) / 1.9 + 0.31).rgb
     * 2.0 - 1.0;
   vec2 perturbXY = nGrass.xy * (nA.x * 0.85)
     + nForest.xy * (nA.y * 0.90)
     + nGravel.xy * ((nA.z + nA.w) * 1.0 + nB.y * 0.35)
-    + nDetail.xy * (0.38 * detailFade * (nA.x + nA.y * 0.6));
+    + nDetail.xy * (0.38 * detailFade * (nA.x + nA.y * 0.6))
+    + nMidNormal.xy * (0.34 * (0.35 + litterPatch * 0.65)
+      * (nA.x + nA.y) * (1.0 - farBlend * 0.45));
   arcaTangentNormal = normalize(vec3(perturbXY, 1.0));
   // Cliff normal in world space from its dominant plane axes.
   vec3 cliffAxisU = axN.x > axN.z ? vec3(0.0, 0.0, sign(gN.x))
@@ -1976,7 +2073,7 @@ float arcaNormalStrength = 1.0;
     + vec3(0.0, 1.0, 0.0) * (nCliff.y * 1.15)
     + cliffAxisN * max(nCliff.z, 0.25));
   arcaCliffBlend = clamp(nB.x * sideW * 1.15, 0.0, 0.92);
-  arcaNormalStrength = mix(1.0, 0.45, smoothstep(60.0, 230.0, camDist))
+  arcaNormalStrength = mix(1.05, 0.62, smoothstep(60.0, 230.0, camDist))
     * (1.0 - pool * 0.72);
   arcaRoughness = clamp(rough, 0.05, 1.0);
   diffuseColor.rgb = col * tintOut;
@@ -2060,6 +2157,6 @@ export function applyGroundBlend(
       .replace("#include <normal_fragment_maps>", GROUND_NORMAL_MAIN);
   };
   material.customProgramCacheKey = () =>
-    `arca-ground-v2-${kind}-${mode}-${data ? 1 : 0}`;
+    `arca-ground-v3-${kind}-${mode}-${data ? 1 : 0}`;
   material.needsUpdate = true;
 }

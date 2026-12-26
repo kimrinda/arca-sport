@@ -20,13 +20,26 @@ import {
   type WorldTextures
 } from "./textures.js";
 import {
+  disposeAuthoredGroup,
   instantiateAuthoredModel,
+  instantiateAuthoredSuperCell,
   loadAuthoredModel,
   setAuthoredAlphaToCoverage,
+  setAuthoredAnisotropy,
   updateAuthoredWind,
   type AuthoredPlacement
 } from "./authoredAssets.js";
 import { buildGateTerrainOverlay } from "./gateTerrain.js";
+import {
+  buildBrutalRoadside,
+  GUARDRAIL_CONTINUOUS_RANGES
+} from "./brutalRoadside.js";
+import { buildBrutalVegetation } from "./brutalVegetation.js";
+import {
+  createBranchVegetation,
+  type BranchVegetationGroup
+} from "./branchVegetation.js";
+import { createRoadRelief, inRoadReliefCorridor, type RoadRelief } from "./roadRelief.js";
 import {
   GeoBatch,
   barrelGeo,
@@ -173,7 +186,11 @@ const SIGN_CELLS: Record<string, AtlasRect> = {
   placeArrow: { u0: 0.850, v0: 0.023, u1: 0.986, v1: 0.478 }
 };
 const SUN_DIR = new THREE.Vector3(...ENV_SUN_DIRECTION).normalize();
-const FOG_COLOR = new THREE.Color(0xa9c4c6);
+// Aerial perspective color: pale blue grey, not green. The old
+// green tint kept distant hills the same hue family as near
+// foliage, so depth collapsed into one saturated plane. Sky haze,
+// scene fog and sea fog all clone this one color.
+const FOG_COLOR = new THREE.Color(0x9db8c6);
 
 interface NearestTrack { sample: TrackSample; distance: number; lateral: number }
 
@@ -473,6 +490,8 @@ export class World {
   private chunks: Chunk[] = [];
   private qualityMeshes: Array<{ mesh: THREE.InstancedMesh; full: number; capacity: number; kind: "veg" | "grass" }> = [];
   private windUniform = { value: 0 };
+  private branchVegetation: BranchVegetationGroup | null = null;
+  private roadRelief: RoadRelief | null = null;
   private seaUniforms: Record<string, THREE.IUniform>;
   private sky: THREE.Mesh;
   private cloudGroup = new THREE.Group();
@@ -497,6 +516,11 @@ export class World {
     count: number;
     placed: boolean;
     tier: "hero" | "mid" | "far" | "building" | "ground";
+    // Super cells mix keys and record tiers (buildings plus props),
+    // so inventory counts come from these per record tallies, not
+    // from the representative kind and tier above.
+    kinds: Record<string, number>;
+    tiers: Record<string, number>;
     groups: Partial<Record<"lod0" | "lod1" | "impostor" | "single", THREE.Group>>;
   }> = [];
   private authoredLoadStarted = false;
@@ -508,6 +532,9 @@ export class World {
   private gateSuppressed: Record<string, Record<string, number>> = {};
   private gateAuthored: Record<string, Record<string, number>> = {};
   private gateGroundingDiscs = 0;
+  // Authored canopy records suppressed where branch vegetation now
+  // carries the same corridor, counted per category for capture.
+  private canopyBudgetSuppressed: Record<string, number> = {};
   private tmpVec = new THREE.Vector3();
 
   // Materials
@@ -541,14 +568,14 @@ export class World {
     this.sliceTextures = loadSliceTextures(quality.anisotropy, this.textures);
     this.group.userData.sliceTextureReady = this.sliceTextures.ready;
     this.environmentTexture = buildEnvironmentTexture();
-    this.fog = new THREE.Fog(FOG_COLOR.getHex(), 520, 1900);
+    this.fog = new THREE.Fog(FOG_COLOR.getHex(), 300, 1350);
     this.group.userData.fog = this.fog;
 
     this.vegMaterial = this.windMaterial(0.055, 6.5, { roughness: 0.96, side: THREE.DoubleSide });
     this.grassMaterial = this.windMaterial(0.11, 0.65, {
       roughness: 0.98, side: THREE.DoubleSide, map: this.sliceTextures.grass, alphaTest: 0.42
     });
-    this.grassMaterial.color.setRGB(0.94, 1.02, 0.80);
+    this.grassMaterial.color.setRGB(0.72, 0.88, 0.58);
     this.barkMaterial = new THREE.MeshStandardMaterial({
       map: this.sliceTextures.bark.map,
       normalMap: this.sliceTextures.bark.normalMap,
@@ -576,25 +603,28 @@ export class World {
     // lift plus a whisper of green emissive keeps backlit crowns olive
     // instead of black, while vertex and instance variation still model
     // the volume. Emissive stays tiny so it never reads as glow.
-    this.canopyMaterial.color.setRGB(0.74, 0.88, 0.68);
-    this.pineMaterial.color.setRGB(0.66, 0.82, 0.66);
-    this.palmMaterial.color.setRGB(0.78, 0.90, 0.70);
-    this.shrubMaterial.color.setRGB(0.76, 0.90, 0.68);
+    // Far impostor grade matched to the authored impostor stack:
+    // desaturated olive gray, never the pale yellow green the old
+    // far cards read as against authored crowns.
+    this.canopyMaterial.color.setRGB(0.52, 0.70, 0.48);
+    this.pineMaterial.color.setRGB(0.44, 0.66, 0.48);
+    this.palmMaterial.color.setRGB(0.56, 0.76, 0.52);
+    this.shrubMaterial.color.setRGB(0.50, 0.70, 0.46);
     for (const material of [this.canopyMaterial, this.pineMaterial, this.palmMaterial, this.shrubMaterial]) {
-      material.emissive.setRGB(0.010, 0.022, 0.008);
-      material.envMapIntensity = 0.30;
+      material.emissive.setRGB(0.018, 0.034, 0.010);
+      material.envMapIntensity = 0.42;
     }
-    this.grassMaterial.color.setRGB(0.80, 0.94, 0.70);
-    this.grassMaterial.emissive.setRGB(0.008, 0.018, 0.006);
+    this.grassMaterial.color.setRGB(0.66, 0.86, 0.54);
+    this.grassMaterial.emissive.setRGB(0.014, 0.028, 0.008);
     this.cliffMaterial = this.surfaceMaterial(this.sliceTextures.cliff, 0.97, 1.55);
     this.cliffMaterial.vertexColors = true;
     // The authored cliff map is dark brown. Cool it toward gray so strata,
     // moss and the ledge geometry read in late light instead of one flat
     // chocolate wall, without lifting it into a pale wash.
-    this.cliffMaterial.color.setRGB(0.50, 0.61, 0.46);
+    this.cliffMaterial.color.setRGB(0.62, 0.66, 0.54);
     this.sliceGroundMaterial = this.surfaceMaterial(this.sliceTextures.ground, 0.98, 0.8);
     this.sliceGroundMaterial.vertexColors = true;
-    this.sliceGroundMaterial.color.setRGB(0.88, 1.00, 0.76);
+    this.sliceGroundMaterial.color.setRGB(0.72, 0.88, 0.58);
     this.sliceGroundMaterial.polygonOffset = true;
     this.sliceGroundMaterial.polygonOffsetFactor = -1;
     this.sliceGroundMaterial.polygonOffsetUnits = -1;
@@ -609,23 +639,23 @@ export class World {
     // Detail wash only. At higher opacity the authored blotches and the
     // base ribbon markings stacked into pale banding across the road, so
     // the wash stays dark, cool and near a fifth opacity.
-    this.sliceAsphaltMaterial.opacity = 0.26;
-    this.sliceAsphaltMaterial.color.setRGB(0.68, 0.71, 0.74);
+    this.sliceAsphaltMaterial.opacity = 0.34;
+    this.sliceAsphaltMaterial.color.setRGB(0.58, 0.60, 0.60);
     this.sliceAsphaltMaterial.depthWrite = false;
-    this.sliceAsphaltMaterial.envMapIntensity = 0.28;
+    this.sliceAsphaltMaterial.envMapIntensity = 0.55;
     this.sliceAsphaltMaterial.polygonOffset = true;
     this.sliceAsphaltMaterial.polygonOffsetFactor = -4;
     this.sliceAsphaltMaterial.polygonOffsetUnits = -4;
     this.facadeMaterial = new THREE.MeshStandardMaterial({
       map: this.sliceTextures.facade, vertexColors: true,
-      roughness: 0.88, metalness: 0, envMapIntensity: 0.35
+      roughness: 0.82, metalness: 0, envMapIntensity: 0.48
     });
     this.roofMaterial = new THREE.MeshStandardMaterial({
       map: this.sliceTextures.roof, vertexColors: true,
-      roughness: 0.86, metalness: 0.05, envMapIntensity: 0.32, side: THREE.DoubleSide
+      roughness: 0.78, metalness: 0.05, envMapIntensity: 0.45, side: THREE.DoubleSide
     });
-    this.facadeMaterial.color.setRGB(0.90, 0.87, 0.82);
-    this.roofMaterial.color.setRGB(0.86, 0.84, 0.82);
+    this.facadeMaterial.color.setRGB(1.02, 0.94, 0.82);
+    this.roofMaterial.color.setRGB(0.92, 0.82, 0.74);
     this.tirewallMaterial = new THREE.MeshStandardMaterial({
       map: this.sliceTextures.tirewall, vertexColors: true,
       roughness: 0.96, metalness: 0, envMapIntensity: 0.18
@@ -662,24 +692,30 @@ export class World {
 
     this.sky = this.buildSky();
     this.group.add(this.sky);
-    const hemisphere = new THREE.HemisphereLight(0xb4d2e8, 0x4a5c3c, 0.62);
+    // Color chain, feel first pass: one strong warm sun does the
+    // modelling, hemisphere and fill only lift shade. The old stack
+    // (sun 3.25, hemisphere 0.95, fill 0.52, environment 0.60) lit
+    // every surface from everywhere and read olive and flat. Shadow
+    // normal bias drops from 0.55 to 0.12 so contact shadows stay
+    // attached to tires, walls and trunks instead of floating off.
+    const hemisphere = new THREE.HemisphereLight(0xc4dcf2, 0x5c6b42, 0.55);
     this.group.add(hemisphere);
     // Cool sky fill from opposite the sun azimuth. Backlit cliff faces
     // and foliage cards were collapsing to black silhouettes with only
     // the warm key light; this lifts their shadow side toward blue
     // green without flattening the sun modelling. No shadow pass.
-    const fill = new THREE.DirectionalLight(0xa9c9e8, 0.28);
+    const fill = new THREE.DirectionalLight(0xb8d4ee, 0.28);
     fill.position.set(-SUN_DIR.x * 300, 190, -SUN_DIR.z * 300);
     this.group.add(fill);
     this.group.add(fill.target);
-    this.sun = new THREE.DirectionalLight(0xffe7c4, 2.85);
+    this.sun = new THREE.DirectionalLight(0xffe3b0, 4.6);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
     this.sun.shadow.camera.near = 20;
     this.sun.shadow.camera.far = 620;
     this.sun.shadow.bias = -0.00014;
-    this.sun.shadow.normalBias = 0.55;
-    this.sun.shadow.radius = 2.5;
+    this.sun.shadow.normalBias = 0.12;
+    this.sun.shadow.radius = 1.6;
     // Layer 1 carries merged authored shadow proxies (authoredAssets):
     // the shadow camera sees them, the main camera does not.
     this.sun.shadow.camera.layers.enable(1);
@@ -724,6 +760,88 @@ export class World {
       this.group.userData.gateTerrainStats = overlay.stats;
       if (typeof document !== "undefined") {
         document.body.dataset.arcaGateTerrain = JSON.stringify(overlay.stats);
+      }
+    });
+    phase("brutalRoadside", () => {
+      if (typeof location !== "undefined" && location.search.includes("brutal=0")) return;
+      const roadside = buildBrutalRoadside({
+        quality: profile.name,
+        heightAt: terrainHeight,
+        roadHeightAt: (sample, offset) => this.roadHeightAt(sample, offset)
+      });
+      this.group.add(roadside.group);
+      this.group.userData.brutalRoadsideStats = roadside.stats;
+      if (typeof document !== "undefined") {
+        document.body.dataset.arcaBrutalRoadside = JSON.stringify(roadside.stats);
+      }
+    });
+    phase("brutalVegetation", () => {
+      if (typeof location !== "undefined" && location.search.includes("brutal=0")) return;
+      const vegetation = buildBrutalVegetation({
+        quality: profile.name,
+        density: profile.name === "ultra" ? 0.55 : profile.name === "high" ? 0.32 : undefined,
+        heightAt: terrainHeight,
+        grassTexture: this.sliceTextures.grass,
+        leafTexture: null
+      });
+      // Authored hero trees already carry the shadow pass. This volume
+      // layer receives shade and grounds the corridor; casting from tens
+      // of thousands of grass and canopy instances would double the
+      // shadow submission for no readable gain at chase distance.
+      vegetation.group.traverse((node) => {
+        if (node instanceof THREE.Mesh) node.castShadow = false;
+      });
+      this.group.add(vegetation.group);
+      this.group.userData.brutalVegetationStats = vegetation.stats;
+      if (typeof document !== "undefined") {
+        document.body.dataset.arcaBrutalVegetation = JSON.stringify(vegetation.stats);
+      }
+    });
+    phase("branchVegetation", () => {
+      if (typeof location !== "undefined" && location.search.includes("branch=0")) return;
+      // Class change canopy: real branch skeleton geometry with
+      // photographic leaf cluster cards in the coffee and garage
+      // corridors, replacing the bright flat card mass read. Density
+      // is held below the worker scatter default so the combined
+      // frame stays inside the High draw and triangle budget next to
+      // authored trees and the brutal grass field.
+      const branch = createBranchVegetation({
+        quality: profile.name,
+        density: profile.name === "ultra" ? 0.45 : profile.name === "high" ? 0.28 : undefined,
+        heightAt: terrainHeight,
+        sunDirection: ENV_SUN_DIRECTION,
+        windUniform: this.windUniform,
+        anisotropy: quality.anisotropy,
+        // Authored hero trees carry the shadow pass. Branch canopy
+        // receives shade; casting from leaf cards doubles shadow
+        // submission and SwiftShader capture memory for little read.
+        castShadow: false
+      });
+      this.branchVegetation = branch;
+      this.group.add(branch.group);
+      this.group.userData.branchVegetationStats = branch.stats;
+      if (typeof document !== "undefined") {
+        document.body.dataset.arcaBranchVegetation = JSON.stringify(branch.stats);
+      }
+    });
+    phase("roadRelief", () => {
+      if (typeof location !== "undefined" && location.search.includes("relief=0")) return;
+      // Class change road: authored relief mesh with crown, ruts,
+      // edge breakup, shoulder blend, drainage and baked vertex AO
+      // over the coffee and garage approach corridors.
+      const relief = createRoadRelief({
+        quality: profile.name,
+        heightAt: terrainHeight,
+        anisotropy: quality.anisotropy
+      });
+      this.roadRelief = relief;
+      this.group.add(relief.group);
+      this.group.userData.roadReliefStats = relief.stats;
+      if (typeof document !== "undefined") {
+        document.body.dataset.arcaRoadRelief = JSON.stringify(relief.stats);
+        void relief.ready.then(() => {
+          document.body.dataset.arcaRoadReliefReady = "1";
+        });
       }
     });
     this.authoredGateGroup.name = "AuthoredAssetGate";
@@ -792,9 +910,13 @@ export class World {
       const bucket = this.gateAuthored[cell.sector] ??
         (this.gateAuthored[cell.sector] = {});
       bucket.total = (bucket.total ?? 0) + cell.count;
-      bucket[cell.kind] = (bucket[cell.kind] ?? 0) + cell.count;
-      const tierKey = `tier:${cell.tier}`;
-      bucket[tierKey] = (bucket[tierKey] ?? 0) + cell.count;
+      for (const [kind, count] of Object.entries(cell.kinds)) {
+        bucket[kind] = (bucket[kind] ?? 0) + count;
+      }
+      for (const [tier, count] of Object.entries(cell.tiers)) {
+        const tierKey = `tier:${tier}`;
+        bucket[tierKey] = (bucket[tierKey] ?? 0) + count;
+      }
     }
     const authoredTotal = this.authoredPlaced;
     const inventory = {
@@ -840,7 +962,7 @@ export class World {
       vertexColors: true,
       roughness: options.roughness,
       metalness: 0,
-      envMapIntensity: 0.26,
+      envMapIntensity: 0.40,
       side: options.side ?? THREE.FrontSide
     };
     if (options.map) params.map = options.map;
@@ -875,7 +997,7 @@ export class World {
       normalScale: new THREE.Vector2(normalScale, normalScale),
       roughness,
       metalness: 0.0,
-      envMapIntensity: 0.38
+      envMapIntensity: 0.50
     });
   }
 
@@ -887,8 +1009,8 @@ export class World {
       uniforms: {
         uTime: this.windUniform,
         uSunDir: { value: SUN_DIR },
-        uTop: { value: new THREE.Color(0x3570b4) },
-        uHorizon: { value: new THREE.Color(0xc3d8de) },
+        uTop: { value: new THREE.Color(0x1d4f8f) },
+        uHorizon: { value: new THREE.Color(0xbcd3dd) },
         uHaze: { value: FOG_COLOR.clone() },
         uSkyMap: { value: null },
         uHasSkyMap: { value: 0 },
@@ -938,8 +1060,13 @@ export class World {
                               asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265 + 0.5);
             vec3 photo = texture2D(uSkyMap, skyUv).rgb;
             // Keep the authored sun and haze language, use the CC0 sky for
-            // real cloud structure and horizon variation.
-            col = mix(col, photo * 0.86, smoothstep(-0.02, 0.18, h) * 0.62);
+            // real cloud structure and horizon variation. Saturation is
+            // lifted in the sky only: the photographic sky mixed at 0.72
+            // over a pale horizon read washed out at coffee, while the
+            // global grade saturation was already pushing red paint pink.
+            float photoLuma = dot(photo, vec3(0.2126, 0.7152, 0.0722));
+            photo = mix(vec3(photoLuma), photo, 1.14) * 0.98;
+            col = mix(col, photo, smoothstep(-0.02, 0.18, h) * 0.78);
           }
           col = mix(uHaze, col, smoothstep(-0.06, 0.07, h));
           // Warmth lives only in a low band around the sun azimuth, so
@@ -1097,19 +1224,19 @@ export class World {
       position.setY(i, heights[i]);
       uv.setXY(i, x / 4.1, z / 4.1);
     }
-    const grass = new THREE.Color(0x4f7a3a);
-    const dryGrass = new THREE.Color(0x647a40);
-    const forestFloor = new THREE.Color(0x3f6536);
-    const coffee = new THREE.Color(0x38603a);
+    const grass = new THREE.Color(0x466f35);
+    const dryGrass = new THREE.Color(0x6d7a3d);
+    const forestFloor = new THREE.Color(0x33552e);
+    const coffee = new THREE.Color(0x2f5532);
     const rock = new THREE.Color(0x5a6450);
     const basalt = new THREE.Color(0x46503f);
     const sand = new THREE.Color(0x77643f);
     const mud = new THREE.Color(0x4c3c2c);
     const ash = new THREE.Color(0x49433d);
     const concrete = new THREE.Color(0x6e6a5e);
-    const groveDark = new THREE.Color(0x315631);
-    const groveOlive = new THREE.Color(0x5d7f3e);
-    const groveScrub = new THREE.Color(0x6d8446);
+    const groveDark = new THREE.Color(0x274a28);
+    const groveOlive = new THREE.Color(0x4f7036);
+    const groveScrub = new THREE.Color(0x64783e);
     const patchColor = new THREE.Color();
     const color = new THREE.Color();
     const row = segX + 1;
@@ -1186,7 +1313,7 @@ export class World {
       if (slopeForest > 0) {
         if (grove < 0.5) patchColor.copy(groveDark).lerp(groveOlive, grove * 2);
         else patchColor.copy(groveOlive).lerp(groveScrub, (grove - 0.5) * 2);
-        patchColor.multiplyScalar(0.60 + groveFine * 0.78);
+        patchColor.multiplyScalar(0.52 + groveFine * 0.92);
         color.lerp(patchColor, slopeForest * 0.88);
       }
       // Baked ambient occlusion: dapple under canopy zones, darker in the
@@ -1197,7 +1324,7 @@ export class World {
       if (channel < 34) ao *= 0.82;
       // Saturation preserving lift. The old lerp toward white is what
       // turned the gate hills pale khaki under the late sun.
-      color.multiplyScalar(1.06);
+      color.multiplyScalar(1.12);
       colors[i * 3] = color.r * ao;
       colors[i * 3 + 1] = color.g * ao;
       colors[i * 3 + 2] = color.b * ao;
@@ -1242,11 +1369,11 @@ export class World {
     for (const segment of segments) {
       if (!materials.has(segment.set)) {
         const material = this.surfaceMaterial(segment.set, 1.0, segment.normal);
-        material.envMapIntensity = 0.24;
+        material.envMapIntensity = 0.52;
         material.vertexColors = true;
         // Asphalt reads dark and cool under the late sun; gravel and dirt
         // keep their warm tone but lose the pale wash.
-        if (segment.set === this.textures.asphalt) material.color.setRGB(0.94, 0.96, 1.00);
+        if (segment.set === this.textures.asphalt) material.color.setRGB(0.82, 0.84, 0.86);
         else if (segment.set === this.textures.concrete) material.color.setRGB(0.92, 0.93, 0.92);
         else if (segment.set === this.textures.gravel) material.color.setRGB(0.80, 0.78, 0.73);
         else material.color.setRGB(0.78, 0.75, 0.69);
@@ -1475,9 +1602,15 @@ export class World {
     this.group.add(walls);
   }
 
-  // Start checker, grid slots, sector paint, repair patches, cracks and
-  // puddle sheen laid over the ribbon.
+  // Sector paint, repair patches, cracks and puddle sheen laid over
+  // the ribbon. Inside the road relief corridors the relief carries
+  // its own worn checker, grid slots, patches, cracks and puddles, so
+  // these flat quads are suppressed there; stacking both generations
+  // read as square checker and patch cards in the garage foreground.
+  // With relief=0 the old checker and grid return as the fallback.
   private buildRoadDecals(): void {
+    const reliefOn = typeof location === "undefined"
+      || !location.search.includes("relief=0");
     const rng = mulberry(777001);
     const paintBatch = new GeoBatch();
     const patchBatch = new GeoBatch();
@@ -1502,10 +1635,9 @@ export class World {
       geo.rotateX(-Math.PI / 2);
       batch.add(geo, composeMatrix(x, y, z, -sample.heading), color, uvRect);
     };
-    // Checker strip across the start line: 0.45 m worn squares, three
-    // rows, per square fade so it reads as old paint, not a chessboard.
-    // The road ribbon seam at the wrap is closed in buildRoad, so no
-    // terrain strip can show through between these rows.
+    // Checker strip and grid slots, fallback only. The relief paints
+    // the worn profile hugging versions inside its garage corridor.
+    if (!reliefOn) {
     for (let row = 0; row < 2; row++) {
       const sample = sampleAtDistance((row - 1) * 0.45);
       for (let cIdx = 0; cIdx < 24; cIdx++) {
@@ -1524,6 +1656,7 @@ export class World {
       const front = sampleAtDistance(-9 - slot * 7.5 + 2.6);
       flatQuad(paintBatch, front, offset, 0.13, 2.45, white, 0.03);
     }
+    }
     // Sector paint bands.
     const sectorColors = [new THREE.Color(0xa8743c), new THREE.Color(0x2c6e78)];
     [1 / 3, 2 / 3].forEach((fraction, idx) => {
@@ -1535,6 +1668,7 @@ export class World {
     for (let i = 0; i < 130; i++) {
       const fraction = rng();
       if (fraction > BRIDGE_A && fraction < BRIDGE_B) continue;
+      if (reliefOn && inRoadReliefCorridor(fraction)) continue;
       const sample = sampleAtFraction(fraction);
       const offset = (rng() - 0.5) * 7.6;
       if (rng() < 0.55) {
@@ -1551,6 +1685,7 @@ export class World {
       [0.725, -1.7, 1.5], [0.755, 1.7, 1.4], [0.86, -2.6, 1.5], [0.965, 2.4, 1.7]
     ];
     for (const [fraction, offset, radius] of puddleSpots) {
+      if (reliefOn && inRoadReliefCorridor(fraction)) continue;
       const sample = sampleAtFraction(fraction);
       const x = sample.x + sample.nx * offset;
       const z = sample.z + sample.nz * offset;
@@ -2249,13 +2384,13 @@ export class World {
 
     const broadleafSpecs = this.shuffleSpecs(keptBroadleaf, rng);
     this.addInstanced(broadleafTrunkGeo(4101), this.barkMaterial, broadleafSpecs, { castShadow: false, quality: "veg" });
-    this.addInstanced(broadleafCanopyGeo(4101), this.canopyMaterial, broadleafSpecs, { castShadow: true, quality: "veg" });
+    this.addInstanced(broadleafCanopyGeo(4101), this.canopyMaterial, broadleafSpecs, { castShadow: false, quality: "veg" });
     const pineSpecs = this.shuffleSpecs(keptPine, rng);
     this.addInstanced(pineTrunkGeo(5202), this.barkMaterial, pineSpecs, { castShadow: false, quality: "veg" });
-    this.addInstanced(pineCanopyGeo(5202), this.pineMaterial, pineSpecs, { castShadow: true, quality: "veg" });
+    this.addInstanced(pineCanopyGeo(5202), this.pineMaterial, pineSpecs, { castShadow: false, quality: "veg" });
     const palmSpecs = this.shuffleSpecs(keptPalm, rng);
     this.addInstanced(palmTrunkGeo(6303), this.barkMaterial, palmSpecs, { castShadow: false, quality: "veg" });
-    this.addInstanced(palmFrondGeo(6303), this.palmMaterial, palmSpecs, { castShadow: true, quality: "veg" });
+    this.addInstanced(palmFrondGeo(6303), this.palmMaterial, palmSpecs, { castShadow: false, quality: "veg" });
     this.addInstanced(shrubCardGeo(7404), this.shrubMaterial, this.shuffleSpecs(keptShrub, rng), { castShadow: false, quality: "veg" });
     this.addInstanced(coffeeCardGeo(8505), this.shrubMaterial, this.shuffleSpecs(keptCoffee, rng), { castShadow: false, quality: "veg" });
     this.addInstanced(rockGeo(9606), this.propMaterial, this.shuffleSpecs(keptRock, rng), { castShadow: false, quality: "veg" });
@@ -2332,10 +2467,16 @@ export class World {
     for (let i = 0; i < TRACK_SAMPLES.length;) {
       const sample = TRACK_SAMPLES[i];
       const fraction = sample.s / TRACK_LENGTH;
-      // Tighter segment step through the gate corridors so beams
-      // overlap on curves instead of reading as separated planks.
-      i += fraction > 0.36 && fraction < 0.74 ? 2 : 3;
+      // Panels only outside the continuous ribbon ranges owned by
+      // brutalRoadside.ts. Inside them the ribbon replaces panels, so
+      // no bench, gap or stack can form on the coffee grade.
+      i += 2;
       if (fraction > BRIDGE_A - 0.004 && fraction < BRIDGE_B + 0.004) continue;
+      const inRibbonRange = GUARDRAIL_CONTINUOUS_RANGES.some(([start, end]) => {
+        const f = fraction < start - 0.5 ? fraction + 1 : fraction;
+        return f >= start && f < end;
+      });
+      if (inRibbonRange) continue;
       const outside = Math.abs(sample.curvature) > 0.0012 ? (sample.curvature > 0 ? -1 : 1) : 0;
       const sides: number[] = [];
       if (fraction > 0.535 && fraction < 0.65) {
@@ -2427,7 +2568,7 @@ export class World {
         });
       }
     }
-    this.addInstanced(wBeamGuardrailGeo(), this.steelMaterial, rails, { castShadow: false, receiveShadow: true });
+    this.addInstanced(wBeamGuardrailGeo(), this.steelMaterial, rails, { castShadow: true, receiveShadow: true });
     this.addInstanced(tireStackGeo(), this.propMaterial, tires, { castShadow: true });
     this.addInstanced(coneGeo(), this.propMaterial, cones, { castShadow: true });
 
@@ -5250,10 +5391,10 @@ export class World {
         const shade = 0.92 + card * 0.07;
         cardPositions.push(-dx, 0, -dz, dx, 0, dz, -dx * 0.86, 1, -dz * 0.86, dx * 0.86, 1, dz * 0.86);
         cardColors.push(
-          0.34 * shade, 0.46 * shade, 0.30 * shade,
-          0.34 * shade, 0.46 * shade, 0.30 * shade,
-          0.78 * shade, 0.96 * shade, 0.62 * shade,
-          0.86 * shade, 1.02 * shade, 0.66 * shade
+          0.22 * shade, 0.34 * shade, 0.22 * shade,
+          0.22 * shade, 0.34 * shade, 0.22 * shade,
+          0.50 * shade, 0.66 * shade, 0.44 * shade,
+          0.56 * shade, 0.70 * shade, 0.46 * shade
         );
         cardUvs.push(0, 0, 1, 0, 0, 1, 1, 1);
         cardIndices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
@@ -5269,15 +5410,15 @@ export class World {
       carpetGeo.computeVertexNormals();
       const carpetMaterial = new THREE.MeshStandardMaterial({
         map: this.sliceTextures.canopy,
-        alphaTest: 0.38,
+        alphaTest: 0.46,
         side: THREE.DoubleSide,
         vertexColors: true,
         roughness: 1,
         metalness: 0,
         envMapIntensity: 0.22
       });
-      carpetMaterial.color.setRGB(0.30, 0.45, 0.32);
-      carpetMaterial.emissive.setRGB(0.006, 0.016, 0.005);
+      carpetMaterial.color.setRGB(0.27, 0.41, 0.30);
+      carpetMaterial.emissive.setRGB(0.003, 0.008, 0.003);
       interface CarpetSpec { x: number; y: number; z: number; w: number; h: number; rot: number; tint: THREE.Color }
       const specs: CarpetSpec[] = [];
       const carpetRng = mulberry(20261227);
@@ -5298,16 +5439,16 @@ export class World {
           const crest = smoothstep(38, 78, y);
           const accept = (0.36 + grove * 0.66 + crest * 0.22) * acceptScale;
           if (carpetRng() > accept) continue;
-          const w = 13 + carpetRng() * 10 + crest * 7;
+          const w = 11.5 + carpetRng() * 8.5 + crest * 6;
           const h = w * (0.5 + carpetRng() * 0.12);
           // Valley folds take a deep blue green, crests a paler olive:
           // the same grove field that mottles the terrain skin, so
           // carpet and slope agree instead of pasting on.
           const valley = clamp(1 - crest, 0, 1) * (0.55 + grove * 0.45);
           const tint = new THREE.Color(
-            lerp(0.92, 0.52, valley) * (0.88 + carpetRng() * 0.24),
-            lerp(1.0, 0.72, valley) * (0.9 + carpetRng() * 0.2),
-            lerp(0.82, 0.58, valley) * (0.88 + carpetRng() * 0.2)
+            lerp(0.78, 0.50, valley) * (0.88 + carpetRng() * 0.20),
+            lerp(0.88, 0.68, valley) * (0.9 + carpetRng() * 0.18),
+            lerp(0.72, 0.56, valley) * (0.88 + carpetRng() * 0.18)
           );
           specs.push({
             x, y: y - h * (0.34 + slope * 0.16), z, w, h,
@@ -5415,9 +5556,11 @@ export class World {
    * - buildings lead each sector and swap LOD0 to LOD1, never vanish
    *   inside draw distance
    * - shrub, grass and groundcover are single LOD with short radii
-   * Cells are 0.03 fraction bins (about 72 m) per asset and tier, so
-   * update() toggles a handful of instanced groups per frame instead of
-   * whole sectors. Every placement also drops a leaf litter or gravel
+   * Buildings and props merge into 0.03 fraction super cells (about
+   * 72 m) across variants by shared facade surface; trees and ground
+   * stay instanced per asset and tier. update() toggles a handful of
+   * groups per frame instead of whole sectors. Every placement also
+   * drops a leaf litter or gravel
    * patch plus a soft contact disc, so trunks and foundations sit in
    * the ground instead of on it.
    */
@@ -5426,7 +5569,10 @@ export class World {
     this.authoredLoadStarted = true;
     type Key = "broadleaf" | "broadleafB" | "pine" | "pineB" | "palm" | "palmB" |
       "shrub" | "shrubB" | "grass" | "grassB" | "groundcover" | "groundcoverB" |
-      "warehouse" | "village" | "coffee" | "keeper" | "props";
+      "coffeeShrub" |
+      "warehouse" | "warehouseB" | "village" | "villageB" | "villageC" |
+      "coffee" | "coffeeB" | "coffeeC" | "keeper" | "keeperB" |
+      "props" | "propsB";
     type Lod = "lod0" | "lod1" | "impostor" | "single";
     type Tier = "hero" | "mid" | "far" | "building" | "ground";
     const files: Record<Key, Partial<Record<Lod, string>>> = {
@@ -5460,19 +5606,39 @@ export class World {
       grassB: { single: "vegetation-grass-clump-b.glb" },
       groundcover: { single: "vegetation-groundcover.glb" },
       groundcoverB: { single: "vegetation-groundcover-b.glb" },
+      coffeeShrub: { single: "vegetation-coffee-shrub.glb" },
       warehouse: {
         lod0: "building-harbor-warehouse-lod0.glb", lod1: "building-harbor-warehouse-lod1.glb"
+      },
+      warehouseB: {
+        lod0: "building-harbor-warehouse-b-lod0.glb", lod1: "building-harbor-warehouse-b-lod1.glb"
       },
       village: {
         lod0: "building-village-house-lod0.glb", lod1: "building-village-house-lod1.glb"
       },
+      villageB: {
+        lod0: "building-village-house-b-lod0.glb", lod1: "building-village-house-b-lod1.glb"
+      },
+      villageC: {
+        lod0: "building-village-house-c-lod0.glb", lod1: "building-village-house-c-lod1.glb"
+      },
       coffee: {
         lod0: "building-coffee-farmhouse-lod0.glb", lod1: "building-coffee-farmhouse-lod1.glb"
+      },
+      coffeeB: {
+        lod0: "building-coffee-farmhouse-b-lod0.glb", lod1: "building-coffee-farmhouse-b-lod1.glb"
+      },
+      coffeeC: {
+        lod0: "building-coffee-farmhouse-c-lod0.glb", lod1: "building-coffee-farmhouse-c-lod1.glb"
       },
       keeper: {
         lod0: "building-keeper-cottage-lod0.glb", lod1: "building-keeper-cottage-lod1.glb"
       },
-      props: { single: "building-props-cluster-lod0.glb" }
+      keeperB: {
+        lod0: "building-keeper-cottage-b-lod0.glb", lod1: "building-keeper-cottage-b-lod1.glb"
+      },
+      props: { single: "building-props-cluster-lod0.glb" },
+      propsB: { single: "building-props-cluster-b-lod0.glb" }
     };
     // Progressive authored loading. Records are generated first (below)
     // with no GLB resident, grounding discs land immediately, then four
@@ -5511,6 +5677,27 @@ export class World {
     ): void => {
       records.push({ key, tier, sector: sectorOf(fraction), fraction, offset, placement });
     };
+    // Canopy budget suppression. Branch vegetation plants the coffee
+    // corridor at the same laterals as the authored mid and far rows
+    // and the authored coffee shrub rows, so comparable authored
+    // records thin out by deterministic hash instead of stacking a
+    // third crown generation. Hero trees stay: they lead the frame
+    // and carry the shadow pass. Counts publish to dataset so the
+    // capture manifest proves suppression, not density luck.
+    const canopySuppress = (
+      category: string, fraction: number, offset: number, keep: number
+    ): boolean => {
+      const f = ((fraction % 1) + 1) % 1;
+      if (f < 0.375 || f >= 0.4805) return false;
+      if (gateHash(f * TRACK_LENGTH, offset, category.length * 13 + 7) < keep) {
+        return false;
+      }
+      this.canopyBudgetSuppressed[category] =
+        (this.canopyBudgetSuppressed[category] ?? 0) + 1;
+      this.canopyBudgetSuppressed.total =
+        (this.canopyBudgetSuppressed.total ?? 0) + 1;
+      return true;
+    };
     const nearReserve = (fraction: number, offset: number, pad: number): boolean =>
       reserves.some((reserve) => {
         let df = Math.abs(fraction - reserve.fraction);
@@ -5535,55 +5722,57 @@ export class World {
       ] as const;
       const tint = palettes[Math.floor(rng() * palettes.length)];
       const placement = this.authoredPlacement(fraction, offset, scale, rotationY, yOverride, {
-        sink: key === "props" ? 0.06 : 0.14,
+        sink: key.startsWith("props") ? 0.06 : 0.14,
         color: new THREE.Color(tint[0], tint[1], tint[2])
       });
-      addRecord(key, key === "props" ? "ground" : "building", fraction, offset, placement);
+      addRecord(key, key.startsWith("props") ? "ground" : "building", fraction, offset, placement);
       reserves.push({
         fraction, offset,
-        along: key === "warehouse" ? 23 : key === "props" ? 7 : 14,
-        lateral: key === "warehouse" ? 16 : key === "props" ? 6 : 10
+        along: key.startsWith("warehouse") ? 23 : key.startsWith("props") ? 7 : 14,
+        lateral: key.startsWith("warehouse") ? 16 : key.startsWith("props") ? 6 : 10
       });
     };
     // Spawn and harbor: village street on the infield, authored
     // warehouses as the sea side lead, props at the road edge.
-    for (const [fraction, offset, scale] of [
+    const villageCycle: Key[] = ["village", "villageB", "villageC"];
+    [
       [0.968, -39, 1.18], [0.988, -44, 1.26], [0.008, -38, 1.12], [0.030, -43, 1.22],
       [0.078, -42, 1.16], [0.098, -45, 1.28], [0.118, -40, 1.14], [0.132, -42, 1.20]
-    ] as const) building("village", fraction, offset, scale);
-    for (const [fraction, sx] of [[0.010, 1.40], [0.046, 1.48], [0.084, 1.44], [0.116, 1.38]] as const) {
-      building("warehouse", fraction, 66, new THREE.Vector3(sx, 1.30, 1.36), Math.PI, 0.80);
-    }
+    ].forEach(([fraction, offset, scale], index) =>
+      building(villageCycle[index % villageCycle.length], fraction, offset, scale));
+    [[0.010, 1.40], [0.046, 1.48], [0.084, 1.44], [0.116, 1.38]].forEach(
+      ([fraction, sx], index) => building(index % 2 ? "warehouseB" : "warehouse",
+        fraction, 66, new THREE.Vector3(sx, 1.30, 1.36), Math.PI, 0.80));
     building("props", 0.982, -24, 0.92);
-    building("props", 0.020, -25, 1.0);
-    building("warehouse", 0.068, 57, new THREE.Vector3(1.34, 1.24, 1.30), Math.PI, 0.80);
+    building("propsB", 0.020, -25, 1.0);
+    building("warehouseB", 0.068, 57, new THREE.Vector3(1.34, 1.24, 1.30), Math.PI, 0.80);
     building("props", 0.064, 26, 1.02, Math.PI, 1.0);
-    building("props", 0.042, -22, 0.98);
+    building("propsB", 0.042, -22, 0.98);
     building("props", 0.086, -23, 0.94);
-    building("props", 0.096, -26, 0.9);
+    building("propsB", 0.096, -26, 0.9);
     building("props", 0.122, 25, 0.96, Math.PI, 1.0);
     // Coffee: farmhouses lead, village and keeper support, props laybys.
     building("keeper", 0.388, 23, 1.0);
     building("coffee", 0.398, -22, 1.10);
-    building("village", 0.414, 21, 1.05);
-    building("coffee", 0.449, -20.5, 1.22);
-    building("coffee", 0.436, -27, 1.12);
+    building("villageB", 0.414, 21, 1.05);
+    building("coffeeB", 0.449, -20.5, 1.22);
+    building("coffeeC", 0.436, -27, 1.12);
     // Clearing reserve around the lead farmhouse so hero crowns frame
     // the house instead of growing through the sight line from staging.
     reserves.push({ fraction: 0.445, offset: -21, along: 34, lateral: 14 });
-    building("village", 0.462, 20, 1.10);
+    building("villageC", 0.462, 20, 1.10);
     building("village", 0.450, 24, 1.02);
     building("coffee", 0.464, -24, 1.06);
-    building("village", 0.476, 23, 1.08);
+    building("villageB", 0.476, 23, 1.08);
     building("props", 0.422, -18, 0.92);
-    building("props", 0.452, 18, 0.98);
+    building("propsB", 0.452, 18, 0.98);
     building("props", 0.470, -19, 0.9);
     // Hairpin: keeper on the lighthouse pad, set back cottages on the
     // approach and exit, props on the old layby pad.
     {
       const cottageX = LIGHTHOUSE_POS.x + 13;
       const cottageZ = LIGHTHOUSE_POS.z + 7;
-      addRecord("keeper", "building", 0.605, 42, {
+      addRecord("keeperB", "building", 0.605, 42, {
         position: new THREE.Vector3(cottageX, terrainHeight(cottageX, cottageZ) - 0.18, cottageZ),
         rotationY: 0.7,
         scale: 1.0,
@@ -5591,17 +5780,17 @@ export class World {
       });
       reserves.push({ fraction: 0.605, offset: 42, along: 14, lateral: 10 });
     }
-    building("keeper", 0.556, -38, 1.02);
-    building("coffee", 0.524, -41, 1.04);
-    building("village", 0.688, 38, 1.04);
-    building("coffee", 0.706, -40, 1.02);
+    building("keeperB", 0.556, -38, 1.02);
+    building("coffeeC", 0.524, -41, 1.04);
+    building("villageC", 0.688, 38, 1.04);
+    building("coffeeB", 0.706, -40, 1.02);
     {
       const layby = sampleAtFraction(0.657);
       const outside = layby.curvature > 0 ? -1 : 1;
-      building("props", 0.657, outside * (layby.corridorHalf + 7.6), 0.95);
+      building("propsB", 0.657, outside * (layby.corridorHalf + 7.6), 0.95);
     }
     building("props", 0.545, -18, 0.88);
-    building("props", 0.690, -18, 0.92);
+    building("propsB", 0.690, -18, 0.92);
 
     // Trees with species tint, lean and non uniform scale so one hero
     // variant per species does not read as clones down a row.
@@ -5617,6 +5806,13 @@ export class World {
     const plantTree = (
       key: Key, tier: Tier, fraction: number, offset: number, scaleBase: number
     ): boolean => {
+      if (tier === "mid" && canopySuppress("authoredMidTree", fraction, offset, 0.36)) {
+        return false;
+      }
+      if (tier === "far" && Math.abs(offset) > 96 &&
+        canopySuppress("authoredFarTree", fraction, offset, 0.48)) {
+        return false;
+      }
       if (Math.abs(offset) < 13.5) return false;
       if (nearReserve(fraction, offset, tier === "hero" ? 3 : 1)) return false;
       const sample = sampleAtFraction(fraction);
@@ -5714,6 +5910,8 @@ export class World {
       benches.forEach(([dist, profF], benchIndex) => {
         for (let f = 0.382 + benchIndex * 0.0031; f < 0.476; f += 0.0074 * (0.8 + rng() * 0.5)) {
           if (rng() < 0.10) continue;
+          if (benchIndex > 0 &&
+            canopySuppress("authoredTerraceTree", f, side * dist, 0.40)) continue;
           const offset = side * (dist + jitter(2.4));
           if (nearReserve(f, offset, 2)) continue;
           const sample = sampleAtFraction(f);
@@ -5791,6 +5989,8 @@ export class World {
     const groundPlant = (
       key: Key, fraction: number, offset: number, scale: THREE.Vector3, sink: number
     ): void => {
+      if (key === "grass" &&
+        canopySuppress("authoredGrass", fraction, offset, 0.52)) return;
       if (nearReserve(fraction, offset, -4)) return;
       const sample = sampleAtFraction(fraction);
       const x = sample.x + sample.nx * offset;
@@ -5816,26 +6016,26 @@ export class World {
         const fraction = ((f % 1) + 1) % 1;
         for (const shrubSide of rng() < 0.62 ? [-1, 1] : [side]) {
           if (shrubSide > 0 && fraction > 0.578 && fraction < 0.632) continue;
-          const s = 1.45 + rng() * 0.85;
+          const s = 1.05 + rng() * 0.50;
           groundPlant("shrub", f + jitter(shrubStep * 0.4), shrubSide * (11.2 + rng() * 4.6),
             new THREE.Vector3(s, s * (0.85 + rng() * 0.4), s), 0.05);
         }
         if (rng() > 0.08) {
-          const s = 2.1 + rng() * 1.2;
+          const s = 1.15 + rng() * 0.50;
           groundPlant("groundcover", f + shrubStep * 0.45, -side * (10.2 + rng() * 3.6),
-            new THREE.Vector3(s, s * 0.8, s), 0.02);
+            new THREE.Vector3(s, s * 0.62, s), 0.02);
         }
       }
       for (let f = from; f < to; f += grassStep * (0.8 + rng() * 0.45)) {
         for (const side of [-1, 1]) {
           if (rng() < 0.10) continue;
-          const w = 2.8 + rng() * 1.4;
+          const w = 1.25 + rng() * 0.60;
           groundPlant("grass", f + jitter(grassStep * 0.5), side * (9.0 + rng() * 3.8),
-            new THREE.Vector3(w, 1.75 + rng() * 0.7, w), 0.03);
+            new THREE.Vector3(w, 0.95 + rng() * 0.40, w), 0.03);
           if (rng() < 0.52) {
-            const w2 = 2.4 + rng() * 1.1;
+            const w2 = 1.10 + rng() * 0.50;
             groundPlant("grass", f + jitter(grassStep * 0.5), side * (12.6 + rng() * 3.8),
-              new THREE.Vector3(w2, 1.45 + rng() * 0.6, w2), 0.03);
+              new THREE.Vector3(w2, 0.85 + rng() * 0.35, w2), 0.03);
           }
         }
       }
@@ -5843,31 +6043,78 @@ export class World {
     groundRows(0.958, 1.132, 0.0042, 0.0019);
     groundRows(0.378, 0.478, 0.0039, 0.0018);
     groundRows(0.483, 0.727, 0.0044, 0.0018);
+    // Authored coffee shrub rows on the terrace treads, offset from the
+    // brutal card rows so the two systems read as cultivated density
+    // rather than a double stamped line.
+    for (const lateral of [14.7, 18.4, 22.5, 26.8, 31.0, 34.6]) {
+      for (let f = 0.379; f < 0.477; f += 0.0016 * (0.85 + rng() * 0.4)) {
+        if (rng() < 0.18) continue;
+        if (canopySuppress("authoredCoffeeShrub", f, lateral, 0.50)) continue;
+        const offset = lateral + jitter(0.5);
+        if (nearReserve(f, offset, 0)) continue;
+        const sample = sampleAtFraction(f);
+        const probeX = sample.x + sample.nx * 38;
+        const probeZ = sample.z + sample.nz * 38;
+        const topRel = clamp(terrainHeight(probeX, probeZ) - sample.y, 0, 17);
+        if (topRel < 7) continue;
+        const profileF = clamp((lateral - 11) / 30, 0.12, 0.82);
+        const y = sample.y - 0.3 + profileF * topRel;
+        const s = 0.95 + rng() * 0.30;
+        addRecord("coffeeShrub", "ground", f, offset, this.authoredPlacement(
+          f, offset,
+          new THREE.Vector3(s, s * (0.95 + rng() * 0.25), s),
+          rng() * Math.PI * 2, y,
+          {
+            sink: 0.05,
+            color: new THREE.Color(0.84, 0.92, 0.76),
+            leanX: jitter(0.03), leanZ: jitter(0.03)
+          }
+        ));
+      }
+    }
 
     // Cells exist from record generation, before any GLB resolves, so
     // each wave only fills groups into cells that update() already
     // distance-gates with a resident-LOD fallback chain.
     this.authoredTotalRecords = records.length;
     this.authoredProgress = "records";
+    this.group.userData.canopyBudgetSuppressed = this.canopyBudgetSuppressed;
+    if (typeof document !== "undefined") {
+      document.body.dataset.arcaCanopyBudget =
+        JSON.stringify(this.canopyBudgetSuppressed);
+    }
     const cellMap = new Map<string, Record_[]>();
     for (const record of records) {
-      // Bin size by tier: far impostors and mid LOD1 merge into wide
-      // cells (few draws, cheap frustum loss), hero and building cells
-      // stay tight for LOD precision, ground cells tighten so the short
-      // ground radii actually cull instead of dragging a 144 m bin.
-      const binSize = record.tier === "far" ? 0.075
-        : record.tier === "mid" ? 0.045
+      // Cell merge architecture. Buildings and props clusters share
+      // the facade pack across variants, so they group into super
+      // cells by sector and bin only, with no per variant key: the
+      // static merge in authoredAssets then draws each shared surface
+      // once per bin. The bin stays tight (0.03, about 72 m) because
+      // the cross variant merge is the win, and a wider bin would
+      // drag whole farmhouses across the LOD0 ring and the frustum.
+      // Props ride the building super cell instead of their own
+      // ground cells; their materials already merge into the facade
+      // buckets. Mid and far tree bins widen since impostor and LOD1
+      // triangles are cheap against a saved draw. Hero and ground
+      // bins stay tight for LOD precision and short ground radii.
+      const superCell = record.tier === "building" || record.key.startsWith("props");
+      const binSize = superCell ? 0.03
+        : record.tier === "far" ? 0.12
+        : record.tier === "mid" ? 0.075
         : record.tier === "ground" ? 0.036
-        : 0.03;
+        : 0.04;
       const bin = Math.floor((((record.fraction % 1) + 1) % 1) / binSize);
-      // Variant B records in far and ground tiers ride the variant A
-      // template in the same cell: impostor and shrub variety is not
-      // readable at those ranges, and separate B cells doubled the
-      // ground and far draw count. Hero and mid keep both variants.
-      const cellRecordKey = (record.tier === "far" || record.tier === "ground")
+      // Variant B records in mid, far and ground tiers ride the
+      // variant A template in the same cell: LOD1, impostor and
+      // shrub variety is not readable at those ranges, and separate
+      // B cells doubled the mid, ground and far draw count in the
+      // coffee frame. Hero keeps both variants at LOD0 range.
+      const cellRecordKey = (record.tier !== "hero" && record.tier !== "building")
         ? record.key.replace(/B$/, "") as Key
         : record.key;
-      const cellKey = `${record.sector}:${bin}:${cellRecordKey}:${record.tier}`;
+      const cellKey = superCell
+        ? `${record.sector}:${bin}:building`
+        : `${record.sector}:${bin}:${cellRecordKey}:${record.tier}`;
       const list = cellMap.get(cellKey) ?? [];
       list.push(record);
       cellMap.set(cellKey, list);
@@ -5892,18 +6139,29 @@ export class World {
       for (const record of list) {
         radius = Math.max(radius, center.distanceTo(record.placement.position) + 6);
       }
+      const superCell = list.some((record) =>
+        record.tier === "building" || record.key.startsWith("props"));
       cells.push({
-        key: (first.tier === "far" || first.tier === "ground")
+        key: (first.tier !== "hero" && first.tier !== "building")
           ? first.key.replace(/B$/, "") as Key : first.key,
-        tier: first.tier, sector: first.sector, list,
+        tier: superCell ? "building" : first.tier,
+        sector: first.sector, list,
         center, radius, groups: {}, placed: false
       });
     }
-    this.authoredCells = cells.map((cell) => ({
-      center: cell.center, radius: cell.radius, kind: cell.key,
-      sector: cell.sector, count: cell.list.length, placed: false,
-      tier: cell.tier, groups: cell.groups
-    }));
+    this.authoredCells = cells.map((cell) => {
+      const kinds: Record<string, number> = {};
+      const tiers: Record<string, number> = {};
+      for (const record of cell.list) {
+        kinds[record.key] = (kinds[record.key] ?? 0) + 1;
+        tiers[record.tier] = (tiers[record.tier] ?? 0) + 1;
+      }
+      return {
+        center: cell.center, radius: cell.radius, kind: cell.key,
+        sector: cell.sector, count: cell.list.length, placed: false,
+        tier: cell.tier, kinds, tiers, groups: cell.groups
+      };
+    });
     const syncPlaced = (): void => {
       cells.forEach((cell, index) => {
         this.authoredCells[index].placed = cell.placed;
@@ -5935,8 +6193,11 @@ export class World {
       return geometry;
     })();
     const discRadius: Partial<Record<Key, [number, number]>> = {
-      warehouse: [18, 13.5], village: [9.5, 8.5], coffee: [10.5, 8.5],
-      keeper: [8.5, 7.5], props: [5.8, 4.8],
+      warehouse: [18, 13.5], warehouseB: [18, 13.5],
+      village: [9.5, 8.5], villageB: [9.5, 8.5], villageC: [9.5, 8.5],
+      coffee: [10.5, 8.5], coffeeB: [10.5, 8.5], coffeeC: [10.5, 8.5],
+      keeper: [8.5, 7.5], keeperB: [8.5, 7.5],
+      props: [5.8, 4.8], propsB: [5.8, 4.8], coffeeShrub: [1.5, 1.2],
       broadleaf: [3.6, 3.6], broadleafB: [3.4, 3.4], pine: [3.1, 3.1], pineB: [3.3, 3.3],
       palm: [2.9, 2.9], palmB: [2.8, 2.8], shrub: [1.6, 1.6], shrubB: [1.6, 1.6]
     };
@@ -5994,7 +6255,7 @@ export class World {
 
     // Wave machinery. Loads run parallel inside a wave; instantiation
     // is serialized through one queue and yields whenever a slice of
-    // work passes 8 ms, so GLB parse callbacks and rendering interleave
+    // work passes 64 ms, so GLB parse callbacks and rendering interleave
     // instead of one multi-second main thread block.
     const loadStartedAt = performance.now();
     const templates = new Map<string, THREE.Group>();
@@ -6005,52 +6266,119 @@ export class World {
     const yieldChannel = typeof MessageChannel !== "undefined"
       ? new MessageChannel() : null;
     const maybeYield = async (): Promise<void> => {
-      if (performance.now() - lastYield > 8) {
-        await new Promise<void>((resolve) => {
-          if (yieldChannel) {
-            yieldChannel.port1.onmessage = () => resolve();
-            yieldChannel.port2.postMessage(null);
-          } else {
-            setTimeout(resolve, 0);
-          }
-        });
+      if (performance.now() - lastYield > 64) {
+        // Race the channel against a timer: under memory pressure a
+        // channel message can starve for minutes and authored final
+        // never lands, while a clamped timer still makes progress.
+        await Promise.race([
+          new Promise<void>((resolve) => {
+            if (yieldChannel) {
+              yieldChannel.port1.onmessage = () => resolve();
+              yieldChannel.port2.postMessage(null);
+            } else {
+              setTimeout(resolve, 0);
+            }
+          }),
+          new Promise<void>((resolve) => setTimeout(resolve, 120))
+        ]);
         lastYield = performance.now();
       }
     };
+    const templateFor = (key: Key, lod: Lod): THREE.Group | undefined => {
+      // Variant records placeholder on the family template until their
+      // own GLB lands in a later wave, same as the per variant cells.
+      const family = key.replace(/[BC]$/, "") as Key;
+      return templates.get(`${key}:${lod}`) ??
+        templates.get(`${family}:${lod}`) ??
+        templates.get(`${key}:lod1`) ??
+        templates.get(`${family}:lod1`) ??
+        templates.get(`${key}:lod0`) ??
+        templates.get(`${family}:lod0`) ??
+        templates.get(`${key}:impostor`) ??
+        templates.get(`${key}:single`) ??
+        templates.get(`${family}:single`);
+    };
+    // Building super cell rebuilds coalesce per wave. A wave lands
+    // several building variants in parallel; rebuilding the static
+    // merge after each one repeats the same baked geometry work for
+    // every bin and starved authored final under software rendering.
+    // Jobs only mark dirty bin and LOD pairs while deferring, then
+    // runWave flushes each pair once with the final resident set.
+    let deferBuildingRebuilds = false;
+    const dirtyBuildingCells = new Map<Cell, Set<Lod>>();
     const instantiateCell = async (
-      cell: Cell, lod: Lod, sourceKey: Key
+      cell: Cell, requestedLod: Lod, sourceKey: Key
     ): Promise<void> => {
-      const template = templates.get(`${sourceKey}:${lod}`) ??
-        templates.get(`${sourceKey}:lod1`) ??
-        templates.get(`${sourceKey}:lod0`) ??
-        templates.get(`${sourceKey}:impostor`) ??
-        templates.get(`${sourceKey}:single`);
-      if (!template) return;
+      // Props jobs arrive as single LOD; inside a building super cell
+      // the props template rides both building LOD groups instead of
+      // building a third merged group update() never picks.
+      const lod: Lod = cell.tier === "building" && requestedLod === "single"
+        ? "lod1" : requestedLod;
+      if (cell.tier === "building" && deferBuildingRebuilds) {
+        const lods = dirtyBuildingCells.get(cell) ?? new Set<Lod>();
+        lods.add(lod);
+        dirtyBuildingCells.set(cell, lods);
+        return;
+      }
       const existing = cell.groups[lod];
-      if (existing?.userData.sourceKey === sourceKey) return;
-      const group = instantiateAuthoredModel(
-        template,
-        cell.list.map((record) => record.placement),
-        {
-          name: `${cell.sector}:${cell.key}:${cell.tier}-${lod}`,
-          castShadow: lod !== "impostor" &&
-            (cell.tier === "hero" || cell.tier === "building"),
-          receiveShadow: true
+      let group: THREE.Group;
+      if (cell.tier === "building") {
+        // Super cell: rebuild the static merge whenever the resident
+        // template set changes (a wave lands a variant or a better
+        // LOD). Records whose template has not landed yet stay out of
+        // this rebuild and join the next one; the signature makes
+        // repeat jobs from other families in the same wave no-ops.
+        const byKey = new Map<Key, AuthoredPlacement[]>();
+        for (const record of cell.list) {
+          const list = byKey.get(record.key) ?? [];
+          list.push(record.placement);
+          byKey.set(record.key, list);
         }
-      );
-      group.userData.sourceKey = sourceKey;
+        const entries = [];
+        const signature: string[] = [];
+        for (const [key, placements] of byKey) {
+          const template = templateFor(key, lod);
+          if (!template) continue;
+          entries.push({ template, placements });
+          signature.push(`${key}=${template.name}`);
+        }
+        if (entries.length === 0) return;
+        const mergeSignature = signature.sort().join(";");
+        if (existing?.userData.mergeSignature === mergeSignature) return;
+        group = instantiateAuthoredSuperCell(entries, {
+          name: `${cell.sector}:building-super-${lod}`,
+          castShadow: lod !== "impostor",
+          shadowProxy: true,
+          receiveShadow: true
+        });
+        group.userData.mergeSignature = mergeSignature;
+      } else {
+        const template = templateFor(sourceKey, lod);
+        if (!template) return;
+        if (existing?.userData.sourceKey === sourceKey &&
+          existing?.userData.templateName === template.name) return;
+        group = instantiateAuthoredModel(
+          template,
+          cell.list.map((record) => record.placement),
+          {
+            name: `${cell.sector}:${cell.key}:${cell.tier}-${lod}`,
+            castShadow: lod !== "impostor" && cell.tier === "hero",
+            receiveShadow: true
+          }
+        );
+        group.userData.sourceKey = sourceKey;
+        group.userData.templateName = template.name;
+      }
       // First resident group shows immediately; update() re-picks by
       // distance on the next frame. Upgrades keep the old visibility.
       group.visible = existing ? existing.visible
         : !Object.values(cell.groups).some((entry) => entry?.visible);
       if (existing) {
         this.authoredGateGroup.remove(existing);
-        existing.traverse((node) => {
-          if (node instanceof THREE.Mesh) {
-            const materials = Array.isArray(node.material) ? node.material : [node.material];
-            for (const material of materials) material.dispose();
-          }
-        });
+        // Super cell geometry is baked per bin and owned by the group.
+        // Instanced parts share cached template geometry and materials
+        // with other cells, so those must not dispose here.
+        if (existing.userData.mergeSignature) disposeAuthoredGroup(existing);
       }
       cell.groups[lod] = group;
       cell.placed = true;
@@ -6064,9 +6392,15 @@ export class World {
     };
     interface Job { key: Key; lod: Lod; apply: () => Promise<void> }
     const runWave = async (name: string, jobs: Job[]): Promise<void> => {
+      deferBuildingRebuilds = true;
+      dirtyBuildingCells.clear();
       await Promise.all(jobs.map(async (job) => {
         const file = files[job.key][job.lod];
         if (!file) return;
+        if (typeof document !== "undefined") {
+          document.body.dataset.arcaAuthoredJob =
+            `${name}:${job.key}:${job.lod}:load`;
+        }
         try {
           const template = await loadAuthoredModel(file);
           templates.set(`${job.key}:${job.lod}`, template);
@@ -6077,10 +6411,50 @@ export class World {
           return;
         }
         await queueApply(async () => {
+          if (typeof document !== "undefined") {
+            document.body.dataset.arcaAuthoredJob =
+              `${name}:${job.key}:${job.lod}:apply`;
+          }
           await job.apply();
           syncPlaced();
         });
       }));
+      // One static merge per dirty building bin and LOD, with every
+      // variant template from this wave resident.
+      deferBuildingRebuilds = false;
+      const dirty = [...dirtyBuildingCells.entries()];
+      dirtyBuildingCells.clear();
+      for (const [dirtyIndex, [cell, lods]] of dirty.entries()) {
+        for (const lod of lods) {
+          // Wave 3 only lands building variant templates at LOD1.
+          // The resident super cell already covers every record via
+          // the family placeholder, and rebuilding every baked bin
+          // to swap distant facade variants starved authored final
+          // for minutes under software rendering. Near variant
+          // geometry still lands at LOD0 in waves 2 and 4.
+          if (name === "wave3" && lod === "lod1" && cell.groups[lod]) {
+            continue;
+          }
+          if (typeof document !== "undefined") {
+            document.body.dataset.arcaAuthoredJob =
+              `${name}:building-super:${lod}:flush:${dirtyIndex + 1}/${dirty.length}:` +
+              `${cell.sector}:${cell.list.length}`;
+          }
+          const flushStartedAt = performance.now();
+          await instantiateCell(cell, lod, cell.key);
+          const flushMs = performance.now() - flushStartedAt;
+          if (flushMs > 1000) {
+            console.info(
+              `[arca-gate] building super flush ${name} ${lod} ` +
+              `${dirtyIndex + 1}/${dirty.length} ${cell.sector} ` +
+              `${cell.list.length} records in ${Math.round(flushMs)}ms`
+            );
+          }
+        }
+      }
+      if (typeof document !== "undefined") {
+        document.body.dataset.arcaAuthoredJob = `${name}:done`;
+      }
       this.authoredProgress = name;
       syncPlaced();
       if (typeof document !== "undefined") {
@@ -6093,26 +6467,50 @@ export class World {
       );
     };
     const cellsFor = (keys: Key[], tiers: Tier[]): Cell[] =>
-      cells.filter((cell) => keys.includes(cell.key) && tiers.includes(cell.tier));
+      cells.filter((cell) => cell.tier === "building"
+        // Super cells hold several families plus props, so a wave job
+        // targets every super cell containing one of its records.
+        ? cell.list.some((record) => keys.includes(record.key) &&
+            (tiers.includes(record.tier) || tiers.includes(cell.tier)))
+        : keys.includes(cell.key) && tiers.includes(cell.tier));
     const applyTo = (targets: Cell[], lod: Lod, sourceKey: Key) => async (): Promise<void> => {
-      for (const cell of targets) await instantiateCell(cell, lod, sourceKey);
+      for (const [index, cell] of targets.entries()) {
+        if (typeof document !== "undefined") {
+          document.body.dataset.arcaAuthoredCell =
+            `${sourceKey}:${lod}:${index + 1}/${targets.length}:` +
+            `${cell.sector}:${cell.tier}:${cell.list.length}`;
+        }
+        await instantiateCell(cell, lod, sourceKey);
+      }
     };
     const treeA: Key[] = ["broadleaf", "pine", "palm"];
     const treeB: Key[] = ["broadleafB", "pineB", "palmB"];
     const groundA: Key[] = ["shrub", "grass", "groundcover"];
     const groundB: Key[] = ["shrubB", "grassB", "groundcoverB"];
-    const buildings: Key[] = ["warehouse", "village", "coffee", "keeper"];
+    const buildingPairs: Key[][] = [
+      ["warehouse", "warehouseB"],
+      ["village", "villageB", "villageC"],
+      ["coffee", "coffeeB", "coffeeC"],
+      ["keeper", "keeperB"]
+    ];
+    const buildings: Key[] = buildingPairs.map((pair) => pair[0]);
+    const buildingVariants: Key[] = buildingPairs.flatMap((pair) => pair.slice(1));
+    const priorityVariants: Key[] = ["coffeeB", "coffeeC", "villageB", "villageC"];
 
     // Wave 1: everything the gate frames lead with, at LOD1/single.
     // Variant B cells placeholder on the A template of the same species.
     await runWave("wave1", [
-      ...buildings.map((key): Job => ({
-        key, lod: "lod1",
-        apply: applyTo(cellsFor([key], ["building"]), "lod1", key)
+      ...buildingPairs.map((pair): Job => ({
+        key: pair[0], lod: "lod1",
+        apply: applyTo(cellsFor(pair, ["building"]), "lod1", pair[0])
       })),
       {
         key: "props", lod: "single",
-        apply: applyTo(cellsFor(["props"], ["ground"]), "single", "props")
+        apply: applyTo(cellsFor(["props", "propsB"], ["ground"]), "single", "props")
+      },
+      {
+        key: "coffeeShrub", lod: "single",
+        apply: applyTo(cellsFor(["coffeeShrub"], ["ground"]), "single", "coffeeShrub")
       },
       ...treeA.map((key, index): Job => ({
         key, lod: "lod1",
@@ -6121,12 +6519,25 @@ export class World {
       ...groundA.map((key, index): Job => ({
         key, lod: "single",
         apply: applyTo(cellsFor([key, groundB[index]], ["ground"]), "single", key)
+      })),
+      // Impostor backdrop loads in wave 1, while decoded texture
+      // residency is still low. Loading these small GLBs in wave 3,
+      // after the facade pack and LOD0 templates are resident,
+      // starved authored final under memory pressure.
+      ...treeA.map((key, index): Job => ({
+        key, lod: "impostor",
+        apply: applyTo(
+          cellsFor([key, treeB[index]], ["hero", "mid", "far"]), "impostor", key)
       }))
     ]);
     // Wave 2: near detail. Buildings and hero trees only; mid trees
     // never pay LOD0.
     await runWave("wave2", [
-      ...buildings.map((key): Job => ({
+      ...buildingPairs.map((pair): Job => ({
+        key: pair[0], lod: "lod0",
+        apply: applyTo(cellsFor(pair, ["building"]), "lod0", pair[0])
+      })),
+      ...priorityVariants.map((key): Job => ({
         key, lod: "lod0",
         apply: applyTo(cellsFor([key], ["building"]), "lod0", key)
       })),
@@ -6135,27 +6546,33 @@ export class World {
         apply: applyTo(cellsFor([key, treeB[index]], ["hero"]), "lod0", key)
       }))
     ]);
-    // Wave 3: far impostor backdrop for every tree cell, then variant
-    // B takes over its own LOD1 and ground single groups.
+    // Wave 3: far impostor backdrop for every tree cell plus far
+    // LOD1 from the resident family templates. Variant B LOD1 and
+    // ground single takeovers, building variant LOD1 and props B are
+    // not loaded here: mid, far and ground cells already ride the
+    // family template, hero variant cells already carry LOD0, and
+    // the building super cell covers every record through the family
+    // placeholder. Loading those extra GLBs before final only
+    // re-decoded shared textures under memory pressure and starved
+    // authored final for minutes. Near variant geometry still lands
+    // at LOD0 in wave 4, after final.
     await runWave("wave3", [
-      ...treeA.map((key, index): Job => ({
-        key, lod: "impostor",
-        apply: applyTo(
-          cellsFor([key, treeB[index]], ["hero", "mid", "far"]), "impostor", key)
-      })),
       ...treeA.map((key, index): Job => ({
         key, lod: "lod1",
         apply: applyTo(cellsFor([key, treeB[index]], ["far"]), "lod1", key)
-      })),
-      ...treeB.map((key): Job => ({
-        key, lod: "lod1",
-        apply: applyTo(cellsFor([key], ["hero", "mid", "far"]), "lod1", key)
-      })),
-      ...groundB.map((key): Job => ({
-        key, lod: "single",
-        apply: applyTo(cellsFor([key], ["ground"]), "single", key)
       }))
     ]);
+    // Playable final after wave 3: every record is placed, buildings and
+    // hero variant A are at LOD0, variant B hero cells are at LOD1.
+    // Wave 4 is refinement only (variant B LOD0 and impostors), so the
+    // loading gate and shot staging must not wait on it; on throttled
+    // CPUs its template merges starved the first frame for minutes.
+    this.authoredProgress = "final";
+    syncPlaced();
+    if (typeof document !== "undefined") {
+      document.body.dataset.arcaAuthoredFinalMs =
+        String(Math.round(performance.now() - loadStartedAt));
+    }
     // Wave 4: variant B near detail and its own impostors.
     await runWave("wave4", [
       ...treeB.map((key): Job => ({
@@ -6165,14 +6582,14 @@ export class World {
       ...treeB.map((key): Job => ({
         key, lod: "impostor",
         apply: applyTo(cellsFor([key], ["hero", "mid", "far"]), "impostor", key)
+      })),
+      ...buildingVariants.map((key): Job => ({
+        key, lod: "lod0",
+        apply: applyTo(cellsFor([key], ["building"]), "lod0", key)
       }))
     ]);
     this.authoredProgress = "final";
     syncPlaced();
-    if (typeof document !== "undefined") {
-      document.body.dataset.arcaAuthoredFinalMs =
-        String(Math.round(performance.now() - loadStartedAt));
-    }
     this.authoredGateGroup.userData.authoredAssetCount = this.authoredPlaced;
     this.authoredGateGroup.userData.authoredFailures = this.authoredFailures;
     console.info(
@@ -6397,10 +6814,14 @@ export class World {
     // authored cells past roughly 550 m are fog silhouettes the forest
     // carpet and ridges already carry. Drawing every chunk group and
     // cell inside 760 m was the High draw call ceiling.
-    this.nearRadius = clamp(this.drawDistance * 0.76, 190, 468);
+    // Vegetation chunk rings: near detail past about 340 m is
+    // unreadable at chase distance and kept whole 172 m chunks of
+    // old planting submitting beside the authored corridor. Far
+    // impostor chunks carry that backdrop at silhouette cost.
+    this.nearRadius = clamp(this.drawDistance * 0.48, 190, 320);
     this.farRadius = Math.min(this.drawDistance, 560) + 70;
-    this.propsRadius = Math.min(this.drawDistance, 580) + 85;
-    this.grassRadius = Math.min(560, this.drawDistance * 0.55);
+    this.propsRadius = Math.min(this.drawDistance, 520) + 60;
+    this.grassRadius = Math.min(300, this.drawDistance * 0.38);
     this.shadowDistance = quality.shadowDistance;
     if (this.sun.shadow.mapSize.x !== quality.shadowMap) {
       this.sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
@@ -6426,6 +6847,9 @@ export class World {
         texture.needsUpdate = true;
       }
     }
+    // Authored GLB maps follow the same tier value instead of forcing
+    // anisotropy 8 on Low and Medium.
+    setAuthoredAnisotropy(desiredAnisotropy);
     // Alpha to coverage smooths cutout edges on Medium and High where MSAA
     // is affordable. Low keeps plain alpha test and shorter draw distance,
     // shadow and grass scales from the profile.
@@ -6458,8 +6882,16 @@ export class World {
     this.cliffMaterial.envMapIntensity = 0.24 + reflectionTier * 0.05;
     this.facadeMaterial.envMapIntensity = 0.17 + reflectionTier * 0.05;
     this.roofMaterial.envMapIntensity = 0.21 + reflectionTier * 0.06;
-    this.fog.near = this.drawDistance * 0.84;
-    this.fog.far = clamp(this.drawDistance * 2.55, 900, 2650);
+    // Aerial depth inside the frame, not beyond it. The old near
+    // at 0.84 of draw distance put High fog start at 638 m, past
+    // every hill the gate frames show, so near and far saturated
+    // alike. Near now starts just past the authored corridor and
+    // far completes inside the backdrop, per tier through draw
+    // distance: High about 266 to 1102 m, Ultra 368 to 1523 m,
+    // Medium 182 to 754 m, Low 105 to 435 m. Sea fog follows the
+    // same values below so water and land haze agree at the coast.
+    this.fog.near = this.drawDistance * 0.18;
+    this.fog.far = clamp(this.drawDistance * 1.3, 520, 1500);
     this.seaUniforms.uFogNear.value = this.fog.near;
     this.seaUniforms.uFogFar.value = this.fog.far;
   }
@@ -6467,13 +6899,18 @@ export class World {
   update(elapsed: number, focus: THREE.Vector3, camera?: THREE.Camera): void {
     this.windUniform.value = elapsed;
     updateAuthoredWind(elapsed);
+    if (this.branchVegetation) {
+      const camPos = camera ? camera.position : focus;
+      this.branchVegetation.update(elapsed, camPos);
+    }
+    if (this.roadRelief) this.roadRelief.update(1 / 60);
     // Authored LOD cells: hero LOD0 only inside the near ring, mid
     // trees cap at LOD1, backdrop rows are impostors, buildings hold
     // LOD1 to the draw horizon, ground layer radii shrink on Low.
     {
       const q = this.qualityName;
-      const heroDist = q === "ultra" ? 50 : q === "high" ? 36 : q === "medium" ? 22 : 0;
-      const midDist = q === "ultra" ? 198 : q === "high" ? 136 : q === "medium" ? 116 : 98;
+      const heroDist = q === "ultra" ? 46 : q === "high" ? 24 : q === "medium" ? 20 : 0;
+      const midDist = q === "ultra" ? 180 : q === "high" ? 104 : q === "medium" ? 104 : 92;
       const farDist = Math.min(this.drawDistance, 540) + 130;
       const buildingLod0 = q === "ultra" ? 84 : q === "high" ? 52 : q === "medium" ? 42 : 0;
       const buildingFar = Math.min(this.drawDistance, 580) + 220;
@@ -6482,11 +6919,31 @@ export class World {
       // 5.6k, so drawing ground cells past these ranges was a triangle
       // sink for detail no chase camera can resolve. Near density is
       // unchanged, the canopy wall behind carries the distance read.
-      const groundLimit = (kind: string): number =>
-        (kind.startsWith("grass") ? 26 : kind.startsWith("groundcover") ? 36
-          : kind.startsWith("shrub") ? 40 : 240) * groundFactor;
+      const groundLimit = (kind: string, sector: string): number => {
+        // Coffee ground cells tighten further: branch coffee mounds
+        // and the brutal grass field carry the same tread read past
+        // these ranges, authored ground instances were the triangle
+        // sink dragging whole 87 m bins into the frame.
+        const coffeeScale = sector === "coffee" ? 0.78 : 1;
+        return (kind.startsWith("grass") ? 26 : kind.startsWith("groundcover") ? 36
+          : kind.startsWith("shrub") || kind === "coffeeShrub" ? 40 : 240)
+          * groundFactor * coffeeScale;
+      };
       for (const cell of this.authoredCells) {
-        const d = cell.center.distanceTo(focus) - cell.radius;
+        // Capped radius: subtracting the full cell radius (up to
+        // about 90 m on far bins) kept far rows on LOD1 and hero
+        // rows on LOD0 far past their readable range. The cap keeps
+        // the nearest instances honest without dragging the bin.
+        // Building cap stays at 20 m on purpose: a super cell center
+        // sits between farmhouses, and a larger cap pulled the whole
+        // coffee bin onto LOD0, about 77k extra triangles for detail
+        // past the LOD0 ring. Mid and far caps rise with their wider
+        // bins so near rows keep their honest LOD.
+        const radiusCap = cell.tier === "far" ? 36
+          : cell.tier === "mid" ? 27
+          : cell.tier === "building" ? 20 : 18;
+        const d = cell.center.distanceTo(focus) -
+          Math.min(cell.radius, radiusCap);
         const g = cell.groups;
         // Progressive loading fallback: the best resident LOD wins, so a
         // hero cell shows LOD1 (then impostor) until LOD0 lands instead
@@ -6508,7 +6965,7 @@ export class World {
           // camera reach stop replaying into the shadow map. The
           // shadow camera half extent is shadowDistance times 0.62, so
           // 0.95 keeps every caster that can land in frame.
-          const castOn = d < this.shadowDistance * 0.95;
+          const castOn = d < Math.min(this.shadowDistance * 0.68, 150);
           for (const lod of want) {
             const group = g[lod];
             if (!group?.visible) continue;
@@ -6532,7 +6989,7 @@ export class World {
         } else if (cell.tier === "far") {
           // Near fallback: far cells around a bend can sit 40 m from
           // the camera, where the impostor silhouette is a rectangle.
-          if (d < 96) pick(["lod1", "impostor"]);
+          if (d < 54) pick(["lod1", "impostor"]);
           else if (d < farDist + 190) pick(["impostor", "lod1"]);
           else pick([]);
         } else if (cell.tier === "building") {
@@ -6545,7 +7002,7 @@ export class World {
           // for a 34 m grass limit. 0.72 keeps the nearest instances in
           // range while the far half of the bin culls on time.
           const dGround = cell.center.distanceTo(focus) - cell.radius * 0.72;
-          g.single.visible = dGround < groundLimit(cell.kind);
+          g.single.visible = dGround < groundLimit(cell.kind, cell.sector);
         }
       }
     }

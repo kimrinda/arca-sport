@@ -1,0 +1,664 @@
+{
+ "pack": "desktop-v3 buildings facade PBR",
+ "generator": "tools/generate_facade_textures.py",
+ "orm": "R occlusion, G roughness, B metalness",
+ "files": [
+  {
+   "file": "brick-b-color.webp",
+   "role": "color variant",
+   "material": "brick-b",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 467322,
+   "sha256": "635110c1e3f9235ab784a82c298146f089a8e46b2ac1ca8b3b53f64ef3fb8317",
+   "sourceArchive": "brick-*.webp",
+   "sourceAsset": "brick_wall_001",
+   "sourceUrl": "https://polyhaven.com/a/brick_wall_001",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Variant grade and weathering seed over the base capture, shares base normal and ORM"
+  },
+  {
+   "file": "brick-color.webp",
+   "role": "color",
+   "material": "brick",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 492648,
+   "sha256": "e26042e261288e6ba4c7d427d74de457be7a64bc3600e074aa1d9d5c626c49f5",
+   "sourceArchive": "brick-*.webp",
+   "sourceAsset": "brick_wall_001",
+   "sourceUrl": "https://polyhaven.com/a/brick_wall_001",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 capture graded to palette mean, AO baked, original streak and damp weathering, period aligned to geometry"
+  },
+  {
+   "file": "brick-normal.webp",
+   "role": "normal",
+   "material": "brick",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 302374,
+   "sha256": "b7d6c66545e01bacdceabd8fe8e1fec3b62569ece5707adc11372ad878ea3316",
+   "sourceArchive": "brick-*.webp",
+   "sourceAsset": "brick_wall_001",
+   "sourceUrl": "https://polyhaven.com/a/brick_wall_001",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 OpenGL normal, period aligned, resized"
+  },
+  {
+   "file": "brick-orm.webp",
+   "role": "orm",
+   "material": "brick",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 57612,
+   "sha256": "57a032d412151f77ca8c3f8c194a4288cfe0f2ab5d437190bc373fe86b45acec",
+   "sourceArchive": "brick-*.webp",
+   "sourceAsset": "brick_wall_001",
+   "sourceUrl": "https://polyhaven.com/a/brick_wall_001",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Packed from CC0 AO and roughness, authored metalness"
+  },
+  {
+   "file": "concrete-color.webp",
+   "role": "color",
+   "material": "concrete",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 185206,
+   "sha256": "b49dd45b0ed4aa413ef257c0a1a39902f41726ac28f1db1761d4218c37f65a38",
+   "sourceArchive": "concrete-*.webp",
+   "sourceAsset": "concrete_floor_worn_001",
+   "sourceUrl": "https://polyhaven.com/a/concrete_floor_worn_001",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 capture graded to palette mean, AO baked, original streak and damp weathering, period aligned to geometry"
+  },
+  {
+   "file": "concrete-normal.webp",
+   "role": "normal",
+   "material": "concrete",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 80402,
+   "sha256": "4285b0736a5ece65ec315ce3bfc3982b801bfa3e4faf2b8f10898a1826685e4b",
+   "sourceArchive": "concrete-*.webp",
+   "sourceAsset": "concrete_floor_worn_001",
+   "sourceUrl": "https://polyhaven.com/a/concrete_floor_worn_001",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 OpenGL normal, period aligned, resized"
+  },
+  {
+   "file": "concrete-orm.webp",
+   "role": "orm",
+   "material": "concrete",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 33700,
+   "sha256": "1487ce4327317eb529515007450637eba0853921e81594df4c6f02157ef8ec4d",
+   "sourceArchive": "concrete-*.webp",
+   "sourceAsset": "concrete_floor_worn_001",
+   "sourceUrl": "https://polyhaven.com/a/concrete_floor_worn_001",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Packed from CC0 AO and roughness, authored metalness"
+  },
+  {
+   "file": "door-color.webp",
+   "role": "color",
+   "material": "door",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 151602,
+   "sha256": "479772f6612607b3ce5af918f87e653ce68f13ef2c1ef8f85331ee28cc0471e2",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 capture graded to palette mean, AO baked, original streak and damp weathering, period aligned to geometry"
+  },
+  {
+   "file": "door-normal.webp",
+   "role": "normal",
+   "material": "door",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 143806,
+   "sha256": "93ff3b58ce3613c21663459a64a735f5705ef017399a0e04d10d5fdd5ee6dfd3",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 OpenGL normal, period aligned, resized"
+  },
+  {
+   "file": "door-orm.webp",
+   "role": "orm",
+   "material": "door",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 25734,
+   "sha256": "ac6893fb6eb7fc47407830723438038384b04ea475e19331045993375e525321",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Packed from CC0 AO and roughness, authored metalness"
+  },
+  {
+   "file": "metal-color.webp",
+   "role": "color",
+   "material": "metal",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 251796,
+   "sha256": "5c2b82d26646dbf5e11b6b55139204730cbc07dd8412b2e3fdf1e2ec4dab972e",
+   "sourceArchive": "rust-metal-*.webp",
+   "sourceAsset": "rusty_metal_04",
+   "sourceUrl": "https://polyhaven.com/a/rusty_metal_04",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 capture graded to palette mean, AO baked, original streak and damp weathering, period aligned to geometry"
+  },
+  {
+   "file": "metal-normal.webp",
+   "role": "normal",
+   "material": "metal",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 224594,
+   "sha256": "2db085da26057447a9da0f1978547921fa35fb1b231835538b0d2e3df8383e2b",
+   "sourceArchive": "rust-metal-*.webp",
+   "sourceAsset": "rusty_metal_04",
+   "sourceUrl": "https://polyhaven.com/a/rusty_metal_04",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 OpenGL normal, period aligned, resized"
+  },
+  {
+   "file": "metal-orm.webp",
+   "role": "orm",
+   "material": "metal",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 71344,
+   "sha256": "50ea4082c207d6e2b4a77084816275317b7c3667e9256f145f57eb50fcf29b77",
+   "sourceArchive": "rust-metal-*.webp",
+   "sourceAsset": "rusty_metal_04",
+   "sourceUrl": "https://polyhaven.com/a/rusty_metal_04",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Packed from CC0 AO and roughness, authored metalness"
+  },
+  {
+   "file": "metal-roof-b-color.webp",
+   "role": "color variant",
+   "material": "metal-roof-b",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 259806,
+   "sha256": "12df692cb4d82fbb6f22bcb4e75a9bb10ff768f066ec91c69bb8f81f903803bd",
+   "sourceArchive": "roof-metal-*.webp",
+   "sourceAsset": "corrugated_iron_02",
+   "sourceUrl": "https://polyhaven.com/a/corrugated_iron_02",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Variant grade and weathering seed over the base capture, shares base normal and ORM"
+  },
+  {
+   "file": "metal-roof-color.webp",
+   "role": "color",
+   "material": "metal-roof",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 195680,
+   "sha256": "69c08c2b1bffdb81bfa60dd9eb2408e730cb14dd4d00044298767ec5ef71475a",
+   "sourceArchive": "roof-metal-*.webp",
+   "sourceAsset": "corrugated_iron_02",
+   "sourceUrl": "https://polyhaven.com/a/corrugated_iron_02",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 capture graded to palette mean, AO baked, original streak and damp weathering, period aligned to geometry"
+  },
+  {
+   "file": "metal-roof-normal.webp",
+   "role": "normal",
+   "material": "metal-roof",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 92738,
+   "sha256": "3737c6381b51c73b0127e5b83c0b7c11ec1854779926192b3734250b92699e91",
+   "sourceArchive": "roof-metal-*.webp",
+   "sourceAsset": "corrugated_iron_02",
+   "sourceUrl": "https://polyhaven.com/a/corrugated_iron_02",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 OpenGL normal, period aligned, resized"
+  },
+  {
+   "file": "metal-roof-orm.webp",
+   "role": "orm",
+   "material": "metal-roof",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 61910,
+   "sha256": "272a94a2a0bec5a55d11681ca9790fc2db52434a0e7c68cce3ab0c0f9ede5cdc",
+   "sourceArchive": "roof-metal-*.webp",
+   "sourceAsset": "corrugated_iron_02",
+   "sourceUrl": "https://polyhaven.com/a/corrugated_iron_02",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Packed from CC0 AO and roughness, authored metalness"
+  },
+  {
+   "file": "paint-color.webp",
+   "role": "color",
+   "material": "paint",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 172256,
+   "sha256": "db7f0af0a7f236f5b7e83e9de969c5ef2ec072b6726bb28fccc4e78609dfa80e",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 capture graded to palette mean, AO baked, original streak and damp weathering, period aligned to geometry"
+  },
+  {
+   "file": "paint-normal.webp",
+   "role": "normal",
+   "material": "paint",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 129884,
+   "sha256": "2d5566e2cc2492daac0716d80870e2012858765b0d4615906d9edd8cf1eb8ee7",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 OpenGL normal, period aligned, resized"
+  },
+  {
+   "file": "paint-orm.webp",
+   "role": "orm",
+   "material": "paint",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 28146,
+   "sha256": "04ca8605a59f3092ddb7ff92423ab9566f960194edd7414f54751b93b475b14d",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Packed from CC0 AO and roughness, authored metalness"
+  },
+  {
+   "file": "plaster-b-color.webp",
+   "role": "color variant",
+   "material": "plaster-b",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 633434,
+   "sha256": "cc377c49997161f5a0d4205c247fa4c6fc1c77682d52b4aaeebcecc4ffa1d5d3",
+   "sourceArchive": "plaster-*.webp",
+   "sourceAsset": "painted_plaster_wall",
+   "sourceUrl": "https://polyhaven.com/a/painted_plaster_wall",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Variant grade and weathering seed over the base capture, shares base normal and ORM"
+  },
+  {
+   "file": "plaster-c-color.webp",
+   "role": "color variant",
+   "material": "plaster-c",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 640534,
+   "sha256": "bb9c734dc8cb3b42cdbb3e8206bc5a6473d741e4e2398af07f9b9dd41469a2fa",
+   "sourceArchive": "plaster-*.webp",
+   "sourceAsset": "painted_plaster_wall",
+   "sourceUrl": "https://polyhaven.com/a/painted_plaster_wall",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Variant grade and weathering seed over the base capture, shares base normal and ORM"
+  },
+  {
+   "file": "plaster-color.webp",
+   "role": "color",
+   "material": "plaster",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 595092,
+   "sha256": "7f64e34591c927b4f6a197f350c27833396b3f6fbcde1113a693ddd517b6962d",
+   "sourceArchive": "plaster-*.webp",
+   "sourceAsset": "painted_plaster_wall",
+   "sourceUrl": "https://polyhaven.com/a/painted_plaster_wall",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 capture graded to palette mean, AO baked, original streak and damp weathering, period aligned to geometry"
+  },
+  {
+   "file": "plaster-normal.webp",
+   "role": "normal",
+   "material": "plaster",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 255368,
+   "sha256": "a3682cf937c21acbdbf76dde0e3470abcd27d2246e82b02567c077f06fcc9477",
+   "sourceArchive": "plaster-*.webp",
+   "sourceAsset": "painted_plaster_wall",
+   "sourceUrl": "https://polyhaven.com/a/painted_plaster_wall",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 OpenGL normal, period aligned, resized"
+  },
+  {
+   "file": "plaster-orm.webp",
+   "role": "orm",
+   "material": "plaster",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 16500,
+   "sha256": "6e0751a5b900adfc0b3b4489f59eba1187aa2876347066bff45346ccd73687b8",
+   "sourceArchive": "plaster-*.webp",
+   "sourceAsset": "painted_plaster_wall",
+   "sourceUrl": "https://polyhaven.com/a/painted_plaster_wall",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Packed from CC0 AO and roughness, authored metalness"
+  },
+  {
+   "file": "roof-tile-b-color.webp",
+   "role": "color variant",
+   "material": "roof-tile-b",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 423738,
+   "sha256": "9180dc33ff54a2759725ba586b7b07915ed95592f1bf919df847283986b315ef",
+   "sourceArchive": "roof-clay-*.webp",
+   "sourceAsset": "clay_roof_tiles_02",
+   "sourceUrl": "https://polyhaven.com/a/clay_roof_tiles_02",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Variant grade and weathering seed over the base capture, shares base normal and ORM"
+  },
+  {
+   "file": "roof-tile-color.webp",
+   "role": "color",
+   "material": "roof-tile",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 417266,
+   "sha256": "ddf62e05b691a12dcc0c31f9a0524ca5ddca2bd978d4168513907fcaa7047a72",
+   "sourceArchive": "roof-clay-*.webp",
+   "sourceAsset": "clay_roof_tiles_02",
+   "sourceUrl": "https://polyhaven.com/a/clay_roof_tiles_02",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 capture graded to palette mean, AO baked, original streak and damp weathering, period aligned to geometry"
+  },
+  {
+   "file": "roof-tile-normal.webp",
+   "role": "normal",
+   "material": "roof-tile",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 531828,
+   "sha256": "0b41b28d27f7ed60a187b82749c51d1c2399da9aad7bcc6718395637db12a4f2",
+   "sourceArchive": "roof-clay-*.webp",
+   "sourceAsset": "clay_roof_tiles_02",
+   "sourceUrl": "https://polyhaven.com/a/clay_roof_tiles_02",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 OpenGL normal, period aligned, resized"
+  },
+  {
+   "file": "roof-tile-orm.webp",
+   "role": "orm",
+   "material": "roof-tile",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 41714,
+   "sha256": "7fe9becfdbe4daca5e6a4483f3121c8232e127476ac0f164bc70d68b46c7e1ef",
+   "sourceArchive": "roof-clay-*.webp",
+   "sourceAsset": "clay_roof_tiles_02",
+   "sourceUrl": "https://polyhaven.com/a/clay_roof_tiles_02",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Packed from CC0 AO and roughness, authored metalness"
+  },
+  {
+   "file": "siding-b-color.webp",
+   "role": "color variant",
+   "material": "siding-b",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 273604,
+   "sha256": "642d0c33a026c12d4e5401e12b3f608f778e709c91de2edf4b9b11eae1f47b8d",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Variant grade and weathering seed over the base capture, shares base normal and ORM"
+  },
+  {
+   "file": "siding-c-color.webp",
+   "role": "color variant",
+   "material": "siding-c",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 224900,
+   "sha256": "f3194e63398233ac9ab998fcfdc34afe796b969e3b499a3e7e3288ae92ab1ee2",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Variant grade and weathering seed over the base capture, shares base normal and ORM"
+  },
+  {
+   "file": "siding-color.webp",
+   "role": "color",
+   "material": "siding",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 208960,
+   "sha256": "165af698091b74740ca47ce271962dc214a92d2d86ac2891fb4e51d97a43c73a",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 capture graded to palette mean, AO baked, original streak and damp weathering, period aligned to geometry"
+  },
+  {
+   "file": "siding-normal.webp",
+   "role": "normal",
+   "material": "siding",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 570834,
+   "sha256": "c9f8ca950c3e92ca938e89ec031224ad209a98b515e5c5e56c6a9f97592486a4",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 OpenGL normal, period aligned, resized"
+  },
+  {
+   "file": "siding-orm.webp",
+   "role": "orm",
+   "material": "siding",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 28146,
+   "sha256": "04ca8605a59f3092ddb7ff92423ab9566f960194edd7414f54751b93b475b14d",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Packed from CC0 AO and roughness, authored metalness"
+  },
+  {
+   "file": "stone-b-color.webp",
+   "role": "color variant",
+   "material": "stone-b",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 409224,
+   "sha256": "1af0e844d9111a87ab130e4162a0031c9b347784ea0ccea8954f5bb22a83a4b8",
+   "sourceArchive": "stone-wall-*.webp",
+   "sourceAsset": "stone_wall",
+   "sourceUrl": "https://polyhaven.com/a/stone_wall",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Variant grade and weathering seed over the base capture, shares base normal and ORM"
+  },
+  {
+   "file": "stone-color.webp",
+   "role": "color",
+   "material": "stone",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 374952,
+   "sha256": "b5af68e7f47b77c632a1fc7ebc261ce992e1067a17e654ee09a13c67ffe160c2",
+   "sourceArchive": "stone-wall-*.webp",
+   "sourceAsset": "stone_wall",
+   "sourceUrl": "https://polyhaven.com/a/stone_wall",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 capture graded to palette mean, AO baked, original streak and damp weathering, period aligned to geometry"
+  },
+  {
+   "file": "stone-normal.webp",
+   "role": "normal",
+   "material": "stone",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 381836,
+   "sha256": "d1dc1e74b22de4a05debc5e77b7e45c9d2d139e035eb7d163c50b940a8f663f8",
+   "sourceArchive": "stone-wall-*.webp",
+   "sourceAsset": "stone_wall",
+   "sourceUrl": "https://polyhaven.com/a/stone_wall",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 OpenGL normal, period aligned, resized"
+  },
+  {
+   "file": "stone-orm.webp",
+   "role": "orm",
+   "material": "stone",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 81794,
+   "sha256": "02d2049cff992150ec473b940657083c01f5a840dda3af02556eb979ec864e83",
+   "sourceArchive": "stone-wall-*.webp",
+   "sourceAsset": "stone_wall",
+   "sourceUrl": "https://polyhaven.com/a/stone_wall",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Packed from CC0 AO and roughness, authored metalness"
+  },
+  {
+   "file": "timber-color.webp",
+   "role": "color",
+   "material": "timber",
+   "dimensions": [
+    2048,
+    2048
+   ],
+   "bytes": 190498,
+   "sha256": "0c34731cba4c084014479a6c28881b25a1af4620a3b68a60fe1219da5f5e5c28",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 capture graded to palette mean, AO baked, original streak and damp weathering, period aligned to geometry"
+  },
+  {
+   "file": "timber-normal.webp",
+   "role": "normal",
+   "material": "timber",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 129884,
+   "sha256": "2d5566e2cc2492daac0716d80870e2012858765b0d4615906d9edd8cf1eb8ee7",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "CC0 OpenGL normal, period aligned, resized"
+  },
+  {
+   "file": "timber-orm.webp",
+   "role": "orm",
+   "material": "timber",
+   "dimensions": [
+    1024,
+    1024
+   ],
+   "bytes": 28146,
+   "sha256": "04ca8605a59f3092ddb7ff92423ab9566f960194edd7414f54751b93b475b14d",
+   "sourceArchive": "wood-planks-*.webp",
+   "sourceAsset": "wooden_planks",
+   "sourceUrl": "https://polyhaven.com/a/wooden_planks",
+   "licence": "CC0 1.0 Universal",
+   "processing": "Packed from CC0 AO and roughness, authored metalness"
+  }
+ ],
+ "totalBytes": 9886812
+}

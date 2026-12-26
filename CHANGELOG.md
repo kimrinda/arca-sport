@@ -2,6 +2,40 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.5.0] - 2026-12-26
+
+Feel rebuild. The chase camera, steering, pedals, engine sound, paint,
+and frame cost were reworked around what driving feels like, on top of
+the 0.4.0 authored presentation. Desktop browsers remain the target.
+
+### Changed
+
+- Anchored chase camera: distance and field of view grow only slightly
+  with speed and the rig no longer lags behind the car under throttle,
+  so the car stays large at top speed and in drift.
+- Steering rack turns in faster with a calmer high speed lock, and
+  pedal, brake, handbrake, boost, and shift cuts now ramp inside the
+  simulation. Braking distances shorten, shift cuts dip instead of
+  dropping drive, and lift off rotates the car gently.
+- Kaze GT nose and rear rebuilt in Blender: fuller nose volume, grille
+  cavity with slats and frame, projector headlights with a daytime
+  running light blade, wider tail light blade, ducktail, diffuser, and
+  a deeper Crimson Gale paint that stays red in sun and shade.
+- Synthesized engine rebuilt with harmonic load layers, firing pulse,
+  overrun burble, afterfire, turbo spool and flutter, shift cut and
+  linkage sounds, separate tire squeal and scrub, wind, and road rumble,
+  balanced through a glue compressor and limiter.
+- Deeper sky and fog color, contact shadows sit tighter, High uses
+  2x MSAA with SMAA, shadow proxies are decimated to shadow texel scale,
+  and the quality governor reacts sooner. Coffee sector triangles drop
+  below 2.9 million at High.
+
+### Known limits
+
+- Stylized rather than photoreal, only the Kaze GT has the authored
+  hero model, the download is about 91 MB, and desktop frame rate and
+  handling feel are still being playtested on real hardware.
+
 ## [0.4.0] - 2026-12-26
 
 Desktop alpha. The presentation budget moves from the 0.3.0 fidelity

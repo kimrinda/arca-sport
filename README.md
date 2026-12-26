@@ -5,10 +5,10 @@ volcanic circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.4.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.5.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
-hardware and touch devices. The full game download is about 86
+hardware and touch devices. The full game download is about 91
 MB. Textures and authored models stream in progressively over canvas and
 procedural fallbacks, so the garage appears before every asset has
 arrived, but a fast connection helps on first load.
@@ -96,7 +96,7 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.4.0 moves the presentation to a desktop budget. The Kaze GT,
+Version 0.5.0 keeps the desktop budget and rebuilds how the car feels: anchored chase camera that stays with the car under throttle, faster steering rack, pedal and brake ramps inside the simulation, shallow shift cuts, a deeper Crimson Gale paint with a rebuilt Kaze GT nose and rear, a rebalanced synthesized engine, and a leaner shadow and post path. The Kaze GT,
 vegetation species, and building kit are authored models made for this
 project in Blender and shipped as GLB levels of detail with impostors.
 The harbor, coffee highland, spawn, and lighthouse hairpin sectors carry
@@ -167,7 +167,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.4.0 is a desktop alpha, not a clean alpha. Known limits: the
+Version 0.5.0 is a desktop alpha, not a clean alpha. Known limits: the
 download is large for a browser game, first load streams tens of megabytes
 of textures and models, startup world construction can pause briefly on
 slower machines, the authored presentation covers the harbor, coffee,

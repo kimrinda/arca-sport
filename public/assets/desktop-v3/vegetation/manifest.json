@@ -1,0 +1,504 @@
+{
+  "pack": "desktop-v3 vegetation photographic leaf clusters",
+  "generatedBy": "tools/generate_leaf_textures.py",
+  "method": "Photographic CC0 leaf, sprig and fern sprites extracted as connected alpha components, cleaned of atlas shards, scattered in depth layers along authored branchlet fans with twig stems, sky holes, faded margin band and alpha bled RGB. Grade is darker and less saturated than the raw atlases so far canopy cannot read as a bright flat mass.",
+  "convention": "Spray tiles: base bottom centre, growth to top, uv v base 0 to tip 1 for wind weight.",
+  "sources": {
+    "canopy-broadleaf-alpha.webp": {
+      "provider": "Poly Haven",
+      "assetId": "island_tree_02",
+      "sourceUrl": "https://polyhaven.com/a/island_tree_02",
+      "licence": "CC0 1.0 Universal"
+    },
+    "leaf-single-alpha.webp": {
+      "provider": "ambientCG",
+      "assetId": "Leaf001",
+      "sourceUrl": "https://ambientcg.com/view?id=Leaf001",
+      "licence": "CC0 1.0 Universal"
+    },
+    "conifer-twig-alpha.webp": {
+      "provider": "Poly Haven",
+      "assetId": "fir_tree_01",
+      "sourceUrl": "https://polyhaven.com/a/fir_tree_01",
+      "licence": "CC0 1.0 Universal"
+    },
+    "fern-alpha.webp": {
+      "provider": "Poly Haven",
+      "assetId": "fern_02",
+      "sourceUrl": "https://polyhaven.com/a/fern_02",
+      "licence": "CC0 1.0 Universal"
+    },
+    "shrub-alpha.webp": {
+      "provider": "Poly Haven",
+      "assetId": "shrub_01",
+      "sourceUrl": "https://polyhaven.com/a/shrub_01",
+      "licence": "CC0 1.0 Universal"
+    },
+    "bark-pine-color.webp": {
+      "provider": "Poly Haven",
+      "assetId": "pine_bark",
+      "sourceUrl": "https://polyhaven.com/a/pine_bark",
+      "licence": "CC0 1.0 Universal"
+    },
+    "bark-pine-normal.webp": {
+      "provider": "Poly Haven",
+      "assetId": "pine_bark",
+      "sourceUrl": "https://polyhaven.com/a/pine_bark",
+      "licence": "CC0 1.0 Universal"
+    },
+    "bark-palm-color.webp": {
+      "provider": "Poly Haven",
+      "assetId": "palm_tree_bark",
+      "sourceUrl": "https://polyhaven.com/a/palm_tree_bark",
+      "licence": "CC0 1.0 Universal"
+    },
+    "bark-palm-normal.webp": {
+      "provider": "Poly Haven",
+      "assetId": "palm_tree_bark",
+      "sourceUrl": "https://polyhaven.com/a/palm_tree_bark",
+      "licence": "CC0 1.0 Universal"
+    }
+  },
+  "atlasTiles": [
+    {
+      "index": 0,
+      "name": "leaf-broadleaf-cluster",
+      "uvRect": [
+        0.0,
+        0.75,
+        0.25,
+        1.0
+      ],
+      "pixelRect": [
+        0,
+        0,
+        512,
+        512
+      ]
+    },
+    {
+      "index": 1,
+      "name": "leaf-broadleaf-cluster-b",
+      "uvRect": [
+        0.25,
+        0.75,
+        0.5,
+        1.0
+      ],
+      "pixelRect": [
+        512,
+        0,
+        1024,
+        512
+      ]
+    },
+    {
+      "index": 2,
+      "name": "leaf-pine-sprig",
+      "uvRect": [
+        0.5,
+        0.75,
+        0.75,
+        1.0
+      ],
+      "pixelRect": [
+        1024,
+        0,
+        1536,
+        512
+      ]
+    },
+    {
+      "index": 3,
+      "name": "leaf-palm-frond",
+      "uvRect": [
+        0.75,
+        0.75,
+        1.0,
+        1.0
+      ],
+      "pixelRect": [
+        1536,
+        0,
+        2048,
+        512
+      ]
+    },
+    {
+      "index": 4,
+      "name": "leaf-coffee-cluster",
+      "uvRect": [
+        0.0,
+        0.5,
+        0.25,
+        0.75
+      ],
+      "pixelRect": [
+        0,
+        512,
+        512,
+        1024
+      ]
+    },
+    {
+      "index": 5,
+      "name": "leaf-shrub-cluster",
+      "uvRect": [
+        0.25,
+        0.5,
+        0.5,
+        0.75
+      ],
+      "pixelRect": [
+        512,
+        512,
+        1024,
+        1024
+      ]
+    },
+    {
+      "index": 6,
+      "name": "impostor-broadleaf",
+      "uvRect": [
+        0.5,
+        0.5,
+        0.75,
+        0.75
+      ],
+      "pixelRect": [
+        1024,
+        512,
+        1536,
+        1024
+      ]
+    },
+    {
+      "index": 7,
+      "name": "impostor-pine",
+      "uvRect": [
+        0.75,
+        0.5,
+        1.0,
+        0.75
+      ],
+      "pixelRect": [
+        1536,
+        512,
+        2048,
+        1024
+      ]
+    },
+    {
+      "index": 8,
+      "name": "impostor-palm",
+      "uvRect": [
+        0.0,
+        0.25,
+        0.25,
+        0.5
+      ],
+      "pixelRect": [
+        0,
+        1024,
+        512,
+        1536
+      ]
+    },
+    {
+      "index": 9,
+      "name": "impostor-broadleaf-b",
+      "uvRect": [
+        0.25,
+        0.25,
+        0.5,
+        0.5
+      ],
+      "pixelRect": [
+        512,
+        1024,
+        1024,
+        1536
+      ]
+    },
+    {
+      "index": 10,
+      "name": "leaf-broadleaf-cluster",
+      "uvRect": [
+        0.5,
+        0.25,
+        0.75,
+        0.5
+      ],
+      "pixelRect": [
+        1024,
+        1024,
+        1536,
+        1536
+      ]
+    },
+    {
+      "index": 11,
+      "name": "leaf-pine-sprig",
+      "uvRect": [
+        0.75,
+        0.25,
+        1.0,
+        0.5
+      ],
+      "pixelRect": [
+        1536,
+        1024,
+        2048,
+        1536
+      ]
+    },
+    {
+      "index": 12,
+      "name": "leaf-coffee-cluster",
+      "uvRect": [
+        0.0,
+        0.0,
+        0.25,
+        0.25
+      ],
+      "pixelRect": [
+        0,
+        1536,
+        512,
+        2048
+      ]
+    },
+    {
+      "index": 13,
+      "name": "leaf-broadleaf-cluster-b",
+      "uvRect": [
+        0.25,
+        0.0,
+        0.5,
+        0.25
+      ],
+      "pixelRect": [
+        512,
+        1536,
+        1024,
+        2048
+      ]
+    },
+    {
+      "index": 14,
+      "name": "leaf-shrub-cluster",
+      "uvRect": [
+        0.5,
+        0.0,
+        0.75,
+        0.25
+      ],
+      "pixelRect": [
+        1024,
+        1536,
+        1536,
+        2048
+      ]
+    },
+    {
+      "index": 15,
+      "name": "leaf-palm-frond",
+      "uvRect": [
+        0.75,
+        0.0,
+        1.0,
+        0.25
+      ],
+      "pixelRect": [
+        1536,
+        1536,
+        2048,
+        2048
+      ]
+    }
+  ],
+  "files": [
+    {
+      "file": "leaf-broadleaf-cluster.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 242818,
+      "sha256": "0a776e5fc8773aa05f99cc0eab6bd7653616d54260587a27d7c4fc2460bc8c08",
+      "coverage": 0.471,
+      "meanRgb": [
+        0.29,
+        0.358,
+        0.103
+      ],
+      "meanLuminance": 0.25
+    },
+    {
+      "file": "leaf-broadleaf-cluster-b.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 229116,
+      "sha256": "ec5166238218f0234d3f0dad5862c7588a8d132052db7bb4f6d3427cf36ddc17",
+      "coverage": 0.402,
+      "meanRgb": [
+        0.287,
+        0.347,
+        0.101
+      ],
+      "meanLuminance": 0.245
+    },
+    {
+      "file": "leaf-pine-sprig.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 567824,
+      "sha256": "b1ebaca7e8d55043ac7cc37ee02321a9f467ca82a9cbfd23f52e817586c5b89a",
+      "coverage": 0.342,
+      "meanRgb": [
+        0.224,
+        0.29,
+        0.118
+      ],
+      "meanLuminance": 0.211
+    },
+    {
+      "file": "leaf-palm-frond.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 115616,
+      "sha256": "84d91222b5f4b6b066c73e4497c56d98e4c7799b0527bca5d5ca94312f65b7bd",
+      "coverage": 0.272,
+      "meanRgb": [
+        0.306,
+        0.388,
+        0.113
+      ],
+      "meanLuminance": 0.269
+    },
+    {
+      "file": "leaf-coffee-cluster.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 287948,
+      "sha256": "9cfae39b43b1cbac464672315d69a313a082103c0c139bd2aacf78113ba1001f",
+      "coverage": 0.42,
+      "meanRgb": [
+        0.256,
+        0.312,
+        0.092
+      ],
+      "meanLuminance": 0.22
+    },
+    {
+      "file": "leaf-shrub-cluster.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 248762,
+      "sha256": "0ab7acbfd4adc14379b98581c020bfa1b9e73481a0e34c133a0605e8b18441ed",
+      "coverage": 0.404,
+      "meanRgb": [
+        0.293,
+        0.355,
+        0.104
+      ],
+      "meanLuminance": 0.251
+    },
+    {
+      "file": "impostor-broadleaf.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 84814,
+      "sha256": "57920ef23e7163e47d47bbdc2be83e753e9d3604fcf4ce6ce5f10067cb566c13",
+      "coverage": 0.44,
+      "meanRgb": [
+        0.276,
+        0.342,
+        0.099
+      ],
+      "meanLuminance": 0.239
+    },
+    {
+      "file": "impostor-broadleaf-b.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 83272,
+      "sha256": "8ea17eb1b6ad2784fe8ba4d0f3a5141c0de03511fd34a894e703f39d79c07089",
+      "coverage": 0.415,
+      "meanRgb": [
+        0.287,
+        0.35,
+        0.1
+      ],
+      "meanLuminance": 0.246
+    },
+    {
+      "file": "impostor-pine.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 127238,
+      "sha256": "6bc5c98ed836b53afdfc3242d16639ba29b82f2f80bb87acf455196686abddb0",
+      "coverage": 0.448,
+      "meanRgb": [
+        0.239,
+        0.305,
+        0.12
+      ],
+      "meanLuminance": 0.221
+    },
+    {
+      "file": "impostor-palm.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 74576,
+      "sha256": "a1ad0499b54386c27831f0dee849544727213b4408e8278599acf6eb8c1ada16",
+      "coverage": 0.261,
+      "meanRgb": [
+        0.27,
+        0.337,
+        0.094
+      ],
+      "meanLuminance": 0.234
+    },
+    {
+      "file": "leaf-cluster-atlas.webp",
+      "width": 2048,
+      "height": 2048,
+      "bytes": 1631184,
+      "sha256": "be41f3cebe31f2c51d00d767c3853cbf171f78cfbeee79f87c2cf369000f5e2a",
+      "coverage": 0.387,
+      "meanRgb": [
+        0.274,
+        0.339,
+        0.104
+      ],
+      "meanLuminance": 0.239
+    },
+    {
+      "file": "bark-pine-color.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 244188,
+      "sha256": "ff1131538681c06044ec1c406a04652a2df82cc9165c27bc990473461eef6146"
+    },
+    {
+      "file": "bark-pine-normal.webp",
+      "width": 512,
+      "height": 512,
+      "bytes": 106408,
+      "sha256": "0cd4be571a923a5f10069c239b4871e4690362bc97e951549be2f3e3e837bb00"
+    },
+    {
+      "file": "bark-palm-color.webp",
+      "width": 512,
+      "height": 1024,
+      "bytes": 200946,
+      "sha256": "792fa344834aa64c58b0f4534425a9450c8f71a1f9445992bc7cf806c9189d4f"
+    },
+    {
+      "file": "bark-palm-normal.webp",
+      "width": 512,
+      "height": 1024,
+      "bytes": 47296,
+      "sha256": "d60d9b78588dad8907cfbf3e04e8b0104bcf2a3187e0874670bd6972e5798472"
+    }
+  ]
+}

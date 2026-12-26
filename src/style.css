@@ -354,3 +354,67 @@ body.playing #version { display: none; }
 
 /* Car names wrap to two lines instead of ellipsis truncation. */
 .garage .car-card b { white-space: normal; line-height: 1.12; overflow: visible; }
+
+/* Staging captures: backdrop blur over a software rendered canvas can
+   starve asset loading on throttled CPUs. Visual grade is unchanged. */
+body.shot-mode * { backdrop-filter: none !important; animation: none !important; transition: none !important; }
+
+/* Marriage pass: camera, HUD and menu presentation.
+   The car is the subject. HUD text gets a soft top and bottom
+   scrim for legibility over trees and sky instead of heavier
+   shadows or boxed panels, one thin accent rule carries the
+   motorsport identity, and the garage panel slims down so the
+   hero car and street lead the frame. */
+#hud::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(4, 12, 18, 0.34), transparent 17%),
+    linear-gradient(0deg, rgba(4, 12, 18, 0.30), transparent 15%);
+}
+#hud { text-shadow: 0 1px 10px rgba(0,0,0,0.55), 0 1px 2px rgba(0,0,0,0.75); }
+.hud-top-left { border-left: 2px solid var(--accent); padding-left: 12px; }
+.hud-top-right { border-right: 2px solid rgba(255,180,84,0.55); padding-right: 12px; }
+.eyebrow { font-size: 10.5px; letter-spacing: 0.26em; }
+#lap-line { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.92; }
+#lap-time { letter-spacing: -0.02em; font-weight: 820; }
+#drift-score { letter-spacing: -0.02em; font-weight: 820; }
+#best-line, #sector-line { opacity: 0.82; }
+#minimap { width: 150px; height: 119px; opacity: 0.88; }
+.tach { width: 100px; height: 100px; }
+#speed { letter-spacing: -0.03em; font-weight: 840; }
+#center-message { letter-spacing: 0.18em; font-weight: 880; }
+#drift-popup { letter-spacing: 0.20em; }
+.icon-button { background: rgba(8,18,24,0.42); border-color: rgba(255,255,255,0.28); }
+
+.menu-brand {
+  top: max(14px, env(safe-area-inset-top));
+  left: max(16px, env(safe-area-inset-left));
+  padding: 12px 44px 14px 14px;
+  border-radius: 14px;
+  background: linear-gradient(100deg, rgba(5,15,21,0.58), rgba(5,15,21,0.28) 62%, rgba(5,15,21,0));
+}
+.menu-kicker { color: #ffc98a; letter-spacing: 0.28em; font-size: 10.5px; }
+.menu-brand h1 { letter-spacing: -0.04em; }
+.menu-sub { opacity: 0.92; line-height: 1.45; }
+@media (min-width: 1101px) {
+  .garage { width: min(248px, 20vw); }
+}
+.garage {
+  border-radius: 18px;
+  border-top: 2px solid rgba(255,180,84,0.65);
+  background: linear-gradient(165deg, rgba(5,15,21,0.74), rgba(5,15,21,0.44));
+  box-shadow: 0 28px 70px rgba(0,0,0,0.52);
+}
+#car-name { letter-spacing: -0.02em; }
+#car-class { color: #ffc98a; }
+.car-card, .mode-row button, .sector-row button { border-radius: 8px; }
+.stat-track { height: 3px; }
+.primary {
+  border-radius: 10px; letter-spacing: 0.14em;
+  box-shadow: 0 12px 30px rgba(255,107,61,0.32);
+}
+.sheet {
+  border-radius: 20px;
+  border-top: 2px solid rgba(255,180,84,0.65);
+}
+.loading-card h1 { letter-spacing: -0.045em; }
