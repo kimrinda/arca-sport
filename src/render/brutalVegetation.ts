@@ -6,6 +6,11 @@ import {
   type TrackSample
 } from "../sim/track.js";
 import type { QualityName } from "../sim/quality.js";
+import {
+  WindField,
+  applyWindSway,
+  resolveWindField
+} from "./windField.js";
 
 /** Structural subset of the textures.ts SurfaceSet, kept local so this
  * module never pulls the texture builders into its import graph. */
@@ -116,6 +121,15 @@ export interface BrutalVegetationOptions {
    * group.updateWind(elapsedSeconds) or group.windUniform.value.
    */
   windUniform?: { value: number };
+  /**
+   * Shared scenery wind field. Preferred over windUniform: grass,
+   * fern, frond, shrub, coffee, canopy, and fringe then bend under
+   * the same gust fronts as branch crowns, sea ripple, and falling
+   * leaves. When neither is passed the layer owns a field and the
+   * caller must drive group.updateWind(elapsedSeconds) per frame,
+   * otherwise the layer stands still.
+   */
+  windField?: WindField;
   /** Wind amplitude multiplier. 0 stills the layer. Default 1. */
   windStrength?: number;
   /** Anisotropy for procedural fallback textures. Default 4. */
@@ -176,6 +190,7 @@ export interface BrutalVegetationGroup extends THREE.Group {
   group: BrutalVegetationGroup;
   stats: BrutalVegetationStats;
   windUniform: { value: number };
+  windField: WindField;
   updateWind: (elapsedSeconds: number) => void;
   /** Disposes geometry, materials and procedural textures owned here. */
   dispose: () => void;
@@ -1215,7 +1230,8 @@ export function buildBrutalVegetation(
       : (options.density ?? densityCap),
     0.03, 1.2);
   const trackLength = options.trackLength ?? TRACK_LENGTH;
-  const windUniform = options.windUniform ?? { value: 0 };
+  const windField = resolveWindField(options);
+  const windUniform = windField.uniforms.uWindTime;
   const windStrength = options.windStrength ?? 1;
   const anisotropy = options.anisotropy ?? 4;
   const matchGate = options.matchGateTerrain ?? true;
@@ -1729,6 +1745,12 @@ export function buildBrutalVegetation(
 
   // --- materials --------------------------------------------------------------
   const allMaterials: THREE.Material[] = [];
+  // Sway now comes from the shared scenery wind field: same gust
+  // fronts, same downwind direction corrected into instance local
+  // space, same per material amp and flutter tuning as the old local
+  // sine pair. Height weight for upright kinds, hang weight for
+  // fringe cards that droop below their origin. Litter and ground
+  // discs get no sway on purpose, they are the planted layer.
   const applyWind = (
     material: THREE.MeshStandardMaterial,
     strength: number,
@@ -1736,29 +1758,14 @@ export function buildBrutalVegetation(
     mode: "up" | "hang",
     flutter: number
   ): THREE.MeshStandardMaterial => {
-    const amp = (strength * windStrength).toFixed(4);
-    const flut = (flutter * windStrength).toFixed(4);
-    material.onBeforeCompile = (shader) => {
-      shader.uniforms.uBrutalWindTime = windUniform;
-      shader.vertexShader = `uniform float uBrutalWindTime;\n${shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          float brutalPhase = instanceMatrix[3][0] * 0.11 + instanceMatrix[3][2] * 0.13;
-        #else
-          float brutalPhase = 0.0;
-        #endif
-        float brutalAmt = ${mode === "hang"
-          ? "smoothstep(0.0, 1.0, -transformed.y)"
-          : `smoothstep(0.08, ${topY.toFixed(2)}, transformed.y)`};
-        float brutalGust = 0.72 + 0.28 * sin(uBrutalWindTime * 0.37 + brutalPhase * 0.23);
-        transformed.x += sin(uBrutalWindTime * 1.35 + brutalPhase) * brutalAmt * ${amp} * brutalGust;
-        transformed.z += cos(uBrutalWindTime * 1.04 + brutalPhase * 1.31) * brutalAmt * ${amp} * 0.62 * brutalGust;
-        transformed.y += sin(uBrutalWindTime * 2.6 + brutalPhase * 3.1) * brutalAmt * ${flut};`
-      )}`;
-    };
-    material.customProgramCacheKey = () =>
-      `brutal-veg-${amp}-${topY}-${mode}-${flut}-${material.map ? "map" : "plain"}`;
+    applyWindSway(material, windField, {
+      weight: mode === "hang" ? "hang" : "height",
+      baseHeight: 0.08,
+      topHeight: topY,
+      amp: strength * windStrength,
+      flutter: flutter * windStrength,
+      cacheKey: `brutal-${material.map ? "map" : "plain"}`
+    });
     allMaterials.push(material);
     return material;
   };
@@ -1847,6 +1854,18 @@ export function buildBrutalVegetation(
     envMapIntensity: 0.20
   });
   barkMaterial.color.setRGB(0.92, 0.85, 0.76);
+  // Trunk and branch cylinders lean a little under the same gust
+  // front as their canopy clusters, squared height weight so the
+  // base and fallen logs stay planted. Amp is half the canopy amp.
+  applyWindSway(barkMaterial, windField, {
+    weight: "height",
+    baseHeight: 0.3,
+    topHeight: 5.5,
+    power: 2,
+    amp: 0.018 * windStrength,
+    flutter: 0,
+    cacheKey: "brutal-bark"
+  });
   allMaterials.push(barkMaterial);
   const litterMaterial = new THREE.MeshStandardMaterial({
     ...(litterTex ? { map: litterTex } : {}),
@@ -2059,8 +2078,9 @@ export function buildBrutalVegetation(
   group.group = group;
   group.stats = stats;
   group.windUniform = windUniform;
+  group.windField = windField;
   group.updateWind = (elapsedSeconds: number) => {
-    windUniform.value = elapsedSeconds;
+    windField.update(elapsedSeconds);
   };
   group.userData.brutalVegetationStats = stats;
   group.dispose = () => {

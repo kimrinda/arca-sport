@@ -2,7 +2,13 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { ENV_SUN_DIRECTION } from "./textures.js";
-import { decimateShadowProxyGeometry } from "./progressiveMerge.js";
+import { decimateShadowProxySteps } from "./progressiveMerge.js";
+import {
+  staggerTextureUploads,
+  startupScheduler,
+  type StartupPriority,
+  type StartupScheduler
+} from "./startupScheduler.js";
 
 // Authored Blender GLB loading and instancing for the desktop asset gate.
 // Models are original project assets under public/assets/models. The game
@@ -20,6 +26,31 @@ const loader = new GLTFLoader();
 // geometry and shared external textures. The decoder is the three.js
 // addon build of meshoptimizer, no extra download beyond the bundle.
 loader.setMeshoptDecoder(MeshoptDecoder);
+// Meshopt decode off the main thread. Without workers the
+// decoder runs synchronously inside GLTFLoader parse, so every
+// buffer view of a 1.8 MB building GLB decodes in main thread
+// slices the scheduler cannot bound. Two blob workers move
+// that decode off thread; GLTFLoader already prefers the async
+// decode entry point when workers exist. Guarded: a browser
+// or CSP that refuses blob workers keeps the synchronous
+// decoder instead of failing module init, and small core
+// counts keep the main thread path rather than oversubscribe.
+let meshoptWorkers = 0;
+if (typeof Worker !== "undefined" && typeof Blob !== "undefined" &&
+    typeof URL !== "undefined" && typeof navigator !== "undefined" &&
+    (navigator.hardwareConcurrency ?? 0) >= 4) {
+  try {
+    MeshoptDecoder.useWorkers(2);
+    meshoptWorkers = 2;
+  } catch {
+    meshoptWorkers = 0;
+  }
+}
+
+/** Meshopt worker count actually enabled, for startup proof. */
+export function authoredMeshoptWorkers(): number {
+  return meshoptWorkers;
+}
 const cache = new Map<string, Promise<THREE.Group>>();
 const windUniform = { value: 0 };
 const leafMaterials = new Set<THREE.Material>();
@@ -111,6 +142,56 @@ function shareMaterialTextures(material: THREE.Material): void {
   }
 }
 
+/** Canonical shared textures resident so far, one per image
+ *  source plus sampling state. This is the exact set a texture
+ *  upload stagger should walk; per material texture objects
+ *  would upload the same facade map many times. */
+export function authoredCanonicalTextures(): THREE.Texture[] {
+  return [...canonicalTextures.values()];
+}
+
+let startupRenderer: THREE.WebGLRenderer | null = null;
+const uploadedAuthoredTextures = new WeakSet<THREE.Texture>();
+
+/**
+ * Queue GPU upload for every canonical authored texture not
+ * yet uploaded, a few per frame under the startup scheduler
+ * budget. Without this, each 2048 facade and vegetation map
+ * uploads and generates mips inside the first frame that
+ * samples it, which is the authored final hitch. Safe to call
+ * after every wave; already uploaded textures are skipped.
+ */
+export function queueAuthoredTextureUploads(
+  renderer: THREE.WebGLRenderer | null = startupRenderer,
+  options: {
+    scheduler?: StartupScheduler;
+    priority?: StartupPriority;
+  } = {}
+): Promise<{ queued: number; skipped: number }> {
+  if (!renderer) return Promise.resolve({ queued: 0, skipped: 0 });
+  return staggerTextureUploads(renderer, authoredCanonicalTextures(), {
+    scheduler: options.scheduler,
+    priority: options.priority ?? "high",
+    label: "authored-texture-upload",
+    uploaded: uploadedAuthoredTextures
+  });
+}
+
+/**
+ * Register the renderer once at startup. After that, every
+ * authored GLB load queues its new canonical textures for
+ * staggered upload automatically, so world and main need no
+ * per wave wiring. One coordinator line beside renderer
+ * creation; until it is wired, uploads stay on first use as
+ * before and nothing changes.
+ */
+export function setAuthoredStartupRenderer(
+  renderer: THREE.WebGLRenderer | null
+): void {
+  startupRenderer = renderer;
+  if (renderer) void queueAuthoredTextureUploads(renderer);
+}
+
 // Limit parallel GLB loads. Waves start many jobs at once and every
 // building GLB references the same facade pack textures; unbounded
 // parallel loads all miss the image cache together and decode the
@@ -149,11 +230,21 @@ export function loadAuthoredModel(file: string): Promise<THREE.Group> {
     } finally {
       releaseLoadSlot();
     }
-  })().then((gltf) => {
+  })().then(async (gltf) => {
     const root = gltf.scene;
     root.name = file.replace(/\.glb$/i, "");
+    const meshes: THREE.Mesh[] = [];
     root.traverse((node) => {
-      if (node instanceof THREE.Mesh) {
+      if (node instanceof THREE.Mesh) meshes.push(node);
+    });
+    // Material sharing and grading used to run as one
+    // synchronous traverse after parse. It is small per GLB
+    // but waves land several GLBs together, so it now checks
+    // the shared frame budget every 32 meshes.
+    const slice = startupScheduler.createSlice(`authored-enhance:${file}`);
+    try {
+      for (let i = 0; i < meshes.length; i++) {
+        const node = meshes[i];
         node.castShadow = true;
         node.receiveShadow = true;
         const materials = Array.isArray(node.material) ? node.material : [node.material];
@@ -161,8 +252,26 @@ export function loadAuthoredModel(file: string): Promise<THREE.Group> {
           shareMaterialTextures(material);
           enhanceMaterial(material, node.geometry, file);
         }
+        if ((i & 31) === 31) await slice.checkpoint();
       }
-    });
+    } finally {
+      slice.finish();
+    }
+    if (startupRenderer) void queueAuthoredTextureUploads(startupRenderer);
+    // Prewarm the merged template for instanced templates
+    // (vegetation and ground singles) under the scheduler, so
+    // the later synchronous instantiate call hits the cache
+    // instead of paying the merge inside a cell apply slice.
+    // Building templates merge per super cell bin instead, and
+    // car templates clone, so prewarming those would retain
+    // geometry nothing reads. If a cell apply wins the race,
+    // the prewarm task finds the cache filled and no-ops.
+    if (/^vegetation-/.test(file)) {
+      void startupScheduler.enqueue(
+        `authored-merge-prewarm:${file}`, "normal",
+        () => mergedTemplateAsync(root)
+      ).catch(() => undefined);
+    }
     return root;
   });
   cache.set(file, promise);
@@ -661,11 +770,22 @@ function primMergeKey(material: THREE.Material, templateName = ""): string {
  *  Wave 3 and 4 template merges were the authored final bottleneck
  *  under software rendering; this keeps the exact same output
  *  geometry at memcpy class cost. */
-function mergePrims(
+/**
+ * Generator form of the merge. Yields every 16384 vertices or
+ * indices, counted cumulatively across prims because a super
+ * cell is many small prims and a per prim counter would never
+ * reach the quantum, so the async driver can check the
+ * frame budget inside one building super cell merge, which
+ * was the largest single synchronous startup task left: the
+ * world yield only ran between cells, never inside one.
+ * The synchronous mergePrims below drains the same generator,
+ * so output geometry is identical on both paths.
+ */
+function* mergePrimsSteps(
   prims: SourcePrim[],
   bakeColor: (prim: SourcePrim) => THREE.Color,
   positionOnly = false
-): THREE.BufferGeometry | null {
+): Generator<void, THREE.BufferGeometry | null, void> {
   interface Prepared {
     prim: SourcePrim;
     order: Uint32Array;
@@ -677,6 +797,7 @@ function mergePrims(
   const prepared: Prepared[] = [];
   let totalVerts = 0;
   let totalIndices = 0;
+  let sinceYield = 0;
   for (const prim of prims) {
     const geo = prim.geometry;
     const pos = geo.attributes.position as THREE.BufferAttribute | undefined;
@@ -700,6 +821,7 @@ function mergePrims(
           remap[sourceIndex] = orderCount;
           order[orderCount++] = sourceIndex;
         }
+        if ((i & 16383) === 16383) yield;
       }
     } else {
       for (let i = 0; i < count; i++) {
@@ -708,11 +830,17 @@ function mergePrims(
           remap[sourceIndex] = orderCount;
           order[orderCount++] = sourceIndex;
         }
+        if ((i & 16383) === 16383) yield;
       }
     }
     prepared.push({ prim, order, orderCount, remap, start, count });
     totalVerts += orderCount;
     totalIndices += count;
+    sinceYield += count;
+    if (sinceYield >= 16384) {
+      sinceYield = 0;
+      yield;
+    }
   }
   const positions = new Float32Array(totalVerts * 3);
   const normals = positionOnly ? null : new Float32Array(totalVerts * 3);
@@ -795,20 +923,28 @@ function mergePrims(
         colors[v * 3 + 1] = (colArr ? colArr[i * colItem + 1] * colScale : 1) * tint.g;
         colors[v * 3 + 2] = (colArr ? colArr[i * colItem + 2] * colScale : 1) * tint.b;
       }
+      if ((o & 16383) === 16383) yield;
     }
     const index = geo.index;
     if (index) {
       const idx = index.array as ArrayLike<number>;
       for (let i = 0; i < count; i++) {
         indices[indexBase + i] = vertexBase + remap[idx[start + i]];
+        if ((i & 32767) === 32767) yield;
       }
     } else {
       for (let i = 0; i < count; i++) {
         indices[indexBase + i] = vertexBase + remap[start + i];
+        if ((i & 32767) === 32767) yield;
       }
     }
     vertexBase += orderCount;
     indexBase += count;
+    sinceYield += orderCount + count;
+    if (sinceYield >= 16384) {
+      sinceYield = 0;
+      yield;
+    }
   }
   const merged = new THREE.BufferGeometry();
   merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -825,13 +961,50 @@ function mergePrims(
   return merged;
 }
 
+function mergePrims(
+  prims: SourcePrim[],
+  bakeColor: (prim: SourcePrim) => THREE.Color,
+  positionOnly = false
+): THREE.BufferGeometry | null {
+  return drainSteps(mergePrimsSteps(prims, bakeColor, positionOnly));
+}
+
+/** Drive generator steps to completion synchronously. */
+function drainSteps<T>(steps: Generator<void, T, void>): T {
+  let next = steps.next();
+  while (!next.done) next = steps.next();
+  return next.value;
+}
+
+/** Drive generator steps under the shared frame budget. The
+ *  slice checkpoint yields to the next frame only when the
+ *  budget expired, so small merges stay a single slice and
+ *  large ones interleave with rendering and GLB parse. */
+async function driveSteps<T>(
+  steps: Generator<void, T, void>,
+  label: string,
+  scheduler: StartupScheduler = startupScheduler
+): Promise<T> {
+  const slice = scheduler.createSlice(label);
+  try {
+    let next = steps.next();
+    while (!next.done) {
+      await slice.checkpoint();
+      next = steps.next();
+    }
+    return next.value;
+  } finally {
+    slice.finish();
+  }
+}
+
 /** Bucket prims by shared surface and merge each bucket into one
  *  geometry. Shared by the per template instanced path and the static
  *  super cell path, so both grade and bake color identically. */
-function buildMergedParts(
+function* buildMergedPartsSteps(
   prims: SourcePrim[],
   staticOrigin: boolean
-): { parts: MergedPart[]; opaque: SourcePrim[] } {
+): Generator<void, { parts: MergedPart[]; opaque: SourcePrim[] }, void> {
   // Grade a clone of each distinct material once, then bake its color.
   const graded = new Map<THREE.Material, THREE.Material>();
   const gradeOf = (prim: SourcePrim): THREE.Material => {
@@ -860,7 +1033,7 @@ function buildMergedParts(
       isLeafMaterial(prim.material.name) &&
       !(prim.material instanceof THREE.MeshStandardMaterial && prim.material.map)) ??
       list.find((prim) => isLeafMaterial(prim.material.name)) ?? list[0];
-    const geometry = mergePrims(list, (prim) => {
+    const geometry = yield* mergePrimsSteps(list, (prim) => {
       const detailTint = DETAIL_FLAT_TINTS[prim.material.name];
       if (detailTint && key.startsWith("flat:") &&
         prim.material instanceof THREE.MeshStandardMaterial && prim.material.map) {
@@ -927,34 +1100,106 @@ function buildMergedParts(
   return { parts, opaque };
 }
 
+function buildMergedParts(
+  prims: SourcePrim[],
+  staticOrigin: boolean
+): { parts: MergedPart[]; opaque: SourcePrim[] } {
+  return drainSteps(buildMergedPartsSteps(prims, staticOrigin));
+}
+
 /** Merge opaque prims into one position only proxy, then weld
  *  it onto a 20 cm grid. The full detail proxy replayed about
  *  310k triangles into the coffee shadow map, as much as the
  *  buildings themselves; decimation keeps the silhouette at
  *  shadow texel scale for a fraction of that submission. */
-function buildShadowProxy(prims: SourcePrim[]): THREE.BufferGeometry | null {
-  const merged = mergePrims(prims, () => new THREE.Color(1, 1, 1), true);
+function* buildShadowProxySteps(
+  prims: SourcePrim[]
+): Generator<void, THREE.BufferGeometry | null, void> {
+  const merged = yield* mergePrimsSteps(
+    prims, () => new THREE.Color(1, 1, 1), true);
   if (!merged) return null;
-  const { geometry } = decimateShadowProxyGeometry(merged, 0.2);
+  const { geometry } = yield* decimateShadowProxySteps(merged, 0.2);
   if (geometry !== merged) merged.dispose();
   return geometry;
 }
 
-function mergedTemplate(template: THREE.Group): MergedTemplate {
-  const cached = mergedCache.get(template);
-  if (cached) return cached;
+function buildShadowProxy(prims: SourcePrim[]): THREE.BufferGeometry | null {
+  return drainSteps(buildShadowProxySteps(prims));
+}
+
+function* mergedTemplateSteps(
+  template: THREE.Group
+): Generator<void, MergedTemplate, void> {
   const prims = collectSourcePrims(template);
-  const { parts, opaque } = buildMergedParts(prims, false);
+  const { parts, opaque } = yield* buildMergedPartsSteps(prims, false);
   // Shadow proxy only pays when the prim count is high (buildings and
   // props clusters). Trees keep per prim casting so leaf alpha shadows
   // stay cut out instead of solid card silhouettes.
   let shadowProxy: THREE.BufferGeometry | null = null;
   if (prims.length >= 5) {
-    shadowProxy = buildShadowProxy(opaque);
+    shadowProxy = yield* buildShadowProxySteps(opaque);
   }
-  const result: MergedTemplate = { parts, shadowProxy, primCount: prims.length };
+  return { parts, shadowProxy, primCount: prims.length };
+}
+
+function mergedTemplate(template: THREE.Group): MergedTemplate {
+  const cached = mergedCache.get(template);
+  if (cached) return cached;
+  const result = drainSteps(mergedTemplateSteps(template));
   mergedCache.set(template, result);
   return result;
+}
+
+const mergedPromiseCache = new WeakMap<THREE.Group, Promise<MergedTemplate>>();
+
+/**
+ * Async merged template under the frame budget. Concurrent
+ * callers share one promise, and the result lands in the same
+ * cache the synchronous path reads, so whichever path runs
+ * first pays and the other is a cache hit. This is the
+ * prewarm entry point loadAuthoredModel queues for vegetation
+ * templates and the coordinator can await before a cell apply.
+ */
+export function mergedTemplateAsync(
+  template: THREE.Group,
+  options: { scheduler?: StartupScheduler; label?: string } = {}
+): Promise<MergedTemplate> {
+  const cached = mergedCache.get(template);
+  if (cached) return Promise.resolve(cached);
+  const existing = mergedPromiseCache.get(template);
+  if (existing) return existing;
+  const promise = driveSteps(
+    mergedTemplateSteps(template),
+    options.label ?? `authored-merge:${template.name}`,
+    options.scheduler
+  ).then((result) => {
+    // A synchronous instantiate may have won the race while
+    // this merge was chunking. Keep the resident copy and
+    // dispose the duplicate instead of leaking its geometry.
+    const resident = mergedCache.get(template);
+    if (resident && resident !== result) {
+      for (const part of result.parts) part.geometry.dispose();
+      result.shadowProxy?.dispose();
+      return resident;
+    }
+    mergedCache.set(template, result);
+    return result;
+  });
+  mergedPromiseCache.set(template, promise);
+  promise.catch(() => {
+    if (mergedPromiseCache.get(template) === promise) {
+      mergedPromiseCache.delete(template);
+    }
+  });
+  return promise;
+}
+
+/** Prewarm alias with a name the coordinator wiring can read. */
+export function prewarmAuthoredTemplate(
+  template: THREE.Group,
+  options: { scheduler?: StartupScheduler; label?: string } = {}
+): Promise<void> {
+  return mergedTemplateAsync(template, options).then(() => undefined);
 }
 
 const shadowProxyMaterial = new THREE.MeshBasicMaterial({
@@ -1001,40 +1246,53 @@ function leafDepthMaterial(
  * camera must enable layer 1 (world.ts does); the main camera never
  * sees the proxy.
  */
-export function instantiateAuthoredModel(
+export interface InstantiateAuthoredOptions {
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+  name?: string;
+  scheduler?: StartupScheduler;
+  label?: string;
+}
+
+function* instantiateAuthoredModelSteps(
   template: THREE.Group,
   placements: AuthoredPlacement[],
-  options: { castShadow?: boolean; receiveShadow?: boolean; name?: string } = {}
-): THREE.Group {
+  options: InstantiateAuthoredOptions,
+  merged: MergedTemplate
+): Generator<void, THREE.Group, void> {
   const group = new THREE.Group();
   group.name = options.name ?? `${template.name}-instances`;
   if (placements.length === 0) return group;
-  const merged = mergedTemplate(template);
   const castShadow = options.castShadow ?? true;
   const useProxy = castShadow && merged.shadowProxy !== null;
-  const placementMatrix = new THREE.Matrix4();
   const quaternion = new THREE.Quaternion();
   const euler = new THREE.Euler();
   const scale = new THREE.Vector3();
-  const matrices = placements.map((placement) => {
+  const matrices: THREE.Matrix4[] = [];
+  for (let i = 0; i < placements.length; i++) {
+    const placement = placements[i];
     euler.set(placement.leanX ?? 0, placement.rotationY ?? 0, placement.leanZ ?? 0, "YXZ");
     quaternion.setFromEuler(euler);
     if (typeof placement.scale === "number") scale.setScalar(placement.scale);
     else if (placement.scale) scale.copy(placement.scale);
     else scale.setScalar(1);
-    return new THREE.Matrix4().compose(placement.position, quaternion, scale);
-  });
-  const fill = (instanced: THREE.InstancedMesh, withColor: boolean): void => {
-    matrices.forEach((matrix, index) => {
-      instanced.setMatrixAt(index, matrix);
+    matrices.push(new THREE.Matrix4().compose(placement.position, quaternion, scale));
+    if ((i & 511) === 511) yield;
+  }
+  function* fillSteps(
+    instanced: THREE.InstancedMesh, withColor: boolean
+  ): Generator<void, void, void> {
+    for (let index = 0; index < matrices.length; index++) {
+      instanced.setMatrixAt(index, matrices[index]);
       if (withColor && placements[index].color) {
         instanced.setColorAt(index, placements[index].color as THREE.Color);
       }
-    });
+      if ((index & 511) === 511) yield;
+    }
     instanced.instanceMatrix.needsUpdate = true;
     if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true;
     instanced.computeBoundingSphere();
-  };
+  }
   // Shadow whitelist for small templates (trees): only the largest part,
   // the canopy, casts. Bark and needle prims replaying into the shadow
   // map cost a draw per cell for a silhouette the canopy already owns.
@@ -1055,7 +1313,7 @@ export function instantiateAuthoredModel(
       if (depth) instanced.customDepthMaterial = depth;
     }
     instanced.receiveShadow = options.receiveShadow ?? true;
-    fill(instanced, true);
+    yield* fillSteps(instanced, true);
     group.add(instanced);
   }
   if (useProxy && merged.shadowProxy) {
@@ -1066,12 +1324,50 @@ export function instantiateAuthoredModel(
     proxy.userData.baseCastShadow = true;
     proxy.receiveShadow = false;
     proxy.layers.set(1);
-    fill(proxy, false);
+    yield* fillSteps(proxy, false);
     group.add(proxy);
   }
   group.userData.authoredPrimCount = merged.primCount;
   group.userData.authoredPartCount = merged.parts.length;
   return group;
+}
+
+export function instantiateAuthoredModel(
+  template: THREE.Group,
+  placements: AuthoredPlacement[],
+  options: InstantiateAuthoredOptions = {}
+): THREE.Group {
+  const merged = placements.length === 0
+    ? { parts: [], shadowProxy: null, primCount: 0 }
+    : mergedTemplate(template);
+  return drainSteps(
+    instantiateAuthoredModelSteps(template, placements, options, merged));
+}
+
+/**
+ * Async instancing under the frame budget: template merge,
+ * placement matrices and instance fill all check the slice
+ * budget, so a dense ground or hero cell no longer lands as
+ * one synchronous block inside a wave apply. Output group is
+ * identical to the synchronous path. Coordinator wiring is a
+ * one line await swap in world instantiateCell.
+ */
+export async function instantiateAuthoredModelAsync(
+  template: THREE.Group,
+  placements: AuthoredPlacement[],
+  options: InstantiateAuthoredOptions = {}
+): Promise<THREE.Group> {
+  const merged = placements.length === 0
+    ? { parts: [], shadowProxy: null, primCount: 0 }
+    : await mergedTemplateAsync(template, {
+        scheduler: options.scheduler,
+        label: options.label
+      });
+  return driveSteps(
+    instantiateAuthoredModelSteps(template, placements, options, merged),
+    options.label ?? `authored-instantiate:${options.name ?? template.name}`,
+    options.scheduler
+  );
 }
 
 export interface AuthoredSuperCellEntry {
@@ -1098,21 +1394,26 @@ export interface AuthoredSuperCellEntry {
  * without it only alpha leaf buckets cast, through the cutout depth
  * material, so crowns never cast solid card silhouettes.
  */
-export function instantiateAuthoredSuperCell(
+export interface InstantiateSuperCellOptions {
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+  shadowProxy?: boolean;
+  name?: string;
+  scheduler?: StartupScheduler;
+  label?: string;
+}
+
+function* instantiateAuthoredSuperCellSteps(
   entries: AuthoredSuperCellEntry[],
-  options: {
-    castShadow?: boolean;
-    receiveShadow?: boolean;
-    shadowProxy?: boolean;
-    name?: string;
-  } = {}
-): THREE.Group {
+  options: InstantiateSuperCellOptions
+): Generator<void, THREE.Group, void> {
   const group = new THREE.Group();
   group.name = options.name ?? "authored-super-cell";
   const prims: SourcePrim[] = [];
   const quaternion = new THREE.Quaternion();
   const euler = new THREE.Euler();
   const scale = new THREE.Vector3();
+  let collected = 0;
   for (const entry of entries) {
     for (const placement of entry.placements) {
       euler.set(placement.leanX ?? 0, placement.rotationY ?? 0, placement.leanZ ?? 0, "YXZ");
@@ -1123,10 +1424,12 @@ export function instantiateAuthoredSuperCell(
       const matrix = new THREE.Matrix4().compose(placement.position, quaternion, scale);
       prims.push(...collectSourcePrims(
         entry.template, matrix, placement.color, placement.position.y));
+      collected += 1;
+      if ((collected & 63) === 0) yield;
     }
   }
   if (prims.length === 0) return group;
-  const { parts, opaque } = buildMergedParts(prims, true);
+  const { parts, opaque } = yield* buildMergedPartsSteps(prims, true);
   const castShadow = options.castShadow ?? true;
   const useProxy = castShadow && (options.shadowProxy ?? false);
   for (const part of parts) {
@@ -1145,7 +1448,7 @@ export function instantiateAuthoredSuperCell(
     group.add(mesh);
   }
   if (useProxy && opaque.length > 0) {
-    const proxyGeometry = buildShadowProxy(opaque);
+    const proxyGeometry = yield* buildShadowProxySteps(opaque);
     if (proxyGeometry) {
       const proxy = new THREE.Mesh(proxyGeometry, shadowProxyMaterial);
       proxy.name = `${group.name}:shadowproxy`;
@@ -1159,6 +1462,34 @@ export function instantiateAuthoredSuperCell(
   group.userData.authoredPrimCount = prims.length;
   group.userData.authoredPartCount = parts.length;
   return group;
+}
+
+export function instantiateAuthoredSuperCell(
+  entries: AuthoredSuperCellEntry[],
+  options: InstantiateSuperCellOptions = {}
+): THREE.Group {
+  return drainSteps(instantiateAuthoredSuperCellSteps(entries, options));
+}
+
+/**
+ * Async super cell merge under the frame budget. This is the
+ * big one: a coffee bin merge plus shadow proxy decimation
+ * was a single synchronous task per bin per wave rebuild, and
+ * the world yield between cells could not bound it. Prim
+ * collection, bucket merge and proxy decimation now check
+ * the slice budget throughout. Output group is identical to
+ * the synchronous path; coordinator wiring is a one line
+ * await swap in world instantiateCell.
+ */
+export function instantiateAuthoredSuperCellAsync(
+  entries: AuthoredSuperCellEntry[],
+  options: InstantiateSuperCellOptions = {}
+): Promise<THREE.Group> {
+  return driveSteps(
+    instantiateAuthoredSuperCellSteps(entries, options),
+    options.label ?? `authored-supercell:${options.name ?? "cell"}`,
+    options.scheduler
+  );
 }
 
 /** Dispose a merged authored group being replaced by a better LOD.

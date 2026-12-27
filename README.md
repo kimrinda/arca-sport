@@ -5,7 +5,7 @@ volcanic circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.5.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.6.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
 hardware and touch devices. The full game download is about 91
@@ -63,7 +63,8 @@ and lighting treatment.
 | Steer | A D or Left Right | Left stick | Left and right buttons |
 | Handbrake | Space | Bottom or right face button | DRIFT |
 | Boost | Shift | Right bumper | BOOST |
-| Recover | R | Left face button | Pause menu |
+| Mouse look | Mouse, R recenter | Right stick | Drag |
+| Recover | Backspace | Left face button | Pause menu |
 | Restart run | Shift + R |  | Pause menu |
 | Camera | C | Top face button | Pause menu |
 | Pause | Esc or P | Start | Pause button |
@@ -96,7 +97,7 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.5.0 keeps the desktop budget and rebuilds how the car feels: anchored chase camera that stays with the car under throttle, faster steering rack, pedal and brake ramps inside the simulation, shallow shift cuts, a deeper Crimson Gale paint with a rebuilt Kaze GT nose and rear, a rebalanced synthesized engine, and a leaner shadow and post path. The Kaze GT,
+Version 0.6.0 adds pointer lock mouse look with the cursor hidden while driving, smoother steering demand and rack arrival, persistent drift marks, mud spray and body splatter, one wind field across vegetation, leaves, birds, sea, and cloud shadow, and streaming startup that defers heavy dressing until the garage is usable. It builds on the 0.5.0 anchored chase camera, pedal and brake ramps, shallow shift cuts, rebuilt Kaze GT nose and rear, and rebalanced synthesized engine. The Kaze GT,
 vegetation species, and building kit are authored models made for this
 project in Blender and shipped as GLB levels of detail with impostors.
 The harbor, coffee highland, spawn, and lighthouse hairpin sectors carry
@@ -150,7 +151,7 @@ npm run dev
 npm run build
 ```
 
-Thirty tests cover car spec separation, AI full laps for all four cars,
+Forty one tests cover car spec separation, AI full laps for all four cars,
 drift initiation and catch, braking and top speed ordering, rear wheel
 drive versus all wheel drive behavior, gear shifts and exhaust pops, track
 query, lap sectors, drift scoring, ghost sampling, input recording round
@@ -167,10 +168,10 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.5.0 is a desktop alpha, not a clean alpha. Known limits: the
+Version 0.6.0 is a desktop alpha, not a clean alpha. Known limits: the
 download is large for a browser game, first load streams tens of megabytes
-of textures and models, startup world construction can pause briefly on
-slower machines, the authored presentation covers the harbor, coffee,
+of textures and models, texture residency is still high without GPU
+compressed textures, the authored presentation covers the harbor, coffee,
 spawn, and hairpin sectors more deeply than the rest of the circuit, only
 the Kaze GT has the authored hero model, and desktop GPU frame rate and
 handling feel are still being playtested.

@@ -21,8 +21,8 @@ import {
 } from "./textures.js";
 import {
   disposeAuthoredGroup,
-  instantiateAuthoredModel,
-  instantiateAuthoredSuperCell,
+  instantiateAuthoredModelAsync,
+  instantiateAuthoredSuperCellAsync,
   loadAuthoredModel,
   setAuthoredAlphaToCoverage,
   setAuthoredAnisotropy,
@@ -30,11 +30,16 @@ import {
   type AuthoredPlacement
 } from "./authoredAssets.js";
 import { buildGateTerrainOverlay } from "./gateTerrain.js";
+import { startupScheduler } from "./startupScheduler.js";
 import {
   buildBrutalRoadside,
   GUARDRAIL_CONTINUOUS_RANGES
 } from "./brutalRoadside.js";
 import { buildBrutalVegetation } from "./brutalVegetation.js";
+import {
+  WindField, applyWindSway, applyCloudShadow, createAmbientWindLife,
+  WIND_GUST_GLSL, type AmbientWindLife
+} from "./windField.js";
 import {
   createBranchVegetation,
   type BranchVegetationGroup
@@ -490,6 +495,8 @@ export class World {
   private chunks: Chunk[] = [];
   private qualityMeshes: Array<{ mesh: THREE.InstancedMesh; full: number; capacity: number; kind: "veg" | "grass" }> = [];
   private windUniform = { value: 0 };
+  private windField = new WindField({ timeUniform: this.windUniform });
+  private ambientLife: AmbientWindLife | null = null;
   private branchVegetation: BranchVegetationGroup | null = null;
   private roadRelief: RoadRelief | null = null;
   private seaUniforms: Record<string, THREE.IUniform>;
@@ -583,6 +590,10 @@ export class World {
       vertexColors: true, roughness: 0.96, metalness: 0, envMapIntensity: 0.22
     });
     this.barkMaterial.color.setRGB(0.92, 0.86, 0.79);
+    applyWindSway(this.barkMaterial, this.windField, {
+      weight: "height", baseHeight: 0.4, topHeight: 6.5,
+      amp: 0.02, flutter: 0, power: 2, cacheKey: "bark"
+    });
     this.canopyMaterial = this.windMaterial(0.05, 7.0, {
       roughness: 0.95, side: THREE.DoubleSide, map: this.sliceTextures.canopy, alphaTest: 0.38
     });
@@ -732,6 +743,18 @@ export class World {
       fn();
       if (timing) console.info(`[arca-timing] world ${label} ${Math.round(performance.now() - start)}ms`);
     };
+    // Startup smooth: heavy dressing phases do not block first paint
+    // or menu input. They run one per scheduler slice after the
+    // constructor returns, in priority order, while the garage is
+    // already usable over the core circuit. Shot captures keep the
+    // synchronous path so staging frames are complete.
+    const deferredPhases: Array<[string, () => void]> = [];
+    const shotSync = typeof location !== "undefined" &&
+      location.search.includes("shot=1");
+    const phaseDeferred = (label: string, fn: () => void): void => {
+      if (shotSync) phase(label, fn);
+      else deferredPhases.push([label, fn]);
+    };
     phase("terrain", () => this.group.add(this.buildTerrain()));
     phase("road", () => this.buildRoad());
     this.initChunks();
@@ -742,8 +765,8 @@ export class World {
     phase("villages", () => this.buildVillages());
     phase("lighthouse", () => { this.lighthouseLamp = this.buildLighthouse(); });
     phase("slice", () => this.buildHairpinSlice());
-    phase("dressing", () => this.buildDesktopDressing());
-    phase("gateTerrain", () => {
+    phaseDeferred("dressing", () => this.buildDesktopDressing());
+    phaseDeferred("gateTerrain", () => {
       // Authored landform overlay for the gate sectors: coffee cut bank
       // terraces, hairpin bench relief, harbor and spawn foreground
       // patchwork, gullies, talus, retaining blocks and grass tufts.
@@ -762,7 +785,7 @@ export class World {
         document.body.dataset.arcaGateTerrain = JSON.stringify(overlay.stats);
       }
     });
-    phase("brutalRoadside", () => {
+    phaseDeferred("brutalRoadside", () => {
       if (typeof location !== "undefined" && location.search.includes("brutal=0")) return;
       const roadside = buildBrutalRoadside({
         quality: profile.name,
@@ -775,14 +798,15 @@ export class World {
         document.body.dataset.arcaBrutalRoadside = JSON.stringify(roadside.stats);
       }
     });
-    phase("brutalVegetation", () => {
+    phaseDeferred("brutalVegetation", () => {
       if (typeof location !== "undefined" && location.search.includes("brutal=0")) return;
       const vegetation = buildBrutalVegetation({
         quality: profile.name,
         density: profile.name === "ultra" ? 0.55 : profile.name === "high" ? 0.32 : undefined,
         heightAt: terrainHeight,
         grassTexture: this.sliceTextures.grass,
-        leafTexture: null
+        leafTexture: null,
+        windField: this.windField
       });
       // Authored hero trees already carry the shadow pass. This volume
       // layer receives shade and grounds the corridor; casting from tens
@@ -797,7 +821,7 @@ export class World {
         document.body.dataset.arcaBrutalVegetation = JSON.stringify(vegetation.stats);
       }
     });
-    phase("branchVegetation", () => {
+    phaseDeferred("branchVegetation", () => {
       if (typeof location !== "undefined" && location.search.includes("branch=0")) return;
       // Class change canopy: real branch skeleton geometry with
       // photographic leaf cluster cards in the coffee and garage
@@ -810,7 +834,7 @@ export class World {
         density: profile.name === "ultra" ? 0.45 : profile.name === "high" ? 0.28 : undefined,
         heightAt: terrainHeight,
         sunDirection: ENV_SUN_DIRECTION,
-        windUniform: this.windUniform,
+        windField: this.windField,
         anisotropy: quality.anisotropy,
         // Authored hero trees carry the shadow pass. Branch canopy
         // receives shade; casting from leaf cards doubles shadow
@@ -824,7 +848,14 @@ export class World {
         document.body.dataset.arcaBranchVegetation = JSON.stringify(branch.stats);
       }
     });
-    phase("roadRelief", () => {
+    phaseDeferred("ambientLife", () => {
+      this.ambientLife = createAmbientWindLife(this.windField, {
+        quality: profile.name,
+        heightAt: terrainHeight
+      });
+      this.group.add(this.ambientLife);
+    });
+    phaseDeferred("roadRelief", () => {
       if (typeof location !== "undefined" && location.search.includes("relief=0")) return;
       // Class change road: authored relief mesh with crown, ruts,
       // edge breakup, shoulder blend, drainage and baked vertex AO
@@ -846,8 +877,24 @@ export class World {
     });
     this.authoredGateGroup.name = "AuthoredAssetGate";
     this.group.add(this.authoredGateGroup);
-    void this.loadAuthoredGateAssets();
-    phase("backdrop", () => this.buildBackdrop(profile.name));
+    phaseDeferred("authoredWaves", () => { void this.loadAuthoredGateAssets(); });
+    phaseDeferred("backdrop", () => this.buildBackdrop(profile.name));
+    if (deferredPhases.length > 0) {
+      if (typeof document !== "undefined") {
+        document.body.dataset.arcaDeferredPhases = String(deferredPhases.length);
+        document.body.dataset.arcaDeferredDone = "0";
+      }
+      let remaining = deferredPhases.length;
+      for (const [label, fn] of deferredPhases) {
+        void startupScheduler.enqueue(`world-phase:${label}`, "normal", () => {
+          phase(label, fn);
+          remaining--;
+          if (remaining === 0 && typeof document !== "undefined") {
+            document.body.dataset.arcaDeferredDone = "1";
+          }
+        }).catch(() => undefined);
+      }
+    }
     phase("finalize", () => this.finalizeChunks());
     phase("stats", () => this.computeStats());
     phase("quality", () => this.setQuality(profile));
@@ -968,24 +1015,14 @@ export class World {
     if (options.map) params.map = options.map;
     if (options.alphaTest) params.alphaTest = options.alphaTest;
     const material = new THREE.MeshStandardMaterial(params);
-    const uniform = this.windUniform;
-    material.onBeforeCompile = (shader) => {
-      shader.uniforms.uWindTime = uniform;
-      shader.vertexShader = `uniform float uWindTime;\n${shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          float windPhase = instanceMatrix[3][0] * 0.11 + instanceMatrix[3][2] * 0.13;
-        #else
-          float windPhase = 0.0;
-        #endif
-        float windAmt = smoothstep(0.15, ${topHeight.toFixed(2)}, transformed.y) * ${strength.toFixed(3)};
-        transformed.x += sin(uWindTime * 1.35 + windPhase) * windAmt;
-        transformed.z += cos(uWindTime * 1.02 + windPhase * 1.31) * windAmt * 0.62;`
-      )}`;
-    };
-    material.customProgramCacheKey = () =>
-      `arca-wind-${strength}-${topHeight}-${options.map ? "cutout" : "plain"}`;
+    applyWindSway(material, this.windField, {
+      weight: "height",
+      baseHeight: 0.15,
+      topHeight,
+      amp: strength,
+      flutter: strength * 0.2,
+      cacheKey: options.map ? "cutout" : "plain"
+    });
     return material;
   }
 
@@ -1106,6 +1143,8 @@ export class World {
       fog: false,
       uniforms: {
         uTime: this.windUniform,
+        uWindDir: this.windField.uniforms.uWindDir,
+        uWindGust: this.windField.uniforms.uWindGust,
         uSunDir: { value: SUN_DIR },
         uDetail: { value: 2 },
         uDeep: { value: new THREE.Color(0x174e5e) },
@@ -1127,6 +1166,8 @@ export class World {
         }`,
       fragmentShader: `
         uniform float uTime;
+        uniform vec2 uWindDir;
+        uniform float uWindGust;
         uniform vec3 uSunDir;
         uniform float uDetail;
         uniform vec3 uDeep;
@@ -1157,11 +1198,11 @@ export class World {
           float t = uTime;
           // Moving normal field from layered directional waves.
           vec2 grad = vec2(0.0);
-          grad += vec2(0.8, 0.35) * cos(dot(p, vec2(0.8, 0.35)) * 0.16 + t * 1.15) * 0.055;
+          grad += uWindDir * cos(dot(p, uWindDir) * 0.16 + t * 1.15) * 0.055 * (0.75 + 0.45 * uWindGust);
           grad += vec2(-0.45, 0.9) * cos(dot(p, vec2(-0.45, 0.9)) * 0.23 + t * 0.85) * 0.045;
           if (uDetail > 0.5) {
             grad += vec2(0.2, -1.0) * cos(dot(p, vec2(0.2, -1.0)) * 0.55 + t * 1.7) * 0.028;
-            float n = noise(p * 0.35 + vec2(t * 0.22, -t * 0.16));
+            float n = noise(p * 0.35 + uWindDir * (t * 0.27));
             grad += vec2(n - 0.5, noise(p * 0.35 + 31.7 - vec2(t * 0.18, t * 0.12)) - 0.5) * 0.09;
           }
           if (uDetail > 1.5) {
@@ -1183,7 +1224,7 @@ export class World {
           float est = min(segDist(p, uEstuaryA, uEstuaryB), segDist(p, uEstuaryB, uEstuaryC));
           foamBand += smoothstep(9.0, 2.0, abs(est - 27.0)) * 0.75;
           foamBand += smoothstep(7.0, 1.5, abs(p.y - 354.0)) * step(abs(p.x), 312.0) * 0.8;
-          float foamNoise = noise(p * 0.55 + vec2(t * 0.35, t * 0.22)) * 0.6
+          float foamNoise = noise(p * 0.55 + uWindDir * (t * 0.41)) * 0.6
                           + noise(p * 1.6 - vec2(t * 0.5, 0.0)) * 0.4;
           float foam = clamp(foamBand, 0.0, 1.0) * smoothstep(0.42, 0.78, foamNoise + foamBand * 0.35);
           col = mix(col, vec3(0.96, 0.97, 0.94), foam * 0.85);
@@ -1334,6 +1375,7 @@ export class World {
     const material = this.surfaceMaterial(this.textures.ground, 0.98, 0.7);
     material.vertexColors = true;
     applyGroundBlend(material, this.sliceTextures.groundLayers, { kind: "ground", mode: "biome" });
+    applyCloudShadow(material, this.windField, 0.8);
     const terrain = new THREE.Mesh(geometry, material);
     terrain.receiveShadow = true;
     terrain.castShadow = false;
@@ -6345,7 +6387,7 @@ export class World {
         if (entries.length === 0) return;
         const mergeSignature = signature.sort().join(";");
         if (existing?.userData.mergeSignature === mergeSignature) return;
-        group = instantiateAuthoredSuperCell(entries, {
+        group = await instantiateAuthoredSuperCellAsync(entries, {
           name: `${cell.sector}:building-super-${lod}`,
           castShadow: lod !== "impostor",
           shadowProxy: true,
@@ -6357,7 +6399,7 @@ export class World {
         if (!template) return;
         if (existing?.userData.sourceKey === sourceKey &&
           existing?.userData.templateName === template.name) return;
-        group = instantiateAuthoredModel(
+        group = await instantiateAuthoredModelAsync(
           template,
           cell.list.map((record) => record.placement),
           {
@@ -6897,8 +6939,9 @@ export class World {
   }
 
   update(elapsed: number, focus: THREE.Vector3, camera?: THREE.Camera): void {
-    this.windUniform.value = elapsed;
+    this.windField.update(elapsed);
     updateAuthoredWind(elapsed);
+    this.ambientLife?.update(elapsed, focus);
     if (this.branchVegetation) {
       const camPos = camera ? camera.position : focus;
       this.branchVegetation.update(elapsed, camPos);
@@ -7009,7 +7052,12 @@ export class World {
     // Sky dome follows the focus so its rim never clips the far plane.
     const anchor = camera ? camera.position : focus;
     this.sky.position.set(anchor.x, focus.y, anchor.z);
-    this.cloudGroup.position.x = Math.sin(elapsed * 0.005) * 26;
+    {
+      const drift = (elapsed * 7.6) % 280 - 140;
+      this.cloudGroup.position.set(
+        this.windField.direction.x * drift, 0,
+        this.windField.direction.y * drift);
+    }
     // Sun shadow camera follows the focus, snapped to shadow texels so the
     // shadow edge does not swim while driving.
     const half = this.shadowDistance * 0.62;

@@ -2,6 +2,49 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.6.0] - 2026-12-27
+
+Mouse look, smooth startup, smoother steering, mud and drift marks,
+and a living wind field, from desktop playtest feedback on 0.5.0.
+
+### Added
+
+- Pointer lock mouse look while driving: the cursor hides, the mouse
+  orbits the chase camera through a full circle to check the road
+  ahead, the flank, and the rear, with pitch limits, sensitivity and
+  invert Y settings, R to recenter, idle auto recenter at speed, drag
+  fallback when pointer lock is unavailable, gamepad right stick look,
+  and touch drag look. Esc pauses with the cursor back. Recover moves
+  to Backspace.
+- Persistent tire marks: drift and skid ribbons follow each wheel with
+  width and opacity from slip, load, speed, and surface, fading over
+  tens of seconds instead of vanishing.
+- Mud and dirt spray from the wheels on loose surfaces, roostertails
+  in dirt drifts, launch spray under wheelspin, and body splatter that
+  builds up off road and sheds slowly on asphalt. Surface sound now
+  follows the same surface grammar.
+- One wind field drives grass, canopy, branch leaves, trunk bend,
+  falling leaves, birds, dust motes, sea ripple, cloud shadow, and
+  cloud drift, so gusts cross the scenery in one direction.
+
+### Changed
+
+- Startup streams instead of loading everything up front: heavy
+  dressing phases run after the garage is usable, authored merges and
+  texture uploads run under a frame budget, meshopt decoding uses
+  workers, and shaders precompile in stages.
+- Steering is smoother: demand shaping calms the centre at speed, the
+  rack arrives without overshoot, countersteer lock fades in with slip
+  instead of snapping on, and yaw damping eases through a held slide.
+
+### Known limits
+
+- Stylized rather than photoreal, only the Kaze GT has the authored
+  hero model, the download is about 91 MB, texture residency is still
+  high without GPU compressed textures, and desktop frame rate,
+  startup feel, and handling are still being playtested on real
+  hardware.
+
 ## [0.5.0] - 2026-12-26
 
 Feel rebuild. The chase camera, steering, pedals, engine sound, paint,

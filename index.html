@@ -12,7 +12,7 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <meta property="og:image" content="https://kimrinda.github.io/arca-sport/og.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
-    <title>Arca Sport 0.5.0 Desktop Alpha</title>
+    <title>Arca Sport 0.6.0 Desktop Alpha</title>
     <style>
       /* Critical loading paint: the card must be visible before the module
          bundle runs the synchronous world build. Full styles live in
@@ -148,7 +148,18 @@
             <button id="overlay-button" type="button">Performance</button>
             <button id="mute-button" type="button">Sound on</button>
           </div>
-          <div class="controls-line">WASD drive · Space handbrake · Shift boost · R recover · C camera · Esc pause · Drag to orbit in garage</div>
+          <div class="look-settings">
+            <label class="look-row">Mouse sensitivity
+              <span class="look-value" data-mouse-sensitivity-value>1.00x</span>
+            </label>
+            <input id="menu-mouse-sensitivity" class="look-slider" type="range" min="0.2" max="3" step="0.05" value="1" data-mouse-sensitivity aria-label="Mouse look sensitivity" />
+            <label class="look-row look-check">
+              <span>Invert mouse Y</span>
+              <input id="menu-mouse-invert-y" type="checkbox" data-mouse-invert-y aria-label="Invert mouse Y" />
+            </label>
+            <div class="look-hint">Mouse look: move mouse, R recenter, Esc pause</div>
+          </div>
+          <div class="controls-line">WASD drive · Space handbrake · Shift boost · R recenter camera · C camera · Esc pause · Drag to orbit in garage</div>
           <div id="garage-best" class="garage-best"></div>
         </div>
       </section>
@@ -188,6 +199,17 @@
               <option value="1.35">Dense</option>
             </select>
           </label>
+          <div class="look-settings">
+            <label class="look-row">Mouse sensitivity
+              <span class="look-value" data-mouse-sensitivity-value>1.00x</span>
+            </label>
+            <input id="pause-mouse-sensitivity" class="look-slider" type="range" min="0.2" max="3" step="0.05" value="1" data-mouse-sensitivity aria-label="Mouse look sensitivity" />
+            <label class="look-row look-check">
+              <span>Invert mouse Y</span>
+              <input id="pause-mouse-invert-y" type="checkbox" data-mouse-invert-y aria-label="Invert mouse Y" />
+            </label>
+            <div class="look-hint">Mouse look: move mouse, R recenter, Esc pause</div>
+          </div>
         </div>
       </section>
 
@@ -204,7 +226,7 @@
       </section>
 
       <div id="toast" class="hidden"></div>
-      <div id="version">v0.5.0 Desktop Alpha</div>
+      <div id="version">v0.6.0 Desktop Alpha</div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

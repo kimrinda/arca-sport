@@ -718,3 +718,141 @@ test("four desktop hero cars fit the Ultra triangle and draw budget", () => {
     assert.ok(car.ghost.triangles <= car.low.triangles, `${id} ghost LOD`);
   }
 });
+
+/** Pinned rig for steering traces: position fixed, speed magnitude
+ * fixed, velocity direction and yaw free so slip develops. */
+function pinnedSteer(carId: CarId, speed: number) {
+  const car = createCarState(carId);
+  const start = sampleAtDistance(0);
+  car.vx = Math.cos(car.yaw) * speed;
+  car.vz = Math.sin(car.yaw) * speed;
+  car.forwardSpeed = speed;
+  const pin = () => {
+    car.x = start.x;
+    car.z = start.z;
+    car.stationIndex = 0;
+    const mag = Math.hypot(car.vx, car.vz);
+    if (mag > 0.01 && speed > 0) {
+      car.vx *= speed / mag;
+      car.vz *= speed / mag;
+    }
+    if (speed === 0) {
+      car.vx = 0;
+      car.vz = 0;
+    }
+  };
+  return { car, pin };
+}
+
+test("rack reaches lock fast at low speed without stepping at high speed", () => {
+  for (const spec of CAR_SPECS) {
+    // Low speed: 90 percent lock inside 0.10 s, never heavy again.
+    const low = pinnedSteer(spec.id, 0);
+    const lowLock = maxSteerLock(0, 1, 0, spec.id);
+    let lowT90 = -1;
+    let overshoot = 0;
+    for (let i = 0; i < 120; i++) {
+      low.pin();
+      stepCar(low.car, { ...idle, steer: 1, throttle: 0.4 }, 1 / 120, spec.id);
+      if (lowT90 < 0 && low.car.steerAngle >= 0.9 * lowLock) lowT90 = (i + 1) / 120;
+      overshoot = Math.max(overshoot, low.car.steerAngle - lowLock);
+    }
+    assert.ok(lowT90 > 0 && lowT90 <= 0.1, `${spec.id} low speed t90 ${lowT90}`);
+    assert.ok(overshoot < 0.01, `${spec.id} rack overshoot ${overshoot}`);
+    // High speed: lock still arrives inside 0.10 s, but not in the
+    // 0.033 s step that made binary taps twitch, and opposite lock
+    // and return stay quick enough to catch a slide.
+    const fast = pinnedSteer(spec.id, 40);
+    const fastLock = maxSteerLock(40, 1, 0, spec.id);
+    let fastT90 = -1;
+    for (let i = 0; i < 240; i++) {
+      fast.pin();
+      stepCar(fast.car, { ...idle, steer: 1, throttle: 0.4 }, 1 / 120, spec.id);
+      if (fastT90 < 0 && fast.car.steerAngle >= 0.9 * fastLock) fastT90 = (i + 1) / 120;
+    }
+    assert.ok(fastT90 >= 0.045 && fastT90 <= 0.1, `${spec.id} high speed t90 ${fastT90}`);
+    let oppositeAt = -1;
+    for (let i = 0; i < 120; i++) {
+      fast.pin();
+      stepCar(fast.car, { ...idle, steer: -1, throttle: 0.4 }, 1 / 120, spec.id);
+      if (oppositeAt < 0 && fast.car.steerAngle <= -0.9 * fastLock) oppositeAt = (i + 1) / 120;
+    }
+    assert.ok(oppositeAt > 0 && oppositeAt <= 0.13, `${spec.id} opposite lock ${oppositeAt}`);
+    let returnAt = -1;
+    for (let i = 0; i < 120; i++) {
+      fast.pin();
+      stepCar(fast.car, { ...idle, steer: 0, throttle: 0.4 }, 1 / 120, spec.id);
+      if (returnAt < 0 && Math.abs(fast.car.steerAngle) <= 0.1 * fastLock) returnAt = (i + 1) / 120;
+    }
+    assert.ok(returnAt > 0 && returnAt <= 0.07, `${spec.id} return ${returnAt}`);
+  }
+});
+
+test("steer demand shaping calms centre at speed and keeps full lock", () => {
+  const fast = pinnedSteer("kaze-gt", 40);
+  fast.pin();
+  stepCar(fast.car, { ...idle, steer: 0.15, throttle: 0.4 }, 1 / 120, "kaze-gt");
+  assert.ok(fast.car.steerDemand < 0.15, `centre demand ${fast.car.steerDemand}`);
+  assert.ok(fast.car.steerDemand > 0.1, `centre demand not dead ${fast.car.steerDemand}`);
+  fast.pin();
+  stepCar(fast.car, { ...idle, steer: 1, throttle: 0.4 }, 1 / 120, "kaze-gt");
+  assert.equal(fast.car.steerDemand, 1);
+  // In a slide the shaping fades so countersteer keeps authority.
+  const sliding = pinnedSteer("kaze-gt", 40);
+  sliding.car.skid = 0.9;
+  sliding.pin();
+  stepCar(sliding.car, { ...idle, steer: 0.15, throttle: 0.4 }, 1 / 120, "kaze-gt");
+  assert.ok(
+    sliding.car.steerDemand > fast.car.steerDemand - 1 && sliding.car.steerDemand > 0.14,
+    `slide demand ${sliding.car.steerDemand}`
+  );
+  // Low speed centre is eager, not dulled.
+  const slow = pinnedSteer("kaze-gt", 0);
+  slow.pin();
+  stepCar(slow.car, { ...idle, steer: 0.15 }, 1 / 120, "kaze-gt");
+  assert.ok(slow.car.steerDemand > 0.15, `low speed demand ${slow.car.steerDemand}`);
+});
+
+test("countersteer bonus lock fades in with slip instead of switching", () => {
+  const base = maxSteerLock(25, 1, 0, "kaze-gt");
+  const smallSlip = maxSteerLock(25, 1, 0.12, "kaze-gt");
+  const bigSlip = maxSteerLock(25, 1, 0.4, "kaze-gt");
+  assert.ok(smallSlip > base && smallSlip < bigSlip, `bonus ramp ${base} ${smallSlip} ${bigSlip}`);
+  assert.ok(bigSlip <= 0.72, `bonus cap ${bigSlip}`);
+  // Slow hairpin slip in normal cornering earns almost no bonus.
+  const hairpinBase = maxSteerLock(5, 1, 0, "kaze-gt");
+  const hairpin = maxSteerLock(5, 1, 0.35, "kaze-gt");
+  assert.ok(hairpin - hairpinBase < 0.03, `hairpin bonus ${hairpin - hairpinBase}`);
+});
+
+test("step steer yaw builds without a jerk spike and settles", () => {
+  const { car, pin } = pinnedSteer("kaze-gt", 40);
+  let peakYawRate = 0;
+  let peakJerk = 0;
+  let previousYawRate = 0;
+  for (let i = 0; i < 180; i++) {
+    pin();
+    stepCar(car, { ...idle, steer: 0.5, throttle: 0.45 }, 1 / 120, "kaze-gt");
+    peakYawRate = Math.max(peakYawRate, Math.abs(car.yawRate));
+    peakJerk = Math.max(peakJerk, Math.abs(car.yawRate - previousYawRate) * 120);
+    previousYawRate = car.yawRate;
+  }
+  assert.ok(peakJerk < 7.5, `yaw jerk ${peakJerk}`);
+  assert.ok(peakYawRate < car.yawRate * 1.35, `overshoot peak ${peakYawRate} steady ${car.yawRate}`);
+  assert.ok(car.yawRate > 0.28, `steady yaw ${car.yawRate}`);
+});
+
+test("lane change at speed settles without hunting", () => {
+  const { car, pin } = pinnedSteer("kaze-gt", 45);
+  let peakYawRate = 0;
+  for (let i = 0; i < 300; i++) {
+    const t = i / 120;
+    const steer = t < 0.45 ? 0.65 : t < 0.9 ? -0.65 : 0;
+    pin();
+    stepCar(car, { ...idle, steer, throttle: 0.45 }, 1 / 120, "kaze-gt");
+    peakYawRate = Math.max(peakYawRate, Math.abs(car.yawRate));
+  }
+  assert.ok(peakYawRate < 0.72, `lane change peak yaw ${peakYawRate}`);
+  assert.ok(Math.abs(car.yawRate) < 0.03, `residual yaw ${car.yawRate}`);
+  assert.ok(Math.abs(car.slipAngle) < 0.02, `residual slip ${car.slipAngle}`);
+});

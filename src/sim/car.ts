@@ -31,6 +31,12 @@ export interface CarState {
   vz: number;
   yawRate: number;
   steerAngle: number;
+  /** Rack velocity in rad/s. The rack is a trapezoidal profile, so this
+   * ramps and brakes into the target instead of stepping on and off. */
+  steerVelocity: number;
+  /** Shaped steering demand -1 to 1 after the sim input curve, before
+   * the rack. HUD and audio should read this, not the raw device input. */
+  steerDemand: number;
   forwardSpeed: number;
   sideSpeed: number;
   slipAngle: number;
@@ -101,6 +107,11 @@ const SURFACE = {
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+/** Smooth 0 to 1 ramp between two edges, for gates that must not step. */
+const smoothstep = (edge0: number, edge1: number, value: number) => {
+  const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
 function resolveSpec(specOrId?: CarSpec | CarId | string | null): CarSpec {
   return getCarSpec(specOrId as CarSpec | string | null | undefined);
@@ -125,6 +136,8 @@ export function createCarState(specOrId?: CarSpec | CarId | string): CarState {
     vz: 0,
     yawRate: 0,
     steerAngle: 0,
+    steerVelocity: 0,
+    steerDemand: 0,
     forwardSpeed: 0,
     sideSpeed: 0,
     slipAngle: 0,
@@ -196,6 +209,8 @@ export function resetCarToStation(
   state.vz = 0;
   state.yawRate = 0;
   state.steerAngle = 0;
+  state.steerVelocity = 0;
+  state.steerDemand = 0;
   state.forwardSpeed = 0;
   state.sideSpeed = 0;
   state.slipAngle = 0;
@@ -243,8 +258,17 @@ export function maxSteerLock(
 ): number {
   const spec = resolveSpec(specOrId);
   const base = (0.088 + 0.49 / (1 + Math.pow(Math.abs(speed) / 10, 2))) * spec.steerLockScale;
-  const countersteer = steerInput * slipAngle > 0.02;
-  return countersteer ? Math.min(0.72, base + 0.26 * spec.steerLockScale) : base;
+  // Countersteer bonus lock fades in with slip size and road speed
+  // instead of switching on. The old binary bonus added the full
+  // 0.26 rad the step the sign test passed, which also fired in slow
+  // hairpins where the velocity vector lags the nose in normal
+  // cornering, so the target angle jumped mid turn and collapsed
+  // again on exit. Gated this way the bonus belongs to real slides.
+  const counterGate =
+    smoothstep(0.02, 0.1, steerInput * slipAngle) *
+    smoothstep(0.1, 0.32, Math.abs(slipAngle)) *
+    smoothstep(6, 12, Math.abs(speed));
+  return Math.min(0.72, base + 0.26 * spec.steerLockScale * counterGate);
 }
 
 /** Gear for a forward speed: -1 reverse, otherwise 1 to gearSpeeds.length. */
@@ -334,34 +358,101 @@ export function stepCar(
   const speed = Math.hypot(vForward, vSide);
   state.slipAngle = Math.atan2(vSide, Math.max(2.5, Math.abs(vForward)));
 
-  // Steering rack. The old rates (2.8 turn in, 4.4 return, 4.0 reversal,
-  // 5.2 countersteer, in rad/s) stacked with the keyboard ramp in main.ts
-  // and read as heavy: about 0.30 s for a full opposite lock swing at a
-  // standstill. Turn in is now quick at low speed and tapers with speed
-  // so a binary key stays calm in fast sweepers, while return, reversal,
-  // and countersteer stay fast at any speed so a slide can be caught.
-  // Loose surfaces soften turn in only; countersteer keeps full rate.
-  const lock = maxSteerLock(vForward, input.steer, state.slipAngle, spec);
-  const targetSteer = input.steer * lock;
+  // Steering demand shaping inside the sim, so keyboard, gamepad,
+  // touch, AI, and replay share one curve and the device layer only
+  // has to deliver an honest -1 to 1. The curve is eager at low
+  // speed, where a hairpin wants angle now, and calm around centre
+  // at speed, where a small tap or stick wobble must not dart the
+  // nose. Full input always reaches full lock, so the curve can
+  // never make the car heavy, and it fades back toward linear in a
+  // slide or on the handbrake so countersteer authority is undulled.
+  const counterAmount = smoothstep(0.008, 0.05, input.steer * state.slipAngle);
+  const counterGate =
+    counterAmount * smoothstep(6, 12, Math.abs(vForward)) * smoothstep(0.06, 0.16, Math.abs(state.slipAngle));
+  const slideBlend = Math.max(
+    counterGate,
+    clamp((state.skid - 0.2) / 0.4, 0, 1),
+    input.handbrake ? 0.7 : 0
+  );
+  // Centre calm, authority kept: the shaping factor bites hardest
+  // near centre and vanishes at full input, so mid range cornering
+  // demand (the AI driver, a held keyboard turn) keeps its angle
+  // while small taps and stick wobble at speed are trimmed. A pure
+  // power curve also cut mid range demand and pushed the AI wide.
+  const centreWeight = Math.pow(1 - Math.abs(input.steer), 2);
+  const speedCalm = clamp((Math.abs(vForward) - 10) / 35, 0, 1) * (1 - slideBlend);
+  const shapedSteer =
+    input.steer *
+    (1 - 0.16 * speedCalm * centreWeight + 0.07 * (1 - speedCalm) * centreWeight * (1 - slideBlend));
+  state.steerDemand = shapedSteer;
+
+  // Steering rack as a trapezoidal profile in normalised lock units.
+  // The old rack moved at a fixed rad/s, so at 40 m/s the whole lock
+  // arrived in about 0.033 s and opposite lock in 0.025 s: a step
+  // input to the front tyres, which is the twitch and the yaw
+  // overshoot at speed. Rates now scale with the lock available, so
+  // time to lock stays in one band at every speed, and rack velocity
+  // ramps up and brakes into the target instead of switching on and
+  // off. Low speed turn in stays fast enough that 90 percent lock
+  // lands inside 0.10 s, return and reversal stay quicker than turn
+  // in, and countersteer blends to the fastest profile as slip
+  // builds, with no binary jump when it engages.
+  const baseLock = maxSteerLock(vForward, 0, 0, spec);
+  const lock = maxSteerLock(vForward, shapedSteer, state.slipAngle, spec);
+  const targetSteer = shapedSteer * lock;
   const reversingSteer =
     Math.sign(targetSteer) !== 0 &&
     Math.sign(state.steerAngle) !== 0 &&
     Math.sign(targetSteer) !== Math.sign(state.steerAngle);
-  const returning = Math.abs(targetSteer) < Math.abs(state.steerAngle);
-  const countersteering = input.steer * state.slipAngle > 0.02;
+  const returning = !reversingSteer && Math.abs(targetSteer) < Math.abs(state.steerAngle) - 0.001;
+  const countersteering = counterGate > 0.5;
   const speedTaper = clamp((Math.abs(vForward) - 8) / 37, 0, 1);
-  let turnInRate = lerp(6.2, 3.2, speedTaper);
+  let turnInNorm = lerp(16.5, 14, speedTaper);
   if (state.surface === "gravel" || state.surface === "dirt" || state.surface === "grass") {
-    turnInRate *= lerp(1, 0.78, clamp((Math.abs(vForward) - 6) / 10, 0, 1));
+    turnInNorm *= lerp(1, 0.84, clamp((Math.abs(vForward) - 6) / 10, 0, 1));
   }
+  const lockForRate = Math.max(baseLock, 0.09);
+  const modeNorm = reversingSteer ? 24 : returning ? 30 : turnInNorm;
+  const modeRateCap = reversingSteer ? 11.5 : returning ? 12.5 : 7;
+  const modeRateFloor = reversingSteer ? 3 : returning ? 3.6 : 2.2;
+  const modeAccelNorm = reversingSteer ? 660 : returning ? 760 : 580;
+  const modeAccelCap = reversingSteer ? 400 : returning ? 440 : 340;
+  const modeAccelFloor = reversingSteer ? 105 : returning ? 115 : 80;
+  const counterRate = clamp(27 * Math.max(lock, 0.09), 7, 11.5);
+  const counterAccel = clamp(800 * Math.max(lock, 0.09), 320, 480);
   const rackRate =
-    (countersteering ? 9.5 : returning ? 10 : reversingSteer ? 8.5 : turnInRate) *
+    lerp(clamp(modeNorm * lockForRate, modeRateFloor, modeRateCap), counterRate, counterGate) *
     spec.steerRateScale;
-  const steerDelta = clamp(targetSteer - state.steerAngle, -rackRate * stepDt, rackRate * stepDt);
-  state.steerAngle += steerDelta;
+  const rackAccel =
+    lerp(clamp(modeAccelNorm * lockForRate, modeAccelFloor, modeAccelCap), counterAccel, counterGate) *
+    spec.steerRateScale;
+  const steerError = targetSteer - state.steerAngle;
+  // Braking curve: the fastest rack velocity that can still stop on
+  // the target, so arrival is a settle, not a slam and rebound.
+  const desiredSteerVelocity =
+    Math.sign(steerError) *
+    Math.min(
+      rackRate,
+      Math.sqrt(2 * rackAccel * Math.abs(steerError)),
+      Math.abs(steerError) * 55 + 0.12
+    );
+  state.steerVelocity += clamp(
+    desiredSteerVelocity - state.steerVelocity,
+    -rackAccel * stepDt,
+    rackAccel * stepDt
+  );
+  state.steerAngle += state.steerVelocity * stepDt;
+  if (Math.abs(targetSteer - state.steerAngle) < 0.0008 && Math.abs(state.steerVelocity) < 0.08) {
+    state.steerAngle = targetSteer;
+    state.steerVelocity = 0;
+  }
+  if (Math.abs(state.steerAngle) > 0.78) {
+    state.steerAngle = Math.sign(state.steerAngle) * 0.78;
+    state.steerVelocity = 0;
+  }
 
   state.handbrakeLock = clamp(
-    state.handbrakeLock + (input.handbrake ? 13 * spec.handbrakeScale : -6.5) * stepDt,
+    state.handbrakeLock + (input.handbrake ? 12.5 * spec.handbrakeScale : -7.5) * stepDt,
     0,
     1
   );
@@ -558,7 +649,11 @@ export function stepCar(
   // approximated from ride height, wheelbase spreads the transfer.
   const cgHeight = spec.rideHeight + 0.34;
   const transferDemand = clamp((longitudinal * cgHeight) / (spec.wheelbase * GRAVITY), -0.09, 0.07);
-  state.loadTransfer = lerp(state.loadTransfer, transferDemand, 1 - Math.exp(-stepDt * 12));
+  // Transfer builds a little faster than it releases, so braking dive
+  // and throttle squat arrive with the pedal while grip returns
+  // gently on lift and brake release instead of snapping back.
+  const transferRate = Math.abs(transferDemand) > Math.abs(state.loadTransfer) ? 15 : 10;
+  state.loadTransfer = lerp(state.loadTransfer, transferDemand, 1 - Math.exp(-stepDt * transferRate));
   const frontLoad = clamp(spec.frontWeight - state.loadTransfer, 0.3, 0.68);
   const rearLoad = 1 - frontLoad;
 
@@ -593,33 +688,59 @@ export function stepCar(
   );
   const gripBase = (surface.mu * GRAVITY + downforceAccel) * spec.gripScale;
   const tractionScale = 1.2 - state.skid * 0.22;
+  // Friction circle, split by direction: drive force eats less
+  // lateral capacity than brake force, so throttle steering builds
+  // progressively and a slide can be held on power, while trail
+  // braking still rotates the car. Lateral load sensitivity trims
+  // the front axle a little harder than the rear as cornering load
+  // saturates, which gives a progressive push at the limit instead
+  // of a sudden breakaway. Yaw rate times speed is the lateral
+  // acceleration proxy, so no extra state is needed.
+  const lateralSaturation = clamp(
+    Math.abs(state.yawRate * vForward) / Math.max(1, surface.mu * GRAVITY),
+    0,
+    1.15
+  );
   const axleCapacity = (load: number, axleGrip: number, driveForce: number) => {
     const base = gripBase * load * axleGrip * tractionScale;
-    const used = Math.abs(driveForce) * 0.62;
-    return Math.sqrt(Math.max(Math.pow(base * 0.38, 2), base * base - used * used));
+    const used = Math.abs(driveForce) * (driveForce > 0 ? 0.52 : 0.62);
+    return Math.sqrt(Math.max(Math.pow(base * 0.4, 2), base * base - used * used));
   };
-  const frontCapacity = axleCapacity(frontLoad, spec.frontGripScale, driveFront);
-  const rearCapacity = axleCapacity(rearLoad, spec.rearGripScale, driveRear);
+  const frontCapacity =
+    axleCapacity(frontLoad, spec.frontGripScale, driveFront) *
+    (1 - 0.012 * lateralSaturation * lateralSaturation);
+  const rearCapacity =
+    axleCapacity(rearLoad, spec.rearGripScale, driveRear) *
+    (1 - 0.006 * lateralSaturation * lateralSaturation);
   const stiffness =
     surface.stiffness *
     (state.surface === "gravel" || state.surface === "dirt" ? 1 - state.skid * 0.18 : 1);
   const falloffAmount = 1.25 - spec.stability * 0.55;
   const falloff = (alpha: number, amount: number) => {
     const a = Math.abs(alpha);
-    const fade = clamp((a - 0.15) / 0.42, 0, 1);
+    const fade = clamp((a - 0.16) / 0.45, 0, 1);
     return 1 - amount * falloffAmount * fade;
   };
-  // Rear tyres run stiffer than fronts: that balance is what keeps the
-  // car stable in fast sweepers instead of winding itself into a slide.
-  // The front axle is a little less soft than before so turn in answers
-  // before the rear lets go, and a lift unloads the rear a touch.
+  // Slip stiffness balance: the front axle was soft enough to wash
+  // on turn in, then the much stiffer rear answered all at once.
+  // Front and rear are closer now, rear still stiffer for fast
+  // sweeper stability. In a skid both axles soften a little, rear
+  // more, so a held slide is progressive and grip returns through
+  // the skid release on exit rather than snapping back. Driven
+  // wheelspin trims rear lateral force on rear-drive cars, which
+  // is throttle steering arriving through the tyre, not a switch.
+  const frontStiffness = stiffness * 0.88 * (1 - state.skid * 0.05);
+  const rearStiffness = stiffness * 1.27 * (1 - state.skid * 0.07);
   let forceFront =
-    -frontCapacity * Math.tanh(stiffness * 0.84 * alphaFront) * falloff(alphaFront, 0.24);
+    -frontCapacity * Math.tanh(frontStiffness * alphaFront) * falloff(alphaFront, 0.22);
   let forceRear =
-    -rearCapacity * Math.tanh(stiffness * 1.28 * alphaRear) * falloff(alphaRear, 0.12);
+    -rearCapacity * Math.tanh(rearStiffness * alphaRear) * falloff(alphaRear, 0.11);
   forceFront *= 1 + state.liftOff * 0.03;
   forceRear *= (1 - state.liftOff * 0.045) *
-    (1 - state.handbrakeLock * Math.min(0.9, 0.88 * spec.handbrakeScale));
+    (1 - Math.pow(state.handbrakeLock, 1.15) * Math.min(0.9, 0.88 * spec.handbrakeScale));
+  if (spec.driveFrontShare === 0) {
+    forceRear *= 1 - state.wheelSlip * pedal * 0.1;
+  }
 
   const lateralAccel = forceFront + forceRear + bankAccel;
   const inertiaFactor = clamp(spec.inertia / spec.massKg, 0.9, 1.9) * 0.84;
@@ -632,18 +753,28 @@ export function stepCar(
   vForward += dvForward * stepDt;
   vSide += dvSide * stepDt;
   state.yawRate += yawAccel * stepDt;
-  // Yaw damping: stronger while countersteering or past a recoverable slip
-  // angle, weaker for loose cars so a held drift stays alive.
-  let yawDamping = speed < 3 ? 5.5 : 0.55 + spec.stability * 0.45;
-  // Extra settle at high speed while gripping, so a binary key tap does
-  // not leave the nose hunting. It fades out in a slide, where the
-  // countersteer and excess slip terms below own the damping.
-  if (state.skid < 0.3 && !countersteering) {
-    yawDamping += clamp((Math.abs(vForward) - 30) / 70, 0, 0.32);
+  // Yaw damping, all smooth terms. The old countersteer term added
+  // a flat 0.9 the step the sign test passed, so damping itself
+  // stepped mid catch. Now the counter term blends with slip, high
+  // speed settle fades out as a slide builds, a centred wheel at
+  // speed adds a little settle so lane changes do not hunt, and
+  // excess yaw rate damps quadratically so spin build up is
+  // progressive. Loose cars keep lower base damping so a held
+  // drift stays alive.
+  let yawDamping = speed < 3 ? 5.5 : 0.5 + spec.stability * 0.5;
+  yawDamping +=
+    clamp((Math.abs(vForward) - 24) / 55, 0, 0.22) * (1 - state.skid * 0.85) * (1 - counterGate);
+  // Counter damping is full strength while catching off power, and
+  // eases while holding a slide on power, where the same damping
+  // would straighten the car out of a held drift.
+  yawDamping +=
+    1.15 * counterGate * (input.handbrake ? 0.25 : 1) * (1 - 0.5 * pedal * state.skid);
+  if (Math.abs(shapedSteer) < 0.15 && Math.abs(vForward) > 15) {
+    yawDamping += 0.12 * smoothstep(15, 35, Math.abs(vForward)) * (1 - state.skid);
   }
-  if (countersteering && !input.handbrake) yawDamping += 0.9;
-  const excessSlip = Math.max(0, Math.abs(state.slipAngle) - 0.5);
-  if (excessSlip > 0 && !input.handbrake) yawDamping += excessSlip * 2.4;
+  const excessSlip = Math.max(0, Math.abs(state.slipAngle) - 0.45);
+  if (excessSlip > 0 && !input.handbrake) yawDamping += excessSlip * 2.2;
+  yawDamping += 0.08 * Math.max(0, Math.abs(state.yawRate) - 0.7);
   state.yawRate *= Math.exp(-stepDt * yawDamping);
   state.yawRate = clamp(state.yawRate, -3.2, 3.2);
 
@@ -655,12 +786,12 @@ export function stepCar(
   }
 
   const skidTarget = clamp(
-    Math.max(0, Math.abs(alphaRear) - 0.1) * 2.4 +
+    Math.max(0, Math.abs(alphaRear) - 0.11) * 2.15 +
       state.handbrakeLock * clamp(speed / 18, 0, 1) * spec.handbrakeScale,
     0,
     1
   );
-  const skidRate = skidTarget > state.skid ? 5.5 : 1.3;
+  const skidRate = skidTarget > state.skid ? 5.2 : 1.18;
   state.skid = lerp(state.skid, skidTarget, 1 - Math.exp(-stepDt * skidRate));
 
   state.yaw += state.yawRate * stepDt;
@@ -759,6 +890,8 @@ export function interpolateCar(a: CarState, b: CarState, alpha: number): CarStat
   while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
   out.yaw = a.yaw + yawDelta * alpha;
   out.steerAngle = lerp(a.steerAngle, b.steerAngle, alpha);
+  out.steerVelocity = lerp(a.steerVelocity, b.steerVelocity, alpha);
+  out.steerDemand = lerp(a.steerDemand, b.steerDemand, alpha);
   out.wheelSpin = lerp(a.wheelSpin, b.wheelSpin, alpha);
   out.forwardSpeed = lerp(a.forwardSpeed, b.forwardSpeed, alpha);
   out.sideSpeed = lerp(a.sideSpeed, b.sideSpeed, alpha);

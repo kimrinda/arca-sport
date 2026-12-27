@@ -5,6 +5,13 @@ import {
   type TrackSample
 } from "../sim/track.js";
 import type { QualityName } from "../sim/quality.js";
+import {
+  WindField,
+  applyWindSway,
+  resolveWindField,
+  windSwayChunk,
+  WIND_GUST_GLSL
+} from "./windField.js";
 
 // Branch geometry vegetation, class change system 1.
 //
@@ -35,8 +42,10 @@ import type { QualityName } from "../sim/quality.js";
 // textureBaseUrl by default; pass preloaded textures to avoid the
 // async pop or to share the world texture cache. Drive wind and LOD
 // with group.update(elapsedSeconds, cameraPosition) once per frame, or
-// share windUniform with the existing vegetation clock and call
-// group.updateLod(cameraPosition). The group is a plain THREE.Group
+// pass the shared scenery windField (preferred) or windUniform clock
+// and call group.updateLod(cameraPosition). Leaf sway and trunk bend
+// read the field gust front, so crowns lean with grass and sea. The
+// group is a plain THREE.Group
 // augmented with stats, update and dispose, matching the
 // brutalVegetation return pattern.
 
@@ -88,8 +97,12 @@ export interface BranchVegetationOptions {
   /** Base URL for the desktop-v3 vegetation pack when textures are not
    * preloaded. Default "assets/desktop-v3/vegetation/". */
   textureBaseUrl?: string;
-  /** Shared wind clock uniform, same pattern as brutalVegetation. */
+  /** Shared wind clock uniform, same pattern as brutalVegetation.
+   * Adopted as the field clock when windField is absent. */
   windUniform?: { value: number };
+  /** Shared scenery wind field. Preferred over windUniform: leaf sway
+   * and trunk bend then gust in phase with grass, sea, and leaves. */
+  windField?: WindField;
   windStrength?: number;
   /** Sun direction pointing from scene toward the sun, for leaf
    * translucency. Pass ENV_SUN_DIRECTION from textures.ts. */
@@ -142,6 +155,7 @@ export interface BranchVegetationGroup extends THREE.Group {
   group: BranchVegetationGroup;
   stats: BranchVegetationStats;
   windUniform: { value: number };
+  windField: WindField;
   /** Per frame: wind clock plus chunk LOD switching. */
   update: (elapsedSeconds: number, cameraPosition?: THREE.Vector3) => void;
   updateWind: (elapsedSeconds: number) => void;
@@ -1049,44 +1063,40 @@ const BUILDERS: Record<BranchSpecies,
 // ---------------------------------------------------------------------------
 
 interface SharedUniforms {
-  uBranchWindTime: { value: number };
-  uBranchWindStrength: { value: number };
   uBranchSunDir: { value: THREE.Vector3 };
 }
 
 function enhanceLeafMaterial(
-  material: THREE.MeshStandardMaterial, shared: SharedUniforms
+  material: THREE.MeshStandardMaterial,
+  shared: SharedUniforms,
+  field: WindField,
+  windStrength: number
 ): void {
+  // One leaf material serves near, mid, and far impostor LOD, so the
+  // shared wind chunk lands on every band at once and LOD switching
+  // logic stays untouched. Weight is uv.y squared, card base planted,
+  // tip free, same convention as before. What changes: the gust is
+  // the scenery field gust front, the bend runs downwind with the
+  // direction corrected into instance local space, and amplitude
+  // tuning (0.055 at strength 1) is preserved.
+  const sway = windSwayChunk({
+    weight: "uv",
+    power: 2,
+    amp: 0.055 * windStrength,
+    flutter: 0.015 * windStrength
+  });
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uBranchWindTime = shared.uBranchWindTime;
-    shader.uniforms.uBranchWindStrength = shared.uBranchWindStrength;
+    shader.uniforms.uWindTime = field.uniforms.uWindTime;
+    shader.uniforms.uWindDir = field.uniforms.uWindDir;
+    shader.uniforms.uWindGust = field.uniforms.uWindGust;
     shader.uniforms.uBranchSunDir = shared.uBranchSunDir;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
-        uniform float uBranchWindTime;
-        uniform float uBranchWindStrength;
+        ${WIND_GUST_GLSL}
         varying vec3 vBranchWorldPos;
         varying vec3 vBranchWorldNormal;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
-        {
-          float branchTip = clamp(uv.y, 0.0, 1.0);
-          vec3 branchOrigin = vec3(0.0);
-          #ifdef USE_INSTANCING
-            branchOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
-          #endif
-          float branchPhase = dot(branchOrigin.xz, vec2(0.37, 0.53))
-            + dot(position.xz, vec2(0.21, 0.17)) + position.y * 0.31;
-          float branchGust = 0.55 + 0.45 * sin(uBranchWindTime * 0.43
-            + dot(branchOrigin.xz, vec2(0.012, 0.009)));
-          float branchSway = sin(uBranchWindTime * 1.35 + branchPhase)
-            + 0.45 * sin(uBranchWindTime * 2.9 + branchPhase * 1.7);
-          float branchAmp = uBranchWindStrength * branchGust
-            * branchTip * branchTip * 0.055;
-          transformed.x += branchSway * branchAmp;
-          transformed.z += branchSway * branchAmp * 0.62;
-          transformed.y += sin(uBranchWindTime * 2.2 + branchPhase * 2.3)
-            * branchAmp * 0.28;
-        }`)
+        ${sway}`)
       .replace("#include <worldpos_vertex>", `#include <worldpos_vertex>
         vBranchWorldPos = (modelMatrix *
           #ifdef USE_INSTANCING
@@ -1149,7 +1159,8 @@ function enhanceLeafMaterial(
             * branchUnder * vec3(0.27, 0.31, 0.17);
         }`);
   };
-  material.customProgramCacheKey = () => "branch-vegetation-leaf-v2";
+  material.customProgramCacheKey = () =>
+    `branch-vegetation-leaf-v3-wind-${windStrength.toFixed(3)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1246,7 +1257,9 @@ export function createBranchVegetation(
   const density = clamp(
     options.density ?? QUALITY_DENSITY[quality] ?? 1.0, 0.03, 1.6);
   const trackLength = options.trackLength ?? TRACK_LENGTH;
-  const windUniform = options.windUniform ?? { value: 0 };
+  const windField = resolveWindField(options);
+  const windUniform = windField.uniforms.uWindTime;
+  const windStrength = options.windStrength ?? 1;
   const chunkSize = options.chunkSize ?? 96;
   const nearDist = options.lodDistances?.near ?? 52;
   const midDist = options.lodDistances?.mid ?? 124;
@@ -1307,8 +1320,6 @@ export function createBranchVegetation(
 
   // --- materials --------------------------------------------------------
   const shared: SharedUniforms = {
-    uBranchWindTime: windUniform,
-    uBranchWindStrength: { value: options.windStrength ?? 1 },
     uBranchSunDir: {
       value: new THREE.Vector3(...(options.sunDirection ?? [-0.58, 0.47, 0.37])).normalize()
     }
@@ -1329,7 +1340,7 @@ export function createBranchVegetation(
   // green against the darker authored trees in the same corridor.
   leafMaterial.color.setRGB(0.88, 0.94, 0.86);
   leafMaterial.name = "LeafBranchCluster";
-  enhanceLeafMaterial(leafMaterial, shared);
+  enhanceLeafMaterial(leafMaterial, shared, windField, windStrength);
   const leafDepthMaterial = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking,
     ...(atlas ? { map: atlas } : {}),
@@ -1347,6 +1358,21 @@ export function createBranchVegetation(
       envMapIntensity: 0.38
     });
     mat.name = `Bark${species[0].toUpperCase()}${species.slice(1)}Branch`;
+    // Trunk bend, deliberately small against the leaf amp: the whole
+    // skeleton leans a couple of centimetres at crown height under a
+    // gust front, roots planted by the squared height weight. Coffee
+    // shrubs sit near the base of the curve and barely move. The
+    // depth material is left unswayed; castShadow is off for this
+    // layer in world.ts, and a 2 cm shadow lag would not read anyway.
+    applyWindSway(mat, windField, {
+      weight: "height",
+      baseHeight: 0.4,
+      topHeight: 6.5,
+      power: 2,
+      amp: 0.022 * windStrength,
+      flutter: 0,
+      cacheKey: `bark-${species}`
+    });
     barkMaterials[species] = mat;
   });
 
@@ -1637,12 +1663,13 @@ export function createBranchVegetation(
   group.group = group;
   group.stats = stats;
   group.windUniform = windUniform;
+  group.windField = windField;
   group.updateWind = (elapsedSeconds: number) => {
-    windUniform.value = elapsedSeconds;
+    windField.update(elapsedSeconds);
   };
   group.updateLod = updateLod;
   group.update = (elapsedSeconds: number, cameraPosition?: THREE.Vector3) => {
-    windUniform.value = elapsedSeconds;
+    windField.update(elapsedSeconds);
     if (cameraPosition) updateLod(cameraPosition);
   };
   group.dispose = () => {

@@ -1,4 +1,9 @@
 import * as THREE from "three";
+import {
+  startupScheduler,
+  yieldToNextFrame,
+  type StartupScheduler
+} from "./startupScheduler.js";
 
 // Chunked merge, work scheduling and shadow proxy decimation for
 // authored asset startup and frame cost.
@@ -10,8 +15,8 @@ import * as THREE from "three";
 // between cells, so one large template merge or one dense cell
 // can hold the main thread far past a frame.
 //
-// - YieldScheduler owns a millisecond budget and yields through
-//   MessageChannel (setTimeout is throttled in hidden tabs).
+// - YieldScheduler owns a millisecond budget and yields to the
+//   next frame through the shared startup scheduler.
 // - mergePartsProgressive preallocates typed arrays once and
 //   copies prim attributes in slices, yielding when the budget
 //   expires, instead of growing JS number arrays vertex by vertex.
@@ -23,12 +28,14 @@ import * as THREE from "three";
 //   the full opaque triangle set replayed into the shadow map
 //   was roughly a tenth of the whole coffee frame on its own.
 //
-// Remaining integration sketch (coordinator owned files):
-// authoredAssets.ts mergePrims becomes async and delegates the
-// attribute copy to mergePartsProgressive; mergedTemplate caches
-// the promise. world.ts instantiateCell awaits the merged
-// template, and applyTo wraps its cell loop in runChunked with
-// an 8 ms budget. Wave order and LOD fallback stay as they are.
+// Feel batch 3: authoredAssets.ts now drives its merge through
+// generator steps under the shared startup scheduler, so the
+// synchronous mergePrims and the async variant share one code
+// path. YieldScheduler below is kept for mergePartsProgressive
+// and runChunked callers, but its yield is the scheduler frame
+// yield and its slices land in the shared long task stats.
+// Remaining integration is coordinator owned: world.ts cell
+// instantiation switching to the async authored variants.
 
 export interface YieldStats {
   slices: number;
@@ -38,57 +45,46 @@ export interface YieldStats {
 }
 
 export class YieldScheduler {
-  private sliceStart = 0;
-  private readonly channel: MessageChannel | null;
-  private waiters: Array<() => void> = [];
+  private sliceStart = performance.now();
+  private finished = false;
   readonly stats: YieldStats = {
     slices: 0, yields: 0, maxSliceMs: 0, totalMs: 0
   };
 
-  constructor(private readonly budgetMs = 8) {
-    this.channel = typeof MessageChannel !== "undefined"
-      ? new MessageChannel() : null;
-    if (this.channel) {
-      // One handler for the life of the scheduler, draining a
-      // waiter queue. Assigning onmessage per checkpoint, as the
-      // first version did, silently dropped every concurrent
-      // waiter except the last when parallel jobs shared one
-      // scheduler, and those jobs hung forever.
-      this.channel.port1.onmessage = () => {
-        const waiters = this.waiters;
-        this.waiters = [];
-        for (const resolve of waiters) resolve();
-      };
-    }
-    this.sliceStart = performance.now();
-  }
+  constructor(
+    private readonly budgetMs = 8,
+    private readonly label = "progressive-merge",
+    private readonly scheduler: StartupScheduler = startupScheduler
+  ) {}
 
-  /** Call inside hot loops. Yields only when the budget expired. */
+  /** Call inside hot loops. Yields only when the budget expired.
+   *  The yield is a frame yield through the shared startup
+   *  scheduler, not a bare MessageChannel hop: a message hop
+   *  can run slice after slice inside one frame and still
+   *  starve paint, which is the frozen loading card this work
+   *  exists to remove. Hidden tabs fall back to MessageChannel
+   *  inside yieldToNextFrame so waves never stall there. */
   async checkpoint(): Promise<void> {
-    const now = performance.now();
-    const slice = now - this.sliceStart;
+    const slice = performance.now() - this.sliceStart;
     if (slice < this.budgetMs) return;
     this.stats.slices += 1;
     this.stats.maxSliceMs = Math.max(this.stats.maxSliceMs, slice);
     this.stats.totalMs += slice;
     this.stats.yields += 1;
-    await new Promise<void>((resolve) => {
-      if (this.channel) {
-        this.waiters.push(resolve);
-        this.channel.port2.postMessage(null);
-      } else {
-        setTimeout(resolve, 0);
-      }
-    });
+    this.scheduler.recordSlice(this.label, slice, true);
+    await yieldToNextFrame();
     this.sliceStart = performance.now();
   }
 
   /** Close the final slice into the stats. */
   finish(): YieldStats {
+    if (this.finished) return this.stats;
+    this.finished = true;
     const slice = performance.now() - this.sliceStart;
     this.stats.slices += 1;
     this.stats.maxSliceMs = Math.max(this.stats.maxSliceMs, slice);
     this.stats.totalMs += slice;
+    if (slice > 0.05) this.scheduler.recordSlice(this.label, slice, false);
     return this.stats;
   }
 }
@@ -228,10 +224,23 @@ export interface ShadowProxyStats {
  * survive keep their winding. The input geometry is not
  * modified; the caller owns disposal of both.
  */
-export function decimateShadowProxyGeometry(
+export type DecimatedProxy = {
+  geometry: THREE.BufferGeometry;
+  stats: ShadowProxyStats;
+};
+
+/**
+ * Generator form of the decimation below. It yields every
+ * 32768 vertices or indices so the async driver can check the
+ * frame budget inside what used to be one synchronous pass
+ * over a whole building super cell proxy. The synchronous
+ * export drains the same generator, so both paths produce
+ * identical geometry.
+ */
+export function* decimateShadowProxySteps(
   source: THREE.BufferGeometry,
   cellSize = 0.2
-): { geometry: THREE.BufferGeometry; stats: ShadowProxyStats } {
+): Generator<void, DecimatedProxy, void> {
   const position = source.attributes.position as THREE.BufferAttribute;
   const vertexCount = position.count;
   const sourceIndex = source.index;
@@ -265,6 +274,7 @@ export function decimateShadowProxyGeometry(
     if (x > maxX) maxX = x;
     if (y > maxY) maxY = y;
     if (z > maxZ) maxZ = z;
+    if ((i & 32767) === 32767) yield;
   }
   const inv = 1 / cellSize;
   const gridX = Math.floor((maxX - minX) * inv) + 1;
@@ -299,6 +309,7 @@ export function decimateShadowProxyGeometry(
     sums[welded * 3 + 1] += y;
     sums[welded * 3 + 2] += z;
     counts[welded] += 1;
+    if ((i & 32767) === 32767) yield;
   }
   const weldedCount = counts.length;
   const positions = new Float32Array(weldedCount * 3);
@@ -333,6 +344,7 @@ export function decimateShadowProxyGeometry(
     indices[written++] = a;
     indices[written++] = b;
     indices[written++] = c;
+    if (t > 0 && t % 49152 === 0) yield;
   }
   if (written === 0) return fallback();
   const geometry = new THREE.BufferGeometry();
@@ -349,4 +361,37 @@ export function decimateShadowProxyGeometry(
       cellSize
     }
   };
+}
+
+export function decimateShadowProxyGeometry(
+  source: THREE.BufferGeometry,
+  cellSize = 0.2
+): DecimatedProxy {
+  const steps = decimateShadowProxySteps(source, cellSize);
+  let next = steps.next();
+  while (!next.done) next = steps.next();
+  return next.value;
+}
+
+/** Async decimation under a frame slice budget. The slice
+ *  checkpoint only yields to the next frame when the budget
+ *  has actually expired, so small proxies stay one slice. */
+export async function decimateShadowProxyGeometryAsync(
+  source: THREE.BufferGeometry,
+  cellSize = 0.2,
+  scheduler: StartupScheduler = startupScheduler,
+  label = "shadow-proxy-decimate"
+): Promise<DecimatedProxy> {
+  const slice = scheduler.createSlice(label);
+  try {
+    const steps = decimateShadowProxySteps(source, cellSize);
+    let next = steps.next();
+    while (!next.done) {
+      await slice.checkpoint();
+      next = steps.next();
+    }
+    return next.value;
+  } finally {
+    slice.finish();
+  }
 }

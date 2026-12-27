@@ -6160,8 +6160,9 @@ export class Effects {
     }
 
     // Dust kicked up on loose surfaces, tinted by the surface kind.
+    // Loose surface dust retired: tireEffects mud spray owns it now,
+    // running both doubled the cloud and hid the roostertail shape.
     let dustRate = 0;
-    if (loose && speed > 7) dustRate = Math.min(85, speed * 2.4);
     this.dustAcc += dustRate * step * this.particleScale;
     const dustColor = state.surface === "grass" ? [0.52, 0.60, 0.38]
       : state.surface === "dirt" ? [0.58, 0.44, 0.30]
@@ -6243,7 +6244,7 @@ export class Effects {
 
     this.smoke.update(step);
     this.sparks.update(step);
-    this.updateSkids(step, state, handbrake, speed, world);
+    // Skid quads retired: tireEffects ribbon marks own road marks now.
   }
 
   private updateSkids(

@@ -418,3 +418,35 @@ body.shot-mode * { backdrop-filter: none !important; animation: none !important;
   border-top: 2px solid rgba(255,180,84,0.65);
 }
 .loading-card h1 { letter-spacing: -0.045em; }
+
+/* Mouse look: cursor hides only while pointer lock is held in a run,
+   so menus, pause and results always keep a visible pointer. The
+   drag fallback shows a grabbing cursor instead. */
+body.driving-locked, body.driving-locked * { cursor: none !important; }
+body.driving-dragging, body.driving-dragging * { cursor: grabbing !important; }
+
+/* Mouse look settings, shared by the garage panel and pause sheet.
+   One compact block, same rows in both homes, no new panel chrome. */
+.look-settings { margin-top: 11px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.12); }
+.look-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  font-size: 12.5px; font-weight: 750;
+}
+.look-value { font-variant-numeric: tabular-nums; color: #ffd9a0; }
+.look-slider {
+  width: 100%; margin: 6px 0 2px; padding: 0;
+  accent-color: var(--accent); cursor: pointer;
+}
+.look-check { margin-top: 6px; cursor: pointer; }
+.look-check input {
+  width: 17px; height: 17px; margin: 0; flex: 0 0 auto;
+  accent-color: var(--accent); cursor: pointer;
+}
+.look-hint { margin-top: 7px; font-size: 11.5px; line-height: 1.45; opacity: 0.78; }
+.sheet .look-settings { margin-top: 16px; }
+.sheet .look-row { font-size: 13.5px; }
+.sheet .look-slider { margin: 9px 0 4px; }
+@media (max-height: 820px) {
+  .garage .look-settings { margin-top: 8px; padding-top: 8px; }
+  .garage .look-hint { display: none; }
+}

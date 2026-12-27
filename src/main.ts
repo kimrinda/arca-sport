@@ -36,8 +36,14 @@ import {
 import { TRACK_LENGTH, TRACK_SAMPLES, queryTrack, sampleAtDistance } from "./sim/track.js";
 import { CarView, Effects } from "./render/carView.js";
 import { World } from "./render/world.js";
+import { MouseLookController, chaseLookOffsets } from "./render/mouseLook.js";
+import {
+  TireEffectsSystem, createWheelSamples, fillWheelSamples, SURFACE_GRAMMAR
+} from "./render/tireEffects.js";
+import { setAuthoredStartupRenderer } from "./render/authoredAssets.js";
+import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 const params = new URLSearchParams(window.location.search);
 if (params.get("shot") === "1") document.body.classList.add("shot-mode");
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -143,6 +149,8 @@ renderer.shadowMap.enabled = true;
 // PCFSoft was removed from Three; PCF plus shadow radius is the soft
 // path that exists in this version, set on the sun in world.ts.
 renderer.shadowMap.type = THREE.PCFShadowMap;
+setAuthoredStartupRenderer(renderer);
+startupScheduler.setBudgetMs(10);
 
 const scene = new THREE.Scene();
 // Matches the aerial fog color so any pixel the sky dome does not
@@ -435,6 +443,9 @@ function refreshLoading(): void {
   const graceOver = texturesReadyAt > 0 && performance.now() - texturesReadyAt > 6000;
   if ((texturePct >= 100 && (authoredFinal || graceOver)) || loadingFallback) {
     loadingDone = true;
+    startupScheduler.setBudgetMs(6);
+    void precompileStaged(renderer, scene, camera,
+      { batchSize: 6, label: "shader-precompile-menu" });
     // Honest bar: only a truly final load shows 100 percent. A grace
     // or fallback lift keeps the real percentage and says detail is
     // still streaming, instead of claiming ready at 100.
@@ -514,6 +525,30 @@ const ghostView = new CarView(selectedSpec, 0x9fd8e8, true);
 scene.add(carView.group, carView.blobShadow, ghostView.group, ghostView.blobShadow);
 const effects = new Effects();
 scene.add(effects.group);
+const tireFx = new TireEffectsSystem(scene, quality);
+const wheelSamples = createWheelSamples();
+let splatterTimer = 0;
+const paintBase = new Map<string, { color: THREE.Color; roughness: number }>();
+function applySplatter(): void {
+  const amount = tireFx.stats.splatter;
+  carView.group.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const materials = Array.isArray(node.material) ? node.material : [node.material];
+    for (const material of materials) {
+      if (!(material instanceof THREE.MeshPhysicalMaterial)) continue;
+      if (!material.name.toLowerCase().includes("paint")) continue;
+      let base = paintBase.get(material.uuid);
+      if (!base || amount < 0.01) {
+        base = { color: material.color.clone(), roughness: material.roughness };
+        paintBase.set(material.uuid, base);
+      }
+      const splat = tireFx.splatterState;
+      material.color.copy(base.color).lerp(
+        new THREE.Color(splat.tintR, splat.tintG, splat.tintB), splat.paintMix);
+      material.roughness = Math.min(0.85, base.roughness + splat.roughnessAdd);
+    }
+  });
+}
 
 let car = createCarState(selectedSpec);
 let previousCar = cloneCarState(car);
@@ -571,6 +606,32 @@ const garageOrbit = {
   dragging: false, lastX: 0, lastY: 0, idle: 0
 };
 
+const mouseLook = new MouseLookController({
+  element: canvas,
+  onPauseRequest: () => pauseGame(),
+  onFallback: () => showToast("Pointer lock unavailable. Drag to look around.", 2.5)
+});
+mouseLook.attach();
+mouseLook.bindSettingsUI();
+// Staging look for captures: ?look=yawRad,pitchRad poses the chase
+// orbit without a pointer lock gesture. Shot mode only in practice.
+{
+  const lookParam = params.get("look");
+  if (lookParam) {
+    const [yaw, pitch] = lookParam.split(",").map(Number);
+    mouseLook.setDriving(true);
+    mouseLook.look.targetYaw = Number.isFinite(yaw) ? yaw : 0;
+    mouseLook.look.targetPitch = Number.isFinite(pitch) ? pitch : 0;
+    mouseLook.look.yaw = mouseLook.look.targetYaw;
+    mouseLook.look.pitch = mouseLook.look.targetPitch;
+    mouseLook.look.idleSeconds = 0;
+  }
+}
+function lockForDrive(): void {
+  mouseLook.setDriving(true);
+  void mouseLook.requestLock();
+}
+
 function applyQuality(next: QualityName, persist = true): void {
   quality = next;
   qualitySelect.value = next;
@@ -581,6 +642,7 @@ function applyQuality(next: QualityName, persist = true): void {
   carView.setDetailLevel(next === "ultra" ? -1 : next === "high" ? 0 : next === "medium" ? 1 : 2);
   ghostView.setDetailLevel(2);
   effects.setParticleScale(profile.particleScale);
+  tireFx.setQuality(next);
   configurePost();
   governor.reset();
   resize();
@@ -742,6 +804,7 @@ function resetCarAtStart(): void {
 }
 
 function resetRun(): void {
+  tireFx.clear();
   resetCarAtStart();
   lapTracker.reset(recordsFor(selectedSpec.id).bestLap);
   driftTracker.reset();
@@ -758,6 +821,7 @@ function resetRun(): void {
 }
 
 async function startGame(): Promise<void> {
+  lockForDrive();
   await audio.start();
   audio.setMuted(audio.muted);
   audio.uiClick();
@@ -775,6 +839,7 @@ async function startGame(): Promise<void> {
 
 function pauseGame(): void {
   if (mode !== "playing") return;
+  mouseLook.exitLock("pause");
   mode = "paused";
   $("pause-title").textContent = `${selectedSpec.name} · ${RUN_MODE_LABEL[runMode]}`;
   pausePanel.classList.remove("hidden");
@@ -790,6 +855,9 @@ function resumeGame(): void {
   void audio.start();
 }
 function returnToMenu(): void {
+  mouseLook.exitLock("menu");
+  mouseLook.setDriving(false);
+  mouseLook.recenter(true);
   mode = "menu";
   document.body.classList.remove("playing");
   resetCarAtStart();
@@ -813,6 +881,7 @@ function recoverCar(): void {
   showToast("Recovered to sector start");
 }
 function cycleCamera(): void {
+  mouseLook.recenter();
   cameraMode = (cameraMode + 1) % CAMERA_NAMES.length;
   carView.setViewMode(CAMERA_VIEWS[cameraMode]);
   showToast(CAMERA_NAMES[cameraMode], 1.2);
@@ -840,10 +909,12 @@ function readInput(dt: number): CarInput {
   const reversingInput =
     keyboardTarget !== 0 && keyboardSteer !== 0 &&
     Math.sign(keyboardTarget) !== Math.sign(keyboardSteer);
-  const steerRate = keyboardTarget === 0 || reversingInput ? 16 : 10;
+  const steerRate = keyboardTarget === 0 || reversingInput ? 16 : 8.5;
   keyboardSteer += THREE.MathUtils.clamp(keyboardTarget - keyboardSteer, -steerRate * dt, steerRate * dt);
 
-  let steer = Math.sign(keyboardSteer) * Math.pow(Math.abs(keyboardSteer), 0.9);
+  // Sim now shapes centre demand, so the keyboard curve no longer
+  // lifts taps; a mild exponent keeps a tap calm at top speed.
+  let steer = Math.sign(keyboardSteer) * Math.pow(Math.abs(keyboardSteer), 1.05);
   let throttle = keys.has("KeyW") || keys.has("ArrowUp") || touch.throttle ? 1 : 0;
   let brake = keys.has("KeyS") || keys.has("ArrowDown") || touch.brake ? 1 : 0;
   let handbrake = keys.has("Space") || touch.handbrake;
@@ -863,6 +934,7 @@ function readInput(dt: number): CarInput {
     brake = Math.max(brake, pad.buttons[6]?.value ?? 0);
     handbrake ||= Boolean(pad.buttons[0]?.pressed || pad.buttons[1]?.pressed);
     nitro ||= Boolean(pad.buttons[5]?.pressed);
+    mouseLook.feedStick(pad.axes[2] ?? 0, pad.axes[3] ?? 0, dt);
     if (mode === "playing") {
       if (padPressed(pad, 3)) cycleCamera();
       if (padPressed(pad, 2)) recoverCar();
@@ -899,10 +971,8 @@ window.addEventListener("keydown", (event) => {
     return;
   }
   if (mode !== "playing") return;
-  if (event.code === "KeyR") {
-    if (event.shiftKey) { resetRun(); showCenter("RESTART", 1); }
-    else recoverCar();
-  }
+  if (event.code === "KeyR" && event.shiftKey) { resetRun(); showCenter("RESTART", 1); }
+  if (event.code === "Backspace") recoverCar();
   if (event.code === "KeyC") cycleCamera();
   if (event.code === "KeyM") {
     audio.setMuted(!audio.muted);
@@ -938,13 +1008,13 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-touch]"
 }
 
 $("start-button").addEventListener("click", () => void startGame());
-$("resume-button").addEventListener("click", resumeGame);
-$("restart-button").addEventListener("click", () => { resetRun(); resumeGame(); showCenter("RESTART", 1); });
-$("camera-button").addEventListener("click", () => { cycleCamera(); resumeGame(); });
+$("resume-button").addEventListener("click", () => { lockForDrive(); resumeGame(); });
+$("restart-button").addEventListener("click", () => { lockForDrive(); resetRun(); resumeGame(); showCenter("RESTART", 1); });
+$("camera-button").addEventListener("click", () => { lockForDrive(); cycleCamera(); resumeGame(); });
 $("menu-button").addEventListener("click", returnToMenu);
 $("pause-button").addEventListener("click", pauseGame);
-$("results-continue").addEventListener("click", resumeGame);
-$("results-retry").addEventListener("click", () => { resetRun(); resumeGame(); showCenter("RESTART", 1); });
+$("results-continue").addEventListener("click", () => { lockForDrive(); resumeGame(); });
+$("results-retry").addEventListener("click", () => { lockForDrive(); resetRun(); resumeGame(); showCenter("RESTART", 1); });
 $("results-garage").addEventListener("click", returnToMenu);
 $("overlay-button").addEventListener("click", () => {
   overlay = !overlay;
@@ -1109,6 +1179,7 @@ let chaseHeight = 1.78;
 let chaseAnchored = false;
 
 function snapCameraBehindCar(): void {
+  mouseLook.recenter(true);
   const fx = Math.cos(renderCar.yaw);
   const fz = Math.sin(renderCar.yaw);
   chaseAngle = renderCar.yaw;
@@ -1174,13 +1245,18 @@ function updateCamera(dt: number): void {
       renderCar.z + fz * localX + rz * localZ
     );
     const lookSide = THREE.MathUtils.clamp(renderCar.slipAngle, -0.5, 0.5) * 14;
+    const eyeLook = mouseLook.update(mode === "playing" ? dt : 0, {
+      baseYaw: renderCar.yaw, speedMps: speed
+    });
+    const eyeAngle = renderCar.yaw + eyeLook.yawOffset;
     desiredTarget.set(
-      renderCar.x + fx * 42 + rx * lookSide,
+      renderCar.x + Math.cos(eyeAngle) * 42 + rx * lookSide * (1 - Math.min(1, Math.abs(eyeLook.yawOffset))),
       // Cockpit pitch is about 0.85 degrees down from the Kaze eye, so
       // the horizon sits just above frame center and the road, not the
       // sky, owns the middle of the windshield.
-      renderCar.y + (cameraMode === 4 ? 0.55 : cameraMode === 3 ? 0.52 : 0.82),
-      renderCar.z + fz * 42 + rz * lookSide
+      renderCar.y + (cameraMode === 4 ? 0.55 : cameraMode === 3 ? 0.52 : 0.82) +
+        Math.tan(eyeLook.pitchOffset) * 42,
+      renderCar.z + Math.sin(eyeAngle) * 42 + rz * lookSide * (1 - Math.min(1, Math.abs(eyeLook.yawOffset)))
     );
     snap = true;
     // Cockpit base FOV 68: wide enough that the wheel and A pillars
@@ -1226,19 +1302,25 @@ function updateCamera(dt: number): void {
     const scalarBlend = snap ? 1 : 1 - Math.exp(-dt * 2.2);
     chaseDistance += (targetDistance - chaseDistance) * scalarBlend;
     chaseHeight += (targetHeight - chaseHeight) * scalarBlend;
+    const lookAheadBase = 6.2 + Math.min(7.5, speed * 0.17);
+    const look = mouseLook.update(mode === "playing" ? dt : 0, {
+      baseYaw: chaseAngle, speedMps: speed
+    });
+    const lookOff = chaseLookOffsets(look, chaseDistance, lookAheadBase);
+    const orbitAngle = chaseAngle + lookOff.orbitYawOffset;
     desiredCamera.set(
-      renderCar.x - Math.cos(chaseAngle) * chaseDistance,
-      renderCar.y + chaseHeight,
-      renderCar.z - Math.sin(chaseAngle) * chaseDistance
+      renderCar.x - Math.cos(orbitAngle) * chaseDistance,
+      renderCar.y + chaseHeight + lookOff.cameraHeightOffset,
+      renderCar.z - Math.sin(orbitAngle) * chaseDistance
     );
     // Look a little further toward the velocity vector than the camera
     // axis, with modest speed lookahead, so the car stays a large
     // subject low in frame instead of being pushed down by a far target.
-    const lookAngle = chaseAngle + driftAngle * 0.18 * travelFade;
-    const lookAhead = 6.2 + Math.min(7.5, speed * 0.17);
+    const lookAngle = chaseAngle + driftAngle * 0.18 * travelFade + lookOff.lookYawOffset;
+    const lookAhead = lookAheadBase;
     desiredTarget.set(
       renderCar.x + Math.cos(lookAngle) * lookAhead,
-      renderCar.y + 0.92,
+      renderCar.y + 0.92 + lookOff.targetHeightOffset,
       renderCar.z + Math.sin(lookAngle) * lookAhead
     );
     const targetFov = 57 + Math.min(5, speed * 0.09) + (renderCar.nitroActive ? 1.5 : 0);
@@ -1320,6 +1402,8 @@ function handleFinishedLap(): void {
       records.records.slice(0, 5).map((record, index) =>
         `${index + 1}. ${RUN_MODE_LABEL[record.mode]} · ${formatTime(record.lapTime)} · ${record.driftScore.toLocaleString("en-US")} pts · ${record.topSpeedKmh} km/h · ${record.date}`
       ).join("<br>");
+    mouseLook.exitLock("results");
+    mouseLook.setDriving(false);
     mode = "results";
     resultsPanel.classList.remove("hidden");
     touchControls.classList.add("hidden");
@@ -1398,6 +1482,31 @@ function placeStagingView(): void {
 
 applyQuality(quality, false);
 refreshGarage();
+// Staging tire effects: ?fx=drift or ?fx=mud pre-rolls marks and spray
+// along the approach so captures show persistent road marks.
+{
+  const fx = params.get("fx");
+  if (fx === "drift" || fx === "mud") {
+    const sim = cloneCarState(renderCar);
+    const sample = sampleAtDistance(sim.station);
+    sim.surface = fx === "mud" ? "dirt" : "asphalt";
+    sim.skid = 0.9; sim.wheelSlip = 0.7; sim.handbrakeLock = 0.6;
+    sim.throttlePedal = 0.8; sim.slipAngle = 0.42;
+    for (let i = 0; i < 300; i++) {
+      const back = (300 - i) * 0.11;
+      sim.x = renderCar.x - Math.cos(sample.heading) * back + sample.nx * Math.sin(i * 0.05) * 1.4;
+      sim.z = renderCar.z - Math.sin(sample.heading) * back + sample.nz * Math.sin(i * 0.05) * 1.4;
+      sim.y = queryTrack(sim.x, sim.z, sim.stationIndex).height;
+      sim.yaw = sample.heading + 0.42;
+      sim.vx = Math.cos(sample.heading) * 18; sim.vz = Math.sin(sample.heading) * 18;
+      sim.forwardSpeed = 16; sim.sideSpeed = -8;
+      fillWheelSamples(wheelSamples, sim, selectedSpec);
+      for (const wheel of wheelSamples) wheel.y = queryTrack(wheel.x, wheel.z, sim.stationIndex).height;
+      tireFx.update(1 / 60, sim, wheelSamples);
+    }
+    tireFx.writeDataset();
+  }
+}
 resetCarAtStart();
 placeStagingView();
 const stagingView = params.get("view");
@@ -1511,6 +1620,18 @@ function frame(now: number): void {
     handleFinishedLap();
     if (lap.wrongWay && mode === "playing") showCenter("WRONG WAY", 0.25);
     effects.update(rawDt, renderCar, input.handbrake, selectedSpec);
+    fillWheelSamples(wheelSamples, renderCar, selectedSpec);
+    for (const wheel of wheelSamples) {
+      wheel.y = queryTrack(wheel.x, wheel.z, car.stationIndex).height;
+    }
+    tireFx.setViewport(canvas.height, camera.fov);
+    tireFx.update(rawDt, renderCar, wheelSamples);
+    audio.setSurfaceSound({
+      ...SURFACE_GRAMMAR[renderCar.surface].audio,
+      sprayIntensity: tireFx.stats.sprayIntensity
+    });
+    splatterTimer -= rawDt;
+    if (splatterTimer <= 0) { splatterTimer = 0.25; applySplatter(); }
     // Engine load, not the raw binary key: pedal ramp and shift cut
     // dip live in the sim state, so sound load follows physics load
     // instead of stepping the frame the key lands.
@@ -1521,6 +1642,8 @@ function frame(now: number): void {
     simMs = 0;
     if (mode === "menu") readInput(rawDt);
     effects.update(rawDt, renderCar, false, selectedSpec);
+    fillWheelSamples(wheelSamples, renderCar, selectedSpec);
+    tireFx.update(rawDt, renderCar, wheelSamples);
   }
 
   carView.update(renderCar, input.brake, true, rawDt);
@@ -1585,6 +1708,8 @@ function frame(now: number): void {
     firstFrame = false;
     if (params.get("timing") === "1") console.info(`[arca-timing] first frame render ${Math.round(performance.now() - renderStart)}ms draws ${renderer.info.render.calls} tris ${renderer.info.render.triangles}`);
     document.body.dataset.arcaReady = "1";
+    document.body.dataset.arcaFirstFrameMs =
+      String(Math.round(performance.now() - loadingStartedAt));
     document.body.dataset.arcaVersion = VERSION;
   }
 }

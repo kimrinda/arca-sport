@@ -35,6 +35,28 @@ const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
+/** Surface sound staging fed from the surface grammar in
+ *  render/tireEffects.ts (SURFACE_GRAMMAR[kind].audio) plus the live
+ *  spray intensity from TireEffectsSystem.stats. Plain numbers only, so
+ *  audio never imports the renderer. Feed it every frame or on surface
+ *  change; pass null to return to the built in loose surface staging.
+ *  When set, squeal and rumble replace the old heuristics outright
+ *  instead of stacking on top of them. */
+export interface SurfaceSoundParams {
+  /** Absolute squeal factor: asphalt 1, loose surfaces near zero. */
+  squeal: number;
+  /** Multiplier on scrub level. */
+  scrub: number;
+  /** Road rumble multiplier against the asphalt base level. */
+  rumble: number;
+  /** Scrub band centre in Hz, 0 keeps automatic staging. */
+  scrubHz: number;
+  /** Stone and clod patter amount 0 to 1. */
+  patter: number;
+  /** Live thrown material intensity 0 to 1, scales patter. */
+  sprayIntensity?: number;
+}
+
 export class SynthAudio {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -83,6 +105,25 @@ export class SynthAudio {
   private birdTimer = 6;
   muted = false;
   volume = 0.95;
+  private surfaceSound: SurfaceSoundParams | null = null;
+
+  /** Surface grammar hook. Values are copied, so the caller may reuse
+   *  one params object and mutate sprayIntensity per frame. */
+  setSurfaceSound(params: SurfaceSoundParams | null): void {
+    if (!params) {
+      this.surfaceSound = null;
+      return;
+    }
+    if (!this.surfaceSound) {
+      this.surfaceSound = { squeal: 1, scrub: 1, rumble: 1, scrubHz: 0, patter: 0 };
+    }
+    this.surfaceSound.squeal = clamp(params.squeal, 0, 1.4);
+    this.surfaceSound.scrub = clamp(params.scrub, 0, 2.5);
+    this.surfaceSound.rumble = clamp(params.rumble, 0, 5);
+    this.surfaceSound.scrubHz = clamp(params.scrubHz, 0, 2400);
+    this.surfaceSound.patter = clamp(params.patter, 0, 1);
+    this.surfaceSound.sprayIntensity = clamp(params.sprayIntensity ?? 0, 0, 1);
+  }
 
   setCar(spec: CarSpec): void {
     this.spec = spec;
@@ -678,18 +719,33 @@ export class SynthAudio {
     // Tire. Squeal needs slip and speed on a hard surface, scrub covers
     // wheelspin and loose spray, so a drift and a gravel slide differ.
     const loose = state.surface === "gravel" || state.surface === "dirt" || state.surface === "grass";
+    const surf = this.surfaceSound;
     const speedFactor = running ? clamp(speed / 15, 0, 1) : 0;
     const skidAmount = clamp((state.skid - 0.07) / 0.93, 0, 1);
-    const squeal = Math.pow(skidAmount, 1.55) * speedFactor * (loose ? 0.22 : 1) * 1.15;
+    const squealFactor = surf ? surf.squeal : loose ? 0.22 : 1;
+    const squeal = Math.pow(skidAmount, 1.55) * speedFactor * squealFactor * 1.15;
     this.tireSquealGain.gain.setTargetAtTime(Math.max(0.0001, squeal), now, 0.045);
     this.tireSquealFilter.frequency.setTargetAtTime(
       740 + skidAmount * 560 + Math.abs(state.slipAngle) * 320, now, 0.06
     );
+    // Patter rides the scrub band: thrown stones and clods hitting the
+    // arches, chopped at a rough rate so it reads as impacts, not hiss.
+    // It only speaks while the spray system is actually throwing.
+    const patter = surf
+      ? surf.patter * (surf.sprayIntensity ?? 0) * speedFactor *
+        (0.55 + 0.45 * Math.sin(now * 43) * Math.sin(now * 17.3)) * 0.30
+      : 0;
     const scrub =
       (skidAmount * 0.24 + clamp(state.wheelSlip, 0, 1) * 0.22 +
-        (loose ? clamp(speed / 42, 0, 1) * 0.24 : 0)) * speedFactor;
+        (loose ? clamp(speed / 42, 0, 1) * 0.24 : 0)) * speedFactor *
+        (surf ? surf.scrub : 1) + Math.max(0, patter);
     this.tireScrubGain.gain.setTargetAtTime(Math.max(0.0001, scrub), now, 0.055);
-    this.tireScrubFilter.frequency.setTargetAtTime(loose ? 430 : 560 + skidAmount * 420, now, 0.07);
+    this.tireScrubFilter.frequency.setTargetAtTime(
+      surf && surf.scrubHz > 0
+        ? surf.scrubHz + skidAmount * 130
+        : loose ? 430 : 560 + skidAmount * 420,
+      now, 0.07
+    );
     this.tirePan.pan.setTargetAtTime(clamp(state.slipAngle * 1.1, -0.55, 0.55), now, 0.09);
 
     // Wind grows with speed squared, road follows surface coarseness.
@@ -697,8 +753,9 @@ export class SynthAudio {
       running ? Math.min(0.24, Math.pow(speed / 56, 2) * 0.24) : 0.0001, now, 0.14
     );
     this.windFilter.frequency.setTargetAtTime(clamp(320 + speed * 24, 320, 1700), now, 0.12);
-    const roadBase =
-      state.surface === "asphalt" ? 0.036 : state.surface === "concrete" ? 0.055 : 0.13;
+    const roadBase = surf
+      ? 0.036 * surf.rumble
+      : state.surface === "asphalt" ? 0.036 : state.surface === "concrete" ? 0.055 : 0.13;
     this.roadGain.gain.setTargetAtTime(
       running ? Math.min(0.16, roadBase * clamp(speed / 24, 0, 1) + (loose ? speed * 0.0008 : 0)) : 0.0001,
       now, 0.1
