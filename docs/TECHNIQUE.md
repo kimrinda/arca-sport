@@ -1,6 +1,6 @@
 # Technique notes
 
-How Arca Sport 0.9.0 Desktop Alpha is built, and which general techniques
+How Arca Sport 0.10.0 Desktop Alpha is built, and which general techniques
 it uses. Code, car and circuit designs, authored models, signs, and audio
 synthesis are original to this project. Photographic surface textures and
 the sky HDRI are CC0 1.0, recorded per file in
@@ -10,11 +10,11 @@ layout, or brand identity is used.
 ## Scope discipline
 
 One circuit, one sun direction, one lighting condition, four cars, desktop
-browser first. Version 0.9.0 spends the asset budget on authored models
+browser first. Version 0.10.0 spends the asset budget on authored models
 and photographic ground in the harbor, coffee highland, spawn, and
 lighthouse hairpin sectors instead of spreading a thin upgrade over the
 whole circuit. Cost is moved into offline authoring, precomputation,
-instancing, and batching. The production dist is about 93 MB,
+instancing, and batching. The production dist is about 86 MB,
 streamed progressively over fallbacks.
 
 ## Spline as source of truth
@@ -134,12 +134,10 @@ vegetation and grass density, draw distance, reflection tier, post tier,
 particles, alpha to coverage, and anisotropy together. Touch devices
 start on Low.
 
-The High scenery budget is about 455 draw calls and 2.19 million
-triangles in the garage and about 618 draw calls and 2.85 million
-triangles in the coffee sector. The 0.9.0 scenery pass adds no new draw
-family, texture, or model, keeps texture residency ceiling unchanged,
-and tightens the building level of detail ring. These are budget
-measurements, not device frame rate claims. Startup is staged: a small critical texture set gates the loading
+The 0.10.0 nature pass deletes superseded texture generations. Dist is
+about 86.1 MB, first load critical estimate about 22.1 MB, deferred
+stream about 68.7 MB, and texture residency ceiling about 0.62 GB.
+These are budget measurements, not device frame rate claims. Startup is staged: a small critical texture set gates the loading
 card, heavy dressing, merges, texture uploads, and shader compiles run
 under a frame budget behind a usable garage, and deferred textures
 stream in route order. Building color and ORM maps ship as KTX2 ETC1S
@@ -152,10 +150,13 @@ ceiling by about 38 percent at a small download cost.
   author the GLB kits. Blender scene files are working files and are not
   shipped; the scripts regenerate the models.
 - `tools/generate_desktop_textures.py` derives the desktop photographic
-  composites from CC0 sources. `tools/generate_ground_v2.py` derives the
-  six ground layers with grades, ambient occlusion bake, and height
-  fields. `tools/generate_slice_textures.py` paints the original sign
-  atlas and the retired slice set.
+  composites from CC0 sources. `tools/generate_nature_textures.py`
+  derives the seamless nature pack with natural grades, aggregate grain,
+  and height fields. `tools/generate_alpha_nature.py` alpha bleeds and
+  desaturates the foliage cutouts. `tools/generate_impostor_tiles.py`
+  repaints far crown impostors from the photographic leaf atlas.
+  `tools/generate_slice_textures.py` paints the original sign atlas and
+  the retired slice set.
 - `tools/encode_ktx2.mjs` encodes building color and ORM maps to KTX2
   ETC1S and rewrites building GLBs to reference them.
   `tools/texture_tier.py` records texture tier resizing and re-encoding.

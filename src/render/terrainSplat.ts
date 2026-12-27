@@ -5,7 +5,7 @@ import type { GroundKind } from "./textures.js";
 //
 // The photographic layer stack itself lives in textures.ts
 // (applyGroundBlend): six CC0 color layers from
-// public/assets/desktop-v2 (grass, forest floor leaf litter, dirt,
+// public/assets/desktop-v4/nature (grass, forest floor leaf litter, dirt,
 // scree gravel, cliff strata, concrete; height field in the color
 // alpha channel) plus four detail normals, height sharpened
 // blending, a triplanar dominant pair for cliff, a second rotated
@@ -49,12 +49,12 @@ export const SPLAT_NEUTRAL: SplatData = [0, 0, 0, 0];
 
 /** Layer inventory for reports: file, tile metres, role. */
 export const TERRAIN_SPLAT_LAYERS = [
-  { layer: "grass", file: "desktop-v2/grass-color.webp", tileMeters: 3.2, source: "Poly Haven leafy_grass, CC0 1.0" },
-  { layer: "forest leaf litter", file: "desktop-v2/forest-color.webp", tileMeters: 3.6, source: "Poly Haven forest_leaves_02, CC0 1.0" },
-  { layer: "dirt", file: "desktop-v2/dirt-color.webp", tileMeters: 2.8, source: "Poly Haven gravel_road, CC0 1.0" },
-  { layer: "scree gravel", file: "desktop-v2/scree-color.webp", tileMeters: 2.4, source: "Poly Haven rocky_gravel, CC0 1.0" },
-  { layer: "cliff strata", file: "desktop-v2/cliff-color.webp", tileMeters: 2.9, source: "Poly Haven cliff_side, CC0 1.0" },
-  { layer: "concrete", file: "desktop-v2/concrete-color.webp", tileMeters: 3.4, source: "Poly Haven concrete_floor_worn_001, CC0 1.0" },
+  { layer: "grass", file: "desktop-v4/nature/grass-color.webp", tileMeters: 3.2, source: "Poly Haven leafy_grass, CC0 1.0" },
+  { layer: "forest leaf litter", file: "desktop-v4/nature/forest-color.webp", tileMeters: 3.6, source: "Poly Haven forest_leaves_02, CC0 1.0" },
+  { layer: "dirt", file: "desktop-v4/nature/dirt-color.webp", tileMeters: 2.8, source: "Poly Haven gravel_road, CC0 1.0" },
+  { layer: "scree gravel", file: "desktop-v4/nature/scree-color.webp", tileMeters: 2.4, source: "Poly Haven rocky_gravel, CC0 1.0" },
+  { layer: "cliff strata", file: "desktop-v4/nature/cliff-color.webp", tileMeters: 2.9, source: "Poly Haven cliff_side, CC0 1.0" },
+  { layer: "concrete", file: "desktop-v4/nature/concrete-color.webp", tileMeters: 3.4, source: "Poly Haven concrete_floor_worn_001, CC0 1.0" },
   { layer: "moss", file: "derived register", tileMeters: 0, source: "shader grade from moisture, curvature and canopy data" },
   { layer: "wet drainage", file: "derived register", tileMeters: 0, source: "shader grade from road distance and moisture data" }
 ] as const;
@@ -374,6 +374,96 @@ const SPLAT_FRAGMENT_GRADE = /* glsl */`
   col = mix(col, col * vec3(0.88, 1.02, 0.86),
     smoothstep(0.42, 0.14, splatMacro) * 0.20 * (nA.x + nA.y));
 
+  // Nature batch v9. The audit found the blocky read was seams,
+  // flat facets and codec smooth soil, not texel density: the
+  // photographic tiles already carry 450 to 700 texels per metre,
+  // but dirt and concrete luminance varies by only about 0.02
+  // across the tile, so at chase distance they mip to one plate
+  // with 8 px codec blocks. Three registers answer that here, all
+  // distance faded by screen footprint so they never shimmer.
+  //
+  // Micro grain at two physical scales, registered to the layer
+  // that owns the pixel: aggregate speckle on dirt, scree and
+  // concrete, blade fleck on grass and forest, fracture grain on
+  // cliff. The footprint term is the derivative sampling guard:
+  // when one pixel covers more than the grain cell, the register
+  // hands over to the macro fields above instead of aliasing.
+  float splatFoot = max(length(dFdx(wp.xz)), length(dFdy(wp.xz)));
+  float splatGrainFade = smoothstep(0.55, 0.16, splatFoot)
+    * smoothstep(95.0, 34.0, camDist);
+  vec2 splatGrainUv = arcaRot(wp.xz);
+  float splatGrain = arcaNoise(splatGrainUv * 7.3 + 31.7) * 0.62
+    + arcaNoise(splatGrainUv * 19.1 - 8.3) * 0.38;
+  float splatGrainAmt = (nA.z * 0.30 + nA.w * 0.26 + nB.y * 0.28
+    + nB.x * 0.22 + nA.x * 0.16 + nA.y * 0.18) * splatGrainFade;
+  col *= 1.0 + (splatGrain - 0.5) * splatGrainAmt;
+  // Cavity darkening in the grain lows, wet soil darker still, so
+  // the speckle models relief instead of reading as print noise.
+  col *= 1.0 - smoothstep(0.42, 0.12, splatGrain)
+    * splatGrainAmt * (0.35 + moisture * 0.45);
+  arcaRoughness = clamp(arcaRoughness
+    + (splatGrain - 0.5) * splatGrainAmt * 0.35, 0.05, 1.0);
+  // Pebble and litter flecks: sparse bright stones on scree and
+  // dirt, sparse pale leaves on forest floor, each a few
+  // centimetres across and gone past mid distance.
+  float splatFleckCell = arcaNoise(wp.xz * 11.7 + 47.1);
+  float splatPebble = smoothstep(0.86, 0.97, splatFleckCell)
+    * (nA.w + nA.z * 0.7) * splatGrainFade;
+  col = mix(col, vec3(0.34, 0.32, 0.28), splatPebble * 0.5);
+  float splatLeafFleck = smoothstep(0.88, 0.98,
+      arcaNoise(arcaRot(wp.xz) * 9.3 - 19.4))
+    * nA.y * splatGrainFade;
+  col = mix(col, vec3(0.30, 0.22, 0.10), splatLeafFleck * 0.45);
+
+  // Cliff drip stains and lichen: vertical moisture streaks run
+  // down the face from course seams, pale lichen colonies sit on
+  // dry convex beds. Together they break the strata photograph
+  // into weathered rock instead of one repeating cliff tile.
+  float splatDrip = smoothstep(0.60, 0.92,
+    arcaNoise(vec2(splatAxis * 2.6, wp.y * 0.07) + 14.9));
+  col *= 1.0 - splatDrip * nB.x * (0.10 + moisture * 0.22)
+    * splatJointFade;
+  arcaRoughness = mix(arcaRoughness, 0.55,
+    splatDrip * nB.x * moisture * 0.4);
+  float splatLichen = smoothstep(0.74, 0.94,
+      arcaFbm(vec2(splatAxis * 1.9, wp.y * 1.9) + 23.6))
+    * nB.x * (1.0 - moisture) * (0.4 + splatConvex * 0.6)
+    * splatJointFade;
+  col = mix(col, vec3(0.42, 0.44, 0.34), splatLichen * 0.38);
+  // Per course bed value: each strata bed keeps its own tone from
+  // a hash of the bed index, so courses read as stacked sediment
+  // with different hardness, not a sine wave over one photograph.
+  float splatBed = floor((wp.y + vSplat.z * 2.7) / 0.85);
+  float splatBedTone = arcaHash(vec2(splatBed, vSplat.z * 17.0));
+  col *= 1.0 + (splatBedTone - 0.5) * 0.13
+    * clamp(nB.x + cliffness * 0.5, 0.0, 1.0);
+  // Talus apron register: concave ground below steep faces
+  // collects angular scree and sediment, lighter and warmer than
+  // the planted slope, feathered by the patch field so the apron
+  // edge never rules a contour line.
+  float splatTalus = splatConcave * clamp(steep + nA.w, 0.0, 1.0)
+    * smoothstep(0.35, 0.75, splatPatch2 + splatConvex * 0.2);
+  col = mix(col, mix(col * vec3(1.10, 1.02, 0.88),
+    vec3(0.30, 0.26, 0.20), 0.45), splatTalus * 0.42);
+  col *= 1.0 + (splatGrain - 0.5) * splatTalus * 0.18 * splatGrainFade;
+
+  // Saturation ceiling for the whole ground stack. Grass and
+  // forest photographs average 0.59 and 0.66 HSV saturation before
+  // sun, grade and vertex tint multiply them; past the ceiling the
+  // colour pulls toward its own luminance so no register can go
+  // neon while neighbouring soil stays natural.
+  float splatSat = (max(col.r, max(col.g, col.b))
+    - min(col.r, min(col.g, col.b)))
+    / max(max(col.r, max(col.g, col.b)), 0.001);
+  float splatLumSat = dot(col, vec3(0.3333));
+  col = mix(col, vec3(splatLumSat) * vec3(0.97, 1.01, 0.94),
+    smoothstep(0.52, 0.85, splatSat) * 0.42);
+  // Ordered dither at one percent: breaks the banding steps left
+  // by height alpha quantization and long vertex tint ramps on
+  // smooth benches, invisible as noise at gameplay distance.
+  float splatDither = arcaHash(gl_FragCoord.xy) - 0.5;
+  col *= 1.0 + splatDither * 0.018 * smoothstep(120.0, 30.0, camDist);
+
   diffuseColor.rgb = col * tintOut;
 }
 `;
@@ -399,11 +489,11 @@ export function applyTerrainSplatGrade(
       .replace("#include <begin_vertex>", SPLAT_VERTEX_MAIN);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying vec4 vSplat;")
-      .replace("diffuseColor.rgb = col * tintOut;", SPLAT_FRAGMENT_GRADE);
+      .replace("diffuseColor.rgb = graded;", SPLAT_FRAGMENT_GRADE);
   };
   const baseKey = material.customProgramCacheKey?.bind(material);
   material.customProgramCacheKey = () =>
-    `${baseKey ? baseKey() : "standard"}+splat-v8-${kind}`;
+    `${baseKey ? baseKey() : "standard"}+splat-v9-${kind}`;
   material.needsUpdate = true;
   return true;
 }

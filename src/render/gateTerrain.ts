@@ -241,6 +241,62 @@ class GeoBuilder {
   }
 
   /**
+   * One quad fanned around a raised or settled centre offset
+   * by position hash. The plain addQuad cell
+   * was a flat plate with one normal; a field of them at 2.3 m
+   * printed faceted tiles across the harbor foreground and garage
+   * slope, the literal block read. Bilinear colour, uv and data
+   * keep the registers registered while the surface breaks light
+   * at half cell scale. Amplitude in metres, signed by hash so
+   * neighbouring cells hummock and settle independently.
+   */
+  addQuadRelief(a: Vtx, b: Vtx, c: Vtx, d: Vtx, flip: boolean,
+    amplitude = 0.055): void {
+    const mixVtx = (p: Vtx, q: Vtx, t: number, lift: number): Vtx => {
+      const g = p.g && q.g
+        ? [lerp(p.g[0], q.g[0], t), lerp(p.g[1], q.g[1], t),
+          lerp(p.g[2], q.g[2], t), lerp(p.g[3], q.g[3], t)] as const
+        : p.g ?? q.g;
+      const sp = p.sp && q.sp
+        ? [lerp(p.sp[0], q.sp[0], t), lerp(p.sp[1], q.sp[1], t),
+          lerp(p.sp[2], q.sp[2], t), lerp(p.sp[3], q.sp[3], t)] as const
+        : p.sp ?? q.sp;
+      return {
+        x: lerp(p.x, q.x, t), y: lerp(p.y, q.y, t) + lift,
+        z: lerp(p.z, q.z, t),
+        c: mixRgb(p.c, q.c, t),
+        u: lerp(p.u, q.u, t), v: lerp(p.v, q.v, t), g, sp
+      };
+    };
+    const liftAt = (x: number, z: number, scale: number): number =>
+      (hash2(Math.round(x * 7.3) * 1.7, Math.round(z * 7.3) * 2.9) - 0.42)
+      * amplitude * scale;
+    // Centre fan, four triangles: the 2 by 2 grid version cost
+    // six extra triangles per cell across about eight thousand
+    // patchwork cells, which spent the frame budget on foreground
+    // nobody drives over. The fan breaks the single flat normal
+    // into four at a third of that cost.
+    const mid = mixVtx(mixVtx(a, b, 0.5, 0), mixVtx(c, d, 0.5, 0), 0.5, 0);
+    mid.y += liftAt(mid.x, mid.z, 1.0);
+    // Centre shade follows its lift: settled centres sit in their
+    // own contact shade, hummocks catch light. Without this the
+    // relief is geometry the eye cannot see under flat sun.
+    const midShade = 0.94 + clamp(mid.y
+      - (a.y + b.y + c.y + d.y) / 4, -0.08, 0.08) * 0.9;
+    mid.c = scaleRgb(mid.c, midShade);
+    const ia = this.push(a);
+    const ib = this.push(b);
+    const ic = this.push(c);
+    const id = this.push(d);
+    const im = this.push(mid);
+    if (flip) {
+      this.idx.push(ia, im, ib, ib, im, id, id, im, ic, ic, im, ia);
+    } else {
+      this.idx.push(ia, ib, im, ib, id, im, id, ic, im, ic, ia, im);
+    }
+  }
+
+  /**
    * Smooth strip: rows along the spline, columns across the profile.
    * Vertices are shared along the strip but not with neighbouring bands,
    * so terrace ledges keep a crisp normal break across the profile while
@@ -563,7 +619,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     // slope dots. The splat litter register carries continuity
     // between the mats that stay.
     const hash = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
-    if (hash - Math.floor(hash) < 0.35) return;
+    if (hash - Math.floor(hash) < 0.42) return;
     const wet = rng();
     litter.push({
       x, y, z,
@@ -1606,7 +1662,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
           sp: [-0.4, 0.1, 0.4, 0] as const
         };
       };
-      set.dirt.addQuad(fanVtx(-fanHalf, 1.0), fanVtx(fanHalf, 1.0), fanVtx(-fanHalf * 0.45, -0.9), fanVtx(fanHalf * 0.45, -0.9), side < 0);
+      set.dirt.addQuadRelief(fanVtx(-fanHalf, 1.0), fanVtx(fanHalf, 1.0), fanVtx(-fanHalf * 0.45, -0.9), fanVtx(fanHalf * 0.45, -0.9), side < 0);
       const cluster = 3 + Math.round(rng() * 4 * q.density);
       for (let i = 0; i < cluster; i++) {
         const p = pointXZ(frame.st, side, 10.3 + rng() * 1.5);
@@ -1821,6 +1877,18 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   ): void => {
     const set = builders.hairpin;
     const stations = stationsIn(SECTORS.hairpin.start, SECTORS.hairpin.end, 3.4);
+    // Midpoint columns between every authored band. The authored
+    // columns sit 4 to 17 m apart, so each band was one flat ruled
+    // ribbon across the slope and the bench quantization printed
+    // as stacked plates. Midpoints evaluate the same height and
+    // colour functions, halving band width and letting relief and
+    // grove registers break inside the band.
+    const denseColumns: number[] = [];
+    for (let i = 0; i < columns.length - 1; i++) {
+      denseColumns.push(columns[i], (columns[i] + columns[i + 1]) / 2);
+    }
+    denseColumns.push(columns[columns.length - 1]);
+    columns = denseColumns;
     const grid = stations.map((st) => {
       const fade = hairpinFade(st.frac);
       const pts = columns.map((dist) => {
@@ -1886,7 +1954,15 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
       const ground = terrainHeight(x, z);
       const benchH = 2.7 + fbm2(x * 0.012 + 3, z * 0.012 - 6, 2) * 1.9;
       const benchGate = 0.30 + fbm2(st.s * 0.008, dist * 0.05, 2) * 0.45;
-      const bench = st.y + Math.floor((ground - st.y) / benchH) * benchH + 0.55;
+      // Soft quantization: the tread holds for most of the bench
+      // height, then the riser climbs over the middle third
+      // instead of one floor step between adjacent vertices. Hard
+      // floor steps at 4 to 8 m column spacing read as stacked
+      // Minecraft plates; soft steps read as eroded terraces.
+      const benchPhase = (ground - st.y) / benchH;
+      const benchSoft = Math.floor(benchPhase)
+        + smoothstep(0.32, 0.72, benchPhase - Math.floor(benchPhase));
+      const bench = st.y + benchSoft * benchH + 0.55;
       let y = lerp(ground + 0.12, clamp(bench, ground + 0.08, ground + 1.9),
         benchGate * fade);
       const reliefAmp = smoothstep(34, 110, dist) * 5.2 * fade;
@@ -1993,10 +2069,10 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
       const pz = p.z + st.tz * along;
       return { x: px, y: terrainHeight(px, pz) + 0.17, z: pz, c: fanColor, u: px / 5.2, v: pz / 5.2 };
     };
-    set.dirt.addQuad(
+    set.dirt.addQuadRelief(
       fanVtx(-fanHalf, dBottom + 1.2), fanVtx(fanHalf, dBottom + 1.2),
       fanVtx(-fanHalf * 0.4, dBottom - 1.6), fanVtx(fanHalf * 0.4, dBottom - 1.6),
-      side < 0
+      side < 0, 0.09
     );
     if (rng() < 0.65) {
       const p = pointXZ(st, side, dBottom + rng() * 1.5);
@@ -2201,9 +2277,12 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
             ] as const
           };
         };
-        set[builderKind].addQuad(
+        // Relief quad, not a flat plate: centre and edge
+        // midpoints hummock or settle by position hash so the
+        // 2.3 m cell field stops printing faceted tiles.
+        set[builderKind].addQuadRelief(
           corner(r, b), corner(r, b + 1), corner(r + 1, b), corner(r + 1, b + 1),
-          side < 0
+          side < 0, kind === "concrete" ? 0.022 : 0.06
         );
         // Dress the cell so patch color is not the only signal.
         const cx = (grid[r][b].x + grid[r + 1][b + 1].x) / 2;
@@ -2361,9 +2440,9 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
           sp: [-0.4, 0.2, 0.4, 0] as const
         };
       };
-      set.dirt.addQuad(
+      set.dirt.addQuadRelief(
         fanVtx(-fanHalf, 1.1), fanVtx(fanHalf, 1.1),
-        fanVtx(-fanHalf * 0.45, -0.8), fanVtx(fanHalf * 0.45, -0.8), true);
+        fanVtx(-fanHalf * 0.45, -0.8), fanVtx(fanHalf * 0.45, -0.8), true, 0.09);
       const cluster = 3 + Math.round(rng() * 4 * q.density);
       for (let i = 0; i < cluster; i++) {
         const p = pointXZ(st, -1, 11.2 + rng() * 1.8);
@@ -2517,24 +2596,40 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   // ---------------------------------------------------------------------
 
   const rockGeometry = (): THREE.BufferGeometry => {
-    const geo = new THREE.IcosahedronGeometry(0.62, 0);
+    // Octahedron detail 1, 32 faces, displaced at two scales. The
+    // old icosahedron detail 0 was 20 flat faces with one shade
+    // step per vertex, which read as a low poly game rock at any
+    // size. Detail 1 icosahedron would cost 80 faces times about
+    // 1700 instances; the octahedron subdivision lands the same
+    // silhouette breakup at 32.
+    const geo = new THREE.OctahedronGeometry(0.62, 1);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
     const v = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
       // Displacement keyed on rounded position so duplicated polyhedron
-      // vertices move together and faces stay welded.
-      const key = hash2(Math.round(v.x * 40) * 3.1, Math.round(v.y * 40) * 7.7 + Math.round(v.z * 40));
-      const k = 0.78 + key * 0.48;
+      // vertices move together and faces stay welded. Two keys at
+      // different rounding scales give a coarse shoulder and a
+      // finer fracture step on the same rock.
+      const key = hash2(Math.round(v.x * 14) * 3.1, Math.round(v.y * 14) * 7.7 + Math.round(v.z * 14));
+      const fine = hash2(Math.round(v.x * 40) * 5.3 + 9.1, Math.round(v.y * 40) * 3.9 + Math.round(v.z * 40));
+      const k = 0.74 + key * 0.42 + (fine - 0.5) * 0.16;
       v.multiplyScalar(k);
-      v.y *= 0.74;
+      v.y *= 0.72;
+      // Slight lean baked into the shared geometry; instance
+      // rotation and tilt decorrelate it across the scatter.
+      v.x += v.y * 0.14;
       pos.setXYZ(i, v.x, v.y, v.z);
-      const shade = 0.62 + key * 0.34 + clamp(v.y, -0.4, 0.5) * 0.18;
+      const shade = 0.58 + key * 0.30 + fine * 0.16
+        + clamp(v.y, -0.4, 0.5) * 0.20;
       const base = rockMat.textured ? [0.90, 0.87, 0.80] : hexRgb(0x8a7f6e);
-      colors[i * 3] = base[0] * shade;
-      colors[i * 3 + 1] = base[1] * shade;
-      colors[i * 3 + 2] = base[2] * shade;
+      // Moss tint in the low fine pockets, warm dust on the crown.
+      const moss = clamp((0.45 - fine) * 1.4, 0, 0.5)
+        * clamp(0.25 - v.y, 0, 0.6);
+      colors[i * 3] = base[0] * shade * (1 - moss * 0.35);
+      colors[i * 3 + 1] = base[1] * shade * (1 + moss * 0.12);
+      colors[i * 3 + 2] = base[2] * shade * (1 - moss * 0.30);
     }
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     if (!geo.attributes.uv) {
@@ -2546,17 +2641,38 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   };
 
   const blockGeometry = (): THREE.BufferGeometry => {
-    const geo = new THREE.BoxGeometry(1.7, 0.55, 0.78);
+    // Segmented box with chamfered, jittered corners. A sharp
+    // 12 triangle box with three shade steps was the retaining
+    // block read: stacked crates, not cut stone. Corner pull in
+    // and per vertex jitter break every silhouette edge, and the
+    // shade now varies along the block instead of banding by
+    // height alone.
+    const geo = new THREE.BoxGeometry(1.7, 0.55, 0.78, 2, 1, 1);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const uv = geo.attributes.uv as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      const shade = y > 0.2 ? 0.94 : y < -0.2 ? 0.58 : 0.80;
+      let x = pos.getX(i);
+      let y = pos.getY(i);
+      let z = pos.getZ(i);
+      const key = hash2(Math.round(x * 23) * 4.7 + Math.round(y * 23),
+        Math.round(z * 23) * 6.1);
+      const corner = clamp((Math.abs(x) / 0.85 - 0.55) * 2.2, 0, 1)
+        * clamp((Math.abs(z) / 0.39 - 0.4) * 1.8, 0, 1);
+      x -= Math.sign(x) * corner * 0.055;
+      z -= Math.sign(z) * corner * 0.045;
+      y -= corner * (y > 0 ? 0.05 : -0.02);
+      x += (key - 0.5) * 0.028;
+      y += (hash2(key * 91.7, x * 13.1) - 0.5) * 0.030;
+      z += (hash2(z * 17.3, key * 57.9) - 0.5) * 0.028;
+      pos.setXYZ(i, x, y, z);
+      const shade = (y > 0.2 ? 0.94 : y < -0.2 ? 0.56 : 0.79)
+        * (0.88 + key * 0.22)
+        * (1 - corner * 0.10);
       const base = blockMat.textured ? [1, 0.99, 0.96] : hexRgb(0x6a655c);
       colors[i * 3] = base[0] * shade;
       colors[i * 3 + 1] = base[1] * shade;
-      colors[i * 3 + 2] = base[2] * shade;
+      colors[i * 3 + 2] = base[2] * shade * (0.96 + key * 0.05);
       uv.setXY(i, uv.getX(i) * 0.55, uv.getY(i) * 0.55);
     }
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
@@ -2738,12 +2854,20 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   };
 
   const logGeometry = (): THREE.BufferGeometry => {
-    const geo = new THREE.CylinderGeometry(0.17, 0.26, 3.4, 7, 3);
+    // Nine radial segments, tapered and bent below: the seven
+    // segment straight tube read as a pipe, not a fallen trunk.
+    const geo = new THREE.CylinderGeometry(0.15, 0.27, 3.4, 9, 2);
     geo.rotateZ(Math.PI / 2);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
+      // Gentle bend and radius wobble along the trunk, keyed on
+      // position so duplicated seam vertices move together.
+      const bend = Math.sin((x / 3.4 + 0.5) * Math.PI) * 0.10;
+      const wobble = 1 + (valueNoise2(x * 2.1 + 4.0, pos.getZ(i) * 3.0) - 0.5) * 0.22;
+      pos.setY(i, pos.getY(i) * wobble + bend);
+      pos.setZ(i, pos.getZ(i) * wobble);
       const end = smoothstep(1.35, 1.7, Math.abs(x));
       const shade = 0.72 + valueNoise2(x * 2.4, pos.getY(i) * 3.1) * 0.4;
       const base = rockMat.textured ? [0.9, 0.8, 0.66] : hexRgb(0x6b4e33);
@@ -2766,12 +2890,12 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     // Irregular domed fan, radius about 1 m before instance
     // scale. Rim vertices drop below the centre so the mat
     // feathers into the slope; vertex shade darkens the rim as
-    // contact AO. Eight triangles per mat.
+    // contact AO. Ten triangles per mat.
     const pos: number[] = [0, 0.07, 0];
     const col: number[] = [0.62, 0.60, 0.54];
     const uv: number[] = [0.5, 0.5];
     const idx: number[] = [];
-    const rim = 8;
+    const rim = 10;
     const rimRng = mulberry(777);
     // Single fan, but centre to rim shade contrast is halved and
     // instances are elongated, so the mat edge feathers into the

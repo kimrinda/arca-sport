@@ -1,7 +1,7 @@
 {
   "pack": "desktop-v3 vegetation photographic leaf clusters",
   "generatedBy": "tools/generate_leaf_textures.py",
-  "method": "Photographic CC0 leaf, sprig and fern sprites extracted as connected alpha components, cleaned of atlas shards, scattered in depth layers along authored branchlet fans with twig stems, sky holes, faded margin band and alpha bled RGB. Grade is darker and less saturated than the raw atlases so far canopy cannot read as a bright flat mass.",
+  "method": "Photographic CC0 leaf, sprig and fern sprites extracted as connected alpha components, cleaned of atlas shards, scattered in depth layers along authored branchlet fans with twig stems, sky holes, faded margin band and alpha bled RGB. Far impostor tiles repainted by tools/generate_impostor_tiles.py from the same CC0 cluster tiles: asymmetric multi lobe broadleaf crown with notched bottom edge, whorl stepped pine profile, drooping palm fronds, no detached rim leaves, desaturated grade with blue lift so far canopy cannot read as a bright flat mass.",
   "convention": "Spray tiles: base bottom centre, growth to top, uv v base 0 to tip 1 for wind weight.",
   "sources": {
     "canopy-broadleaf-alpha.webp": {
@@ -406,71 +406,71 @@
       "file": "impostor-broadleaf.webp",
       "width": 512,
       "height": 512,
-      "bytes": 84814,
-      "sha256": "57920ef23e7163e47d47bbdc2be83e753e9d3604fcf4ce6ce5f10067cb566c13",
-      "coverage": 0.44,
+      "bytes": 97296,
+      "sha256": "c06c2fa42c326e6376b55223f87607587a27b3177084b5dc9deaaea1007c7954",
+      "coverage": 0.48,
       "meanRgb": [
-        0.276,
-        0.342,
-        0.099
+        0.272,
+        0.321,
+        0.162
       ],
-      "meanLuminance": 0.239
+      "meanLuminance": 0.252
     },
     {
       "file": "impostor-broadleaf-b.webp",
       "width": 512,
       "height": 512,
-      "bytes": 83272,
-      "sha256": "8ea17eb1b6ad2784fe8ba4d0f3a5141c0de03511fd34a894e703f39d79c07089",
-      "coverage": 0.415,
+      "bytes": 107874,
+      "sha256": "14d5d2db11fb16f2bac32e9e7b0c2ccf4991587211c93c5f451e00cd4a385e4d",
+      "coverage": 0.509,
       "meanRgb": [
-        0.287,
-        0.35,
-        0.1
+        0.267,
+        0.316,
+        0.159
       ],
-      "meanLuminance": 0.246
+      "meanLuminance": 0.247
     },
     {
       "file": "impostor-pine.webp",
       "width": 512,
       "height": 512,
-      "bytes": 127238,
-      "sha256": "6bc5c98ed836b53afdfc3242d16639ba29b82f2f80bb87acf455196686abddb0",
-      "coverage": 0.448,
+      "bytes": 63514,
+      "sha256": "5703bd86febb759cd19578d49e1cfcbcf88d550ee7c08d1ece5c3063401a648d",
+      "coverage": 0.388,
       "meanRgb": [
-        0.239,
-        0.305,
-        0.12
+        0.21,
+        0.256,
+        0.166
       ],
-      "meanLuminance": 0.221
+      "meanLuminance": 0.21
     },
     {
       "file": "impostor-palm.webp",
       "width": 512,
       "height": 512,
-      "bytes": 74576,
-      "sha256": "a1ad0499b54386c27831f0dee849544727213b4408e8278599acf6eb8c1ada16",
-      "coverage": 0.261,
+      "bytes": 61354,
+      "sha256": "83c8031da61da2b6c41ca2dd883cb61dd7e107897b3f76d838cb0ff68f13befb",
+      "coverage": 0.206,
       "meanRgb": [
-        0.27,
-        0.337,
-        0.094
+        0.237,
+        0.282,
+        0.143
       ],
-      "meanLuminance": 0.234
+      "meanLuminance": 0.221
     },
     {
       "file": "leaf-cluster-atlas.webp",
       "width": 2048,
       "height": 2048,
-      "bytes": 1631184,
-      "sha256": "be41f3cebe31f2c51d00d767c3853cbf171f78cfbeee79f87c2cf369000f5e2a",
-      "coverage": 0.387,
+      "bytes": 1579772,
+      "sha256": "5a8c30e77a43228b080c064a562414a9e68492810dc7ed4199753fe54e087ca5",
+      "coverage": 0.388,
       "meanRgb": [
-        0.274,
-        0.339,
-        0.104
+        0.27,
+        0.331,
+        0.118
       ],
-      "meanLuminance": 0.239
+      "meanLuminance": 0.24
     },
     {
       "file": "bark-pine-color.webp",

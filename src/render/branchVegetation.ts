@@ -33,7 +33,7 @@ import {
 // cards, mid drops twig depth and card count, far is crossed impostor
 // silhouette cards from the same atlas, graded dark to match the near
 // crown mean brightness instead of a bright flat mass. Alpha cards are
-// cutout with alphaTest 0.45, never blended, so overdraw is bounded by
+// cutout with alphaTest 0.36, never blended, so overdraw is bounded by
 // card area times measured atlas coverage (about 0.55 to 0.70).
 //
 // Integration contract for the coordinator: pass heightAt from
@@ -251,17 +251,23 @@ interface PartArrays {
   nor: number[];
   col: number[];
   uv: number[];
+  /** Card growth weight, base 0 to tip 1. Atlas uv.y is a tile rect,
+   * so wind weight rides its own attribute, never the uv. */
+  cv: number[];
   idx: number[];
   cards: number;
 }
 
-const newParts = (): PartArrays => ({ pos: [], nor: [], col: [], uv: [], idx: [], cards: 0 });
+const newParts = (): PartArrays => ({ pos: [], nor: [], col: [], uv: [], cv: [], idx: [], cards: 0 });
 
-function pushVert(p: PartArrays, pos: V3, nor: V3, col: V3, uv: [number, number]): number {
+function pushVert(
+  p: PartArrays, pos: V3, nor: V3, col: V3, uv: [number, number], cv = 0
+): number {
   p.pos.push(pos[0], pos[1], pos[2]);
   p.nor.push(nor[0], nor[1], nor[2]);
   p.col.push(col[0], col[1], col[2]);
   p.uv.push(uv[0], uv[1]);
+  p.cv.push(cv);
   return p.pos.length / 3 - 1;
 }
 
@@ -331,14 +337,17 @@ function card(
   let right = vcross(up, normalHint);
   if (vlen(right) < 0.05) right = vcross(up, [1, 0, 0]);
   right = vnorm(right);
-  const normal = vnorm(vadd(vmul(vcross(right, up), 0.72), vmul(UP, 0.42)));
+  const normal = vnorm(vadd(vmul(vcross(right, up), 0.62), vmul(UP, 0.55)));
   const grid: number[][] = [];
   for (let r = 0; r <= rows; r++) {
     const v = r / rows;
     const row: number[] = [];
     for (let c = 0; c <= 2; c++) {
       const u = c / 2;
-      const across = (u - 0.5) * width;
+      // Tapered silhouette: narrow at the fan base and tip, full at
+      // mid card, so the quad border never reads as a rectangle.
+      const taper = 0.52 + 0.62 * Math.sin(Math.PI * (0.12 + 0.76 * v));
+      const across = (u - 0.5) * width * taper;
       const along = (v - 0.42) * height;
       const bow = bend * height * (0.25 - (u - 0.5) * (u - 0.5)) * (0.4 + v);
       const pos = vadd(
@@ -349,7 +358,8 @@ function card(
       row.push(pushVert(
         p, pos, normal,
         [tint[0] * shade, tint[1] * shade, tint[2] * shade],
-        [lerp(uvRect[0], uvRect[2], u), lerp(uvRect[1], uvRect[3], v)]
+        [lerp(uvRect[0], uvRect[2], u), lerp(uvRect[1], uvRect[3], v)],
+        v
       ));
     }
     grid.push(row);
@@ -378,8 +388,8 @@ function strip(
     const t = i / Math.max(1, spine.length - 1);
     const half = widths[i] / 2;
     rows.push([
-      pushVert(p, vadd(spine[i], vmul(side, -half)), normal, colorFn(t), [0.3, t]),
-      pushVert(p, vadd(spine[i], vmul(side, half)), normal, colorFn(t), [0.7, t])
+      pushVert(p, vadd(spine[i], vmul(side, -half)), normal, colorFn(t), [0.3, t], t),
+      pushVert(p, vadd(spine[i], vmul(side, half)), normal, colorFn(t), [0.7, t], t)
     ]);
   }
   for (let i = 0; i < rows.length - 1; i++) {
@@ -426,6 +436,7 @@ function toGeometry(p: PartArrays): THREE.BufferGeometry {
   geo.setAttribute("normal", new THREE.Float32BufferAttribute(p.nor, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(p.col, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(p.uv, 2));
+  geo.setAttribute("cardV", new THREE.Float32BufferAttribute(p.cv, 1));
   geo.setIndex(p.idx);
   geo.computeBoundingSphere();
   return geo;
@@ -458,40 +469,41 @@ function buildBroadleaf(lod: BranchLod, seed: number, variant: number): SpeciesG
     tube(bark, [[0, -0.2, 0], [0.1, 2.0, 0], [0.2, 4.0, 0]], [0.34, 0.24, 0.15], 6,
       barkTint([0.30, 0.26, 0.22], [0.48, 0.42, 0.36]), 2, 0.3);
     const rect = ATLAS_TILES.impostorBroadleaf[variant % 2];
-    for (const deg of [0, 45, 90, 135]) {
+    for (const deg of [0, 60, 120]) {
       const ang = (deg * Math.PI) / 180;
-      // Far tint matched to the near crown vertex mean (about 0.61
-      // luminance) instead of the old 0.74, which made the impostor
-      // band pop brighter than the mid band it replaced.
-      card(leaf, [0.2, 6.1, 0], UP, [Math.sin(ang), 0, Math.cos(ang)],
-        8.6, 6.0, rect, [0.64, 0.72, 0.63], 0.10, 3);
+      // Three planes, not four: the fourth plane only added a second
+      // visible cross seam. Card shrunk toward the measured near
+      // crown spread so the far silhouette stops ballooning past the
+      // mid crown it replaces, tint held at the near crown mean.
+      card(leaf, [0.2, 5.9, 0], UP, [Math.sin(ang), 0, Math.cos(ang)],
+        7.6, 5.6, rect, [0.60, 0.68, 0.60], 0.10, 3);
     }
     return { bark, leaf };
   }
   const detail = lod === "near" ? 1 : 0.52;
-  const lean: V3 = [rng() * 0.2 - 0.1, 0, rng() * 0.2 - 0.1];
+  const lean: V3 = [rng() * 0.2 - 0.1 + (variant === 2 ? 0.17 : 0), 0, rng() * 0.2 - 0.1];
   const heights = [0, 0.35, 0.9, 1.6, 2.4, 3.1, 3.75].map(
     (z) => z * (variant === 1 ? 1.10 : variant === 2 ? 0.92 : 1.0));
-  const radii = [0.50, 0.38, 0.31, 0.27, 0.235, 0.21, 0.175];
+  const radii = [0.44, 0.335, 0.27, 0.225, 0.19, 0.165, 0.135];
   const trunkPts: V3[] = heights.map((z) => [
     lean[0] * z + Math.sin(z * 0.55) * 0.10, z, lean[2] * z
   ]);
   tube(bark, trunkPts, radii, lod === "near" ? 8 : 7,
-    barkTint([0.42, 0.38, 0.34], [0.84, 0.78, 0.70]), 3, 0.45);
+    barkTint([0.33, 0.29, 0.26], [0.64, 0.58, 0.52]), 3, 0.45);
   // Root flare diving into the ground.
-  for (let i = 0; i < 6; i++) {
-    const ang = (i / 6) * Math.PI * 2 + rng() * 0.5 - 0.25;
+  for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * Math.PI * 2 + rng() * 0.5 - 0.25;
     const out: V3 = [Math.cos(ang), 0, Math.sin(ang)];
     const base: V3 = [trunkPts[1][0], 0.45, trunkPts[1][2]];
     tube(bark, [
       base,
       vadd(base, vadd(vmul(out, 0.24), [0, -0.22, 0])),
       vadd(base, vadd(vmul(out, 0.50 + rng() * 0.18), [0, -0.64, 0]))
-    ], [0.18, 0.13, 0.065], 5, barkTint([0.40, 0.36, 0.32], [0.55, 0.50, 0.44]), 1.5, 0.4);
+    ], [0.17, 0.12, 0.06], 4, barkTint([0.32, 0.28, 0.25], [0.46, 0.42, 0.37]), 1.5, 0.4);
   }
   const tips: Array<{ pos: V3; dir: V3; depth: number }> = [];
   const grow = (start: V3, direction: V3, length: number, radius: number, depth: number): void => {
-    const segs = 4;
+    const segs = depth >= 2 ? 3 : 4;
     const spine: V3[] = [start];
     let pos = start;
     let d = direction;
@@ -503,20 +515,20 @@ function buildBroadleaf(lod: BranchLod, seed: number, variant: number): SpeciesG
       spine.push(pos);
     }
     const rads = spine.map((_, i) => radius * (1 - 0.74 * (i / segs)));
-    const radial = lod === "near" ? [8, 6, 5, 4, 3][depth] ?? 3 : [7, 5, 4, 3, 3][depth] ?? 3;
+    const radial = lod === "near" ? [6, 4, 3, 3, 3][depth] ?? 3 : [5, 4, 3, 3, 3][depth] ?? 3;
     if (!(lod === "mid" && depth >= 4)) {
       tube(bark, spine, rads, radial,
-        barkTint([0.48, 0.43, 0.38], [0.80, 0.74, 0.66]), 1.5, 0.45);
+        barkTint([0.38, 0.34, 0.30], [0.62, 0.57, 0.51]), 1.5, 0.45);
     }
     tips.push({ pos, dir: d, depth });
     if (depth >= 3) {
-      for (let bi = 0; bi < 3; bi++) {
+      for (let bi = 0; bi < 2; bi++) {
         const nd = spreadDir(rng, d, 0.35 + rng() * 0.45);
         const mid = vadd(pos, vmul(nd, length * 0.15));
         const end = vadd(mid, vmul(vnorm(vadd(nd, vmul(UP, 0.12))), length * 0.15));
         if (lod === "near") {
           tube(bark, [pos, mid, end], [radius * 0.4, radius * 0.24, radius * 0.07], 3,
-            barkTint([0.52, 0.47, 0.41], [0.72, 0.67, 0.58]), 1, 0.4);
+            barkTint([0.42, 0.38, 0.33], [0.58, 0.53, 0.46]), 1, 0.4);
         }
         tips.push({ pos: end, dir: nd, depth: 4 });
       }
@@ -560,13 +572,14 @@ function buildBroadleaf(lod: BranchLod, seed: number, variant: number): SpeciesG
   const dark: V3 = [0.48, 0.56, 0.46];
   const mid: V3 = [0.70, 0.78, 0.64];
   const sun: V3 = [0.88, 0.90, 0.80];
-  const totalCards = Math.round(300 * detail);
+  const totalCards = Math.round(400 * detail);
   const weights = lobes.map((l) => l.weight);
   const wsum = weights.reduce((a, b) => a + b, 0) || 1;
   lobes.forEach((lobe, li) => {
     const r = clamp(0.80 + 0.10 * lobe.weight, 0.88, 1.28);
-    const radiiL: V3 = [r * (0.95 + rng() * 0.2), r * (0.66 + rng() * 0.2), r * (0.95 + rng() * 0.2)];
-    const center = vadd(lobe.center, [0, rng() * 0.5 - 0.05, 0]);
+    const spreadXZ = variant === 1 ? 0.88 : variant === 0 ? 1.08 : 1.0;
+    const radiiL: V3 = [r * spreadXZ * (0.95 + rng() * 0.2), r * (0.66 + rng() * 0.2), r * spreadXZ * (0.95 + rng() * 0.2)];
+    const center = vadd(lobe.center, [variant === 2 ? 0.30 : 0, rng() * 0.5 - 0.05, 0]);
     const count = Math.max(8, Math.round((totalCards * weights[li]) / wsum));
     for (let i = 0; i < count; i++) {
       let d = randDir(rng);
@@ -582,7 +595,7 @@ function buildBroadleaf(lod: BranchLod, seed: number, variant: number): SpeciesG
       ];
       if (pos[1] < 2.60) continue;
       const exterior = shell > 0.80;
-      let width = exterior ? 0.85 + rng() * 0.55 : 0.75 + rng() * 0.40;
+      let width = exterior ? 0.66 + rng() * 0.42 : 0.58 + rng() * 0.34;
       if (underside) width *= 0.82;
       if (lod === "mid") width *= 1.22;
       const growth = vadd(
@@ -599,7 +612,7 @@ function buildBroadleaf(lod: BranchLod, seed: number, variant: number): SpeciesG
       card(leaf, pos, growth,
         vadd(vadd(vmul(d, 0.85), vmul(UP, 0.22)), vmul(randDir(rng), 0.62)),
         width, width * (1.02 + rng() * 0.20), rect, tint, 0.08 + rng() * 0.12,
-        lod === "near" ? 2 : 1);
+        1);
     }
   });
   // Hanging fringe below lobe rims.
@@ -617,7 +630,7 @@ function buildBroadleaf(lod: BranchLod, seed: number, variant: number): SpeciesG
     card(leaf, pos, vadd(vmul(out, 0.75), [0, -0.55, 0]),
       vadd(vmul(out, 0.9), [0, 0.25, 0]), width, width * 1.10, rect,
       vlerp(vlerp(dark, mid, 0.3 + rng() * 0.4), [0.58, 0.64, 0.52], 0.28),
-      0.10, lod === "near" ? 2 : 1);
+      0.10, 1);
   }
   return { bark, leaf };
 }
@@ -630,10 +643,10 @@ function buildPine(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
   if (lod === "far") {
     tube(bark, [[0, -0.2, 0], [0, 1.6, 0], [0, 3.2, 0]], [0.30, 0.22, 0.15], 6,
       barkTint([0.30, 0.26, 0.22], [0.48, 0.42, 0.36]), 2, 0.3);
-    for (const deg of [0, 45, 90, 135]) {
+    for (const deg of [0, 60, 120]) {
       const ang = (deg * Math.PI) / 180;
-      card(leaf, [0, height * 0.65, 0], UP, [Math.sin(ang), 0, Math.cos(ang)],
-        7.9, height * 0.80, ATLAS_TILES.impostorPine[0], [0.60, 0.68, 0.60], 0.08, 3);
+      card(leaf, [0, height * 0.63, 0], UP, [Math.sin(ang), 0, Math.cos(ang)],
+        6.8, height * 0.78, ATLAS_TILES.impostorPine[0], [0.57, 0.65, 0.58], 0.08, 3);
     }
     return { bark, leaf };
   }
@@ -647,10 +660,10 @@ function buildPine(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
       Math.cos(leanAng) * leanAmt * height * t * t, height * t,
       Math.sin(leanAng) * leanAmt * height * t * t
     ]);
-    trunkR.push(0.34 * (1 - t * 0.72) + 0.03);
+    trunkR.push(0.30 * (1 - t * 0.74) + 0.025);
   }
-  tube(bark, trunkPts, trunkR, lod === "near" ? 8 : 6,
-    barkTint([0.40, 0.35, 0.31], [0.80, 0.72, 0.64]), 3, 0.45);
+  tube(bark, trunkPts, trunkR, lod === "near" ? 7 : 6,
+    barkTint([0.32, 0.28, 0.25], [0.62, 0.55, 0.49]), 3, 0.45);
   for (let i = 0; i < 5; i++) {
     const ang = (i / 5) * Math.PI * 2 + rng() * 0.4 - 0.2;
     const out: V3 = [Math.cos(ang), 0, Math.sin(ang)];
@@ -661,7 +674,7 @@ function buildPine(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
       [0.16, 0.11, 0.05], 5, barkTint([0.40, 0.35, 0.31], [0.58, 0.51, 0.44]), 1.5, 0.4);
   }
   // Dead stubs low on the trunk.
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 4; i++) {
     const ang = rng() * Math.PI * 2;
     const y = 1.4 + rng() * 2.2;
     const base: V3 = [Math.cos(leanAng) * leanAmt * y * y / height, y,
@@ -673,21 +686,24 @@ function buildPine(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
   const dark: V3 = [0.44, 0.53, 0.46];
   const mid: V3 = [0.64, 0.74, 0.62];
   const sun: V3 = [0.84, 0.88, 0.78];
-  const whorls = lod === "near" ? 9 : 8;
+  const whorls = (lod === "near" ? 9 : 8) + (variant === 2 ? 1 : variant === 1 ? -1 : 0);
   for (let w = 0; w < whorls; w++) {
     const t = w / (whorls - 1);
     const y = height * (0.30 + t * 0.62);
     const branchLen = (3.6 - t * 2.5) * (0.9 + rng() * 0.25);
     const branchesHere = 4;
     for (let b = 0; b < branchesHere; b++) {
-      const ang = (b / branchesHere) * Math.PI * 2 + w * 0.85 + rng() * 0.5;
+      // Broken whorls: a missing limb and wide angle jitter stop the
+      // stacked umbrella read a regular 4 by 9 grid produces.
+      if (w > 0 && w < whorls - 1 && rng() < 0.16) continue;
+      const ang = (b / branchesHere) * Math.PI * 2 + w * 0.85 + rng() * 0.85;
       const out: V3 = [Math.cos(ang), 0, Math.sin(ang)];
       const side: V3 = [-Math.sin(ang), 0, Math.cos(ang)];
       const origin: V3 = [
         Math.cos(leanAng) * leanAmt * y * y / height, y,
         Math.sin(leanAng) * leanAmt * y * y / height
       ];
-      const droop = 0.55 - t * 0.30;
+      const droop = (0.55 - t * 0.30) * (0.8 + rng() * 0.45);
       const spine: V3[] = [];
       for (let s = 0; s <= 4; s++) {
         const f = s / 4;
@@ -724,13 +740,13 @@ function buildPine(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
       // Dark filler at the branch base hides the trunk pole.
       const fillerPos = vadd(origin, vadd(vmul(out, 0.4 + rng() * 0.45),
         [0, -0.05 + rng() * 0.45, 0]));
-      const fillerSize = (1.1 + rng() * 0.5) * (lod === "mid" ? 1.3 : 1);
+      const fillerSize = (0.92 + rng() * 0.42) * (lod === "mid" ? 1.3 : 1);
       card(leaf, fillerPos, vadd(vmul(out, 0.8), [0, 0.45, 0]),
         vadd(vmul(out, 0.8), [0, 0.5, 0]), fillerSize * 0.82, fillerSize,
         ATLAS_TILES.pine[0], [dark[0] * 0.92, dark[1] * 0.92, dark[2] * 0.92],
         0.10, 1);
       for (const path of paths) {
-        const stations = lod === "near" ? (path.scale === 1 ? 6 : 4) : 5;
+        const stations = lod === "near" ? (path.scale === 1 ? 5 : 4) : 5;
         for (let s = 0; s < stations; s++) {
           const f = 0.16 + 0.84 * (s / Math.max(1, stations - 1));
           const seg = Math.min(path.spine.length - 2,
@@ -741,7 +757,7 @@ function buildPine(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
           for (let c = 0; c < cardsHere; c++) {
             const jitter = vadd(vmul(side, (rng() - 0.5) * 0.28 * path.scale),
               [0, -0.16 + rng() * 0.40, 0]);
-            const cardLen = (0.95 + rng() * 0.37) * path.scale *
+            const cardLen = (0.80 + rng() * 0.32) * path.scale *
               (1 - t * 0.16) * (0.82 + 0.35 * f) * (lod === "mid" ? 1.28 : 1);
             const growth = vnorm(vadd(
               vadd(out, vmul(side, rng() * 0.72 - 0.36)),
@@ -761,14 +777,14 @@ function buildPine(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
               [tint[0] * 0.88, tint[1] * 0.88, tint[2] * 0.88], [0.60, 0.67, 0.56], 0.22);
             const rect = ATLAS_TILES.pine[Math.floor(rng() * ATLAS_TILES.pine.length)];
             card(leaf, vadd(pos, jitter), growth, normalHint,
-              cardLen * (0.40 + rng() * 0.20), cardLen, rect, tint,
+              cardLen * (0.34 + rng() * 0.17), cardLen, rect, tint,
               0.05 + rng() * 0.09, 1);
           }
         }
       }
-      if (lod === "near" && t < 0.72 && rng() < 0.75) {
+      if (lod === "near" && t < 0.72 && rng() < 0.5) {
         const pos = vadd(spine[3], [rng() * 0.3 - 0.15, -0.30, rng() * 0.3 - 0.15]);
-        sphere(bark, pos, [0.055, 0.11, 0.055], 6, 4,
+        sphere(bark, pos, [0.055, 0.11, 0.055], 4, 3,
           (d) => vlerp([0.32, 0.22, 0.15], [0.58, 0.42, 0.27], clamp(d[1] * 0.5 + 0.5, 0, 1)));
       }
     }
@@ -807,12 +823,12 @@ function buildPalm(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
     for (const deg of [0, 90]) {
       const ang = (deg * Math.PI) / 180;
       card(leaf, [crown[0], crown[1] + 0.9, crown[2]], UP,
-        [Math.sin(ang), 0, Math.cos(ang)], 8.6, 3.8,
-        ATLAS_TILES.impostorPalm[0], [0.66, 0.74, 0.64], 0.08, 3);
+        [Math.sin(ang), 0, Math.cos(ang)], 7.4, 3.4,
+        ATLAS_TILES.impostorPalm[0], [0.60, 0.68, 0.59], 0.08, 3);
     }
     return { bark, leaf };
   }
-  const steps = lod === "near" ? 28 : 16;
+  const steps = lod === "near" ? 20 : 14;
   const trunkPts: V3[] = [];
   const trunkR: number[] = [];
   for (let i = 0; i <= steps; i++) {
@@ -824,7 +840,7 @@ function buildPalm(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
       0.04 * Math.pow(Math.max(0, Math.sin(y * 20 + 1.2)), 3);
     trunkR.push(i === 0 ? 0.34 : i === steps ? 0.17 : (0.235 * (1 - t * 0.45) + 0.015) * ring);
   }
-  tube(bark, trunkPts, trunkR, lod === "near" ? 9 : 7, (t, ang) => {
+  tube(bark, trunkPts, trunkR, lod === "near" ? 8 : 7, (t, ang) => {
     const groove = 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(t * height * 20));
     const fibre = 0.90 + 0.10 * Math.sin(ang * 11 + t * 6);
     const base = vlerp([0.44, 0.39, 0.34], [0.68, 0.62, 0.54], t);
@@ -890,7 +906,7 @@ function buildPalm(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
   let deadSeen = 0;
   for (const frond of fronds) {
     if (lod === "mid" && frond.dead && ++deadSeen % 2 === 0) continue;
-    const segs = lod === "near" ? 6 : 4;
+    const segs = lod === "near" ? 5 : 4;
     const spine: V3[] = [crown];
     let pos = crown;
     for (let i = 1; i <= segs; i++) {
@@ -904,14 +920,14 @@ function buildPalm(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
     }
     tube(bark, spine, spine.map((_, i) =>
       (0.052 * (1 - 0.8 * (i / segs)) + 0.007) * (frond.dead ? 0.7 : 1)),
-      lod === "near" ? 4 : 3,
+      3,
       frond.dead
         ? barkTint([0.56, 0.44, 0.28], [0.76, 0.62, 0.42])
         : barkTint([0.42, 0.50, 0.28], [0.62, 0.70, 0.40]), 1, 0.5);
     if (frond.dead) {
       // Dead skirt: dry geometry leaflet ribbons, no photographic card.
       const sideBase: V3 = [-Math.sin(frond.ang), 0, Math.cos(frond.ang)];
-      const pairs = lod === "near" ? 9 : 6;
+      const pairs = lod === "near" ? 7 : 5;
       for (let i = 0; i < pairs; i++) {
         const f = 0.15 + 0.85 * (i / Math.max(1, pairs - 1));
         const seg = Math.min(segs - 1, Math.floor(f * segs));
@@ -936,18 +952,18 @@ function buildPalm(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
     const growth = vnorm(vsub(spine[segs], spine[0]));
     const sideBase: V3 = [-Math.sin(frond.ang), 0, Math.cos(frond.ang)];
     const tintBase: V3 = frond.yellow > 0.1
-      ? vlerp([0.72, 0.80, 0.66], [0.84, 0.82, 0.56], frond.yellow)
-      : [0.72, 0.80, 0.66];
+      ? vlerp([0.60, 0.68, 0.57], [0.74, 0.72, 0.50], frond.yellow)
+      : [0.60, 0.68, 0.57];
     const cardStations = lod === "near" ? [0.38, 0.72] : [0.52];
     for (const f of cardStations) {
       const seg = Math.min(segs - 1, Math.floor(f * segs));
       const center = vlerp(spine[seg], spine[seg + 1], f * segs - seg);
       const rect = ATLAS_TILES.palm[Math.floor(rng() * ATLAS_TILES.palm.length)];
       card(leaf, center, growth, vadd(sideBase, vmul(UP, 0.55)),
-        frond.length * 0.52, frond.length * 0.62, rect, tintBase, 0.10,
-        lod === "near" ? 2 : 1);
+        frond.length * 0.40, frond.length * 0.50, rect, tintBase, 0.10,
+        1);
     }
-    const pairs = lod === "near" ? 12 : 7;
+    const pairs = lod === "near" ? 9 : 6;
     for (let i = 0; i < pairs; i++) {
       const f = 0.12 + 0.88 * (i / Math.max(1, pairs - 1));
       const seg = Math.min(segs - 1, Math.floor(f * segs));
@@ -967,7 +983,7 @@ function buildPalm(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
           const gg = g / 2;
           const p = vadd(base, vmul(direction, llen * gg));
           pts.push([p[0], p[1] - droopAmt * llen * gg * gg, p[2]]);
-          widths.push(0.20 * (1 - gg * 0.90) * (0.55 + 0.45 * prof));
+          widths.push(0.15 * (1 - gg * 0.90) * (0.55 + 0.45 * prof));
         }
         const side = vnorm(vcross(direction, UP));
         const c0: V3 = [0.10, 0.20, 0.09];
@@ -996,8 +1012,22 @@ function buildCoffee(lod: BranchLod, seed: number, variant: number): SpeciesGeom
   const dark: V3 = [0.34, 0.44, 0.37];
   const mid: V3 = [0.52, 0.64, 0.49];
   const sun: V3 = [0.72, 0.82, 0.65];
+  if (lod === "far") {
+    // One crossed silhouette per shrub, not 24 mound cards: at far
+    // range the mound cards cost 96 triangles and still read as a
+    // dark blob, the cross reads the same for 12.
+    tube(bark, [[0, -0.05, 0], [0, 0.45, 0]], [0.07, 0.04], 4,
+      barkTint([0.30, 0.25, 0.21], [0.46, 0.40, 0.34]), 1, 0.5);
+    for (const deg of [0, 60, 120]) {
+      const ang = (deg * Math.PI) / 180;
+      const rect = ATLAS_TILES.coffee[variant % 2];
+      card(leaf, [0, 0.66, 0], UP, [Math.sin(ang), 0, Math.cos(ang)],
+        2.15, 1.30, rect, [0.55, 0.63, 0.56], 0.06, 1);
+    }
+    return { bark, leaf };
+  }
   for (const mound of mounds) {
-    for (let i = 0; lod !== "far" && i < 4; i++) {
+    for (let i = 0; i < 4; i++) {
       const ang = rng() * Math.PI * 2;
       const base: V3 = [mound.center[0] * 0.55, -0.02, mound.center[2] * 0.55];
       const end: V3 = [
@@ -1008,7 +1038,7 @@ function buildCoffee(lod: BranchLod, seed: number, variant: number): SpeciesGeom
       tube(bark, [base, vlerp(base, end, 0.5), end], [0.036, 0.024, 0.011], 4,
         barkTint([0.30, 0.25, 0.21], [0.50, 0.43, 0.36]), 1, 0.5);
     }
-    const count = lod === "far" ? 8 : lod === "mid" ? 34 : Math.round(58 * mound.radii[0] / 0.6);
+    const count = lod === "mid" ? 26 : Math.round(44 * mound.radii[0] / 0.6);
     for (let i = 0; i < count; i++) {
       let d = randDir(rng);
       if (d[1] < -0.30) d = vnorm([d[0], -0.08, d[2]]);
@@ -1018,8 +1048,8 @@ function buildCoffee(lod: BranchLod, seed: number, variant: number): SpeciesGeom
         Math.max(0.12, mound.center[1] + d[1] * mound.radii[1] * shell),
         mound.center[2] + d[2] * mound.radii[2] * shell
       ];
-      const size = (0.34 + rng() * 0.20) * (1.12 - shell * 0.28) *
-        (lod === "far" ? 1.7 : lod === "mid" ? 1.25 : 1);
+      const size = (0.29 + rng() * 0.17) * (1.12 - shell * 0.28) *
+        (lod === "mid" ? 1.25 : 1);
       const light = clamp(0.26 + 0.48 * shell + 0.34 * Math.max(0, d[1]) + rng() * 0.3 - 0.15, 0, 1);
       const tint = light < 0.62
         ? vlerp(dark, mid, light * 1.55)
@@ -1083,10 +1113,13 @@ function enhanceLeafMaterial(
   // direction corrected into instance local space, and amplitude
   // tuning (0.055 at strength 1) is preserved.
   const sway = windSwayChunk({
-    weight: "uv",
+    // cardV, not uv: uv.y here is an atlas tile rect, so the old uv
+    // weight made sway depend on which tile a card sampled and moved
+    // whole cards rigidly instead of bending base to tip.
+    weight: "cardV",
     power: 2,
-    amp: 0.055 * windStrength,
-    flutter: 0.015 * windStrength
+    amp: 0.045 * windStrength,
+    flutter: 0.013 * windStrength
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = field.uniforms.uWindTime;
@@ -1095,6 +1128,7 @@ function enhanceLeafMaterial(
     shader.uniforms.uBranchSunDir = shared.uBranchSunDir;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
+        attribute float cardV;
         ${WIND_GUST_GLSL}
         varying vec3 vBranchWorldPos;
         varying vec3 vBranchWorldNormal;`)
@@ -1163,7 +1197,7 @@ function enhanceLeafMaterial(
               max(diffuseColor.g, diffuseColor.b)), 0.001);
           diffuseColor.rgb = mix(diffuseColor.rgb,
             vec3(branchLum) * vec3(0.96, 1.0, 1.08),
-            0.28 + smoothstep(0.55, 0.85, branchSat) * 0.22);
+            0.38 + smoothstep(0.55, 0.85, branchSat) * 0.30);
           vec3 branchHue = mix(vec3(0.93, 1.00, 0.94),
             vec3(1.04, 1.00, 0.86), branchPocket);
           branchHue = mix(branchHue, vec3(0.86, 0.96, 1.00),
@@ -1183,6 +1217,14 @@ function enhanceLeafMaterial(
           float branchErode = smoothstep(35.0, 90.0, branchDist);
           diffuseColor.a *= mix(1.0,
             0.84 + branchClump * 0.28, branchErode);
+          // Coverage edge: soften the alphaTest cliff over one
+          // pixel footprint so alphaToCoverage can antialias leaf
+          // borders instead of stair stepping them. The 0.36
+          // crossing stays put, coverage at the border changes.
+          float branchEdge = clamp(0.5 * fwidth(diffuseColor.a),
+            0.001, 0.18);
+          diffuseColor.a = smoothstep(0.36 - branchEdge,
+            0.36 + branchEdge, diffuseColor.a);
         }`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
         {
@@ -1194,11 +1236,19 @@ function enhanceLeafMaterial(
           float branchBack = pow(max(dot(branchView, uBranchSunDir), 0.0), 2.6);
           float branchUnder = clamp(0.50 - vBranchWorldNormal.y * 0.40, 0.12, 0.9);
           totalEmissiveRadiance += diffuseColor.rgb * branchBack
-            * branchUnder * vec3(0.30, 0.34, 0.18);
+            * branchUnder * vec3(0.26, 0.30, 0.16);
+          // Leaf sheen: a tight sun glint on the lamina so crowns
+          // sparkle at glancing angles instead of reading matte
+          // card. Kept small, this is wax, not plastic.
+          vec3 branchHalf = normalize(uBranchSunDir - branchView);
+          float branchSheen = pow(max(dot(
+            normalize(vBranchWorldNormal), branchHalf), 0.0), 18.0);
+          totalEmissiveRadiance += diffuseColor.rgb
+            * branchSheen * 0.10;
         }`);
   };
   material.customProgramCacheKey = () =>
-    `branch-vegetation-leaf-v4-wind-${windStrength.toFixed(3)}`;
+    `branch-vegetation-leaf-v5-wind-${windStrength.toFixed(3)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1279,8 +1329,12 @@ const SCATTER_SPECS: ScatterSpec[] = [
   }
 ];
 
+// Absolute density caps per tier, matched to the world.ts call site
+// (high 0.28, ultra 0.45). The old relative table let Medium, which
+// the caller leaves undefined, plant 0.58 against High 0.28, so
+// Medium carried twice the trees of High.
 const QUALITY_DENSITY: Record<string, number> = {
-  low: 0.30, medium: 0.58, high: 1.0, ultra: 1.35
+  low: 0.10, medium: 0.19, high: 0.28, ultra: 0.45
 };
 
 // ---------------------------------------------------------------------------
@@ -1292,15 +1346,19 @@ export function createBranchVegetation(
 ): BranchVegetationGroup {
   const seed = options.seed ?? 20261226;
   const quality = String(options.quality ?? "high").toLowerCase();
+  const densityCap = QUALITY_DENSITY[quality] ?? 0.28;
   const density = clamp(
-    options.density ?? QUALITY_DENSITY[quality] ?? 1.0, 0.03, 1.6);
+    options.quality !== undefined
+      ? Math.min(options.density ?? densityCap, densityCap)
+      : (options.density ?? densityCap),
+    0.03, 1.6);
   const trackLength = options.trackLength ?? TRACK_LENGTH;
   const windField = resolveWindField(options);
   const windUniform = windField.uniforms.uWindTime;
   const windStrength = options.windStrength ?? 1;
-  const chunkSize = options.chunkSize ?? 96;
-  const nearDist = options.lodDistances?.near ?? 36;
-  const midDist = options.lodDistances?.mid ?? 104;
+  const chunkSize = options.chunkSize ?? 56;
+  const nearDist = options.lodDistances?.near ?? 44;
+  const midDist = options.lodDistances?.mid ?? 132;
   const castShadow = options.castShadow ?? true;
   const anisotropy = options.anisotropy ?? 8;
   const sampleAt = options.sampleAt ??
@@ -1339,8 +1397,8 @@ export function createBranchVegetation(
   }
   const barkMaps: Record<BranchSpecies, { map?: THREE.Texture; normal?: THREE.Texture }> = {
     broadleaf: {
-      map: loadTex(tex.barkBroadleaf, "../desktop/bark-broadleaf-color.webp", true),
-      normal: loadTex(tex.barkBroadleafNormal, "../desktop/bark-broadleaf-normal.webp", false)
+      map: loadTex(tex.barkBroadleaf, "../../desktop-v4/nature/bark-color.webp", true),
+      normal: loadTex(tex.barkBroadleafNormal, "../../desktop-v4/nature/bark-normal.webp", false)
     },
     pine: {
       map: loadTex(tex.barkPine, "bark-pine-color.webp", true),
@@ -1351,7 +1409,7 @@ export function createBranchVegetation(
       normal: loadTex(tex.barkPalmNormal, "bark-palm-normal.webp", false)
     },
     coffee: {
-      map: loadTex(tex.barkBroadleaf, "../desktop/bark-broadleaf-color.webp", true),
+      map: loadTex(tex.barkBroadleaf, "../../desktop-v4/nature/bark-color.webp", true),
       normal: undefined
     }
   };
@@ -1364,25 +1422,26 @@ export function createBranchVegetation(
   };
   const leafMaterial = new THREE.MeshStandardMaterial({
     ...(atlas ? { map: atlas } : {}),
-    alphaTest: 0.46,
+    alphaTest: 0.36,
+    alphaToCoverage: true,
     side: THREE.DoubleSide,
     vertexColors: true,
     roughness: 0.94,
     metalness: 0,
-    envMapIntensity: 0.36
+    envMapIntensity: 0.28
   });
   // Grade matched to the authored GLB crown stack in
   // authoredAssets.ts (material multiply near 0.83, 0.90, 0.80 over
   // the same photographic tiles, then cluster desaturation in the
   // shader below). Without this the branch crowns read pale yellow
   // green against the darker authored trees in the same corridor.
-  leafMaterial.color.setRGB(0.88, 0.94, 0.86);
+  leafMaterial.color.setRGB(0.82, 0.88, 0.82);
   leafMaterial.name = "LeafBranchCluster";
   enhanceLeafMaterial(leafMaterial, shared, windField, windStrength);
   const leafDepthMaterial = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking,
     ...(atlas ? { map: atlas } : {}),
-    alphaTest: 0.46
+    alphaTest: 0.36
   });
   const barkMaterials = {} as Record<BranchSpecies, THREE.MeshStandardMaterial>;
   (Object.keys(barkMaps) as BranchSpecies[]).forEach((species) => {
@@ -1674,17 +1733,17 @@ export function createBranchVegetation(
     let tris = 0;
     let draws = 0;
     for (const [chunk, bucket] of buckets) {
-      // Centre distance minus a capped chunk radius. Pure centre
-      // distance dropped roadside crowns to mid cards while they
-      // still filled the frame when their chunk centre sat past
-      // the band, but nearest rect distance promoted every tree
-      // in the camera chunk to near and more than doubled coffee
-      // triangles in audit. The capped subtraction is the middle
-      // register: bands reach about 18 m further into the chunk
-      // without paying near geometry for its far corner.
-      const dist = Math.max(0, Math.hypot(
-        bucket.centerX - cameraPosition.x,
-        bucket.centerZ - cameraPosition.z) - 18);
+      // Nearest point of the chunk rect, not centre distance. The
+      // old 96 m chunks with centre minus 18 put roadside trees in
+      // the far impostor band while they filled the chase frame,
+      // because the chunk centre sat 130 m away. Chunks are 56 m
+      // now and the rect distance is honest: a tree beside the road
+      // is near, whatever corner of its chunk the camera is in.
+      const dx = Math.max(Math.abs(bucket.centerX - cameraPosition.x)
+        - chunkSize / 2, 0);
+      const dz = Math.max(Math.abs(bucket.centerZ - cameraPosition.z)
+        - chunkSize / 2, 0);
+      const dist = Math.hypot(dx, dz);
       const current = chunkLod.get(chunk) ?? "near";
       let next: BranchLod;
       if (current === "near") {

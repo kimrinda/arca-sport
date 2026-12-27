@@ -93,14 +93,15 @@ WAVE4 = [
 CRITICAL_ROLES = {
     "roadAsphaltColor", "roadAsphaltNormal", "roadAsphaltRough",
     "groundColor", "groundNormal", "groundRough",
-    "canopyAlpha", "grassAlpha", "facadeColor",
+    "canopyAlpha", "pineAlpha", "palmAlpha", "shrubAlpha",
+    "grassAlpha", "facadeColor",
 }
 
 GROUND_LAYERS = [
     "grass-color.webp", "forest-color.webp", "dirt-color.webp",
     "scree-color.webp", "cliff-color.webp", "concrete-color.webp",
     "grass-normal.webp", "forest-normal.webp", "cliff-normal.webp",
-    "gravel-normal.webp",
+    "gravel-normal.webp", "sand-color.webp",
 ]
 
 
@@ -206,8 +207,8 @@ def main() -> int:
             cat = "desktop/final"
         elif rel.startswith("assets/desktop/"):
             cat = "desktop"
-        elif rel.startswith("assets/desktop-v2/"):
-            cat = "desktop-v2 ground layers"
+        elif rel.startswith("assets/desktop-v4/"):
+            cat = "desktop-v4 nature"
         elif rel.startswith("assets/desktop-v3/buildings/"):
             cat = "desktop-v3 buildings"
         elif rel.startswith("assets/desktop-v3/vegetation/"):
@@ -249,9 +250,11 @@ def main() -> int:
     models = public / "assets" / "models"
     manifest = json.loads(
         (public / "assets" / "desktop" / "manifest.json").read_text())
-    critical_files = sorted({e["file"] for e in manifest["assets"]
+    def entry_path(e):
+        return f"{e.get('pack', 'desktop')}/{e['file']}"
+    critical_files = sorted({entry_path(e) for e in manifest["assets"]
                              if e["role"] in CRITICAL_ROLES})
-    deferred_files = sorted({e["file"] for e in manifest["assets"]
+    deferred_files = sorted({entry_path(e) for e in manifest["assets"]
                              if e["role"] not in CRITICAL_ROLES}
                             - set(critical_files))
     wave1_textures = glb_external_textures(models, WAVE1)
@@ -266,7 +269,7 @@ def main() -> int:
     first["desktop manifest json"] = size_of(
         public / "assets" / "desktop" / "manifest.json")
     first["critical texture roles"] = sum(
-        size_of(public / "assets" / "desktop" / f) for f in critical_files)
+        size_of(public / "assets" / f) for f in critical_files)
     first["slice sign atlas"] = size_of(
         public / "assets" / "slice" / "sign-atlas.webp")
     first["wave1 authored glb"] = sum(size_of(models / f) for f in WAVE1)
@@ -288,9 +291,9 @@ def main() -> int:
     }
     deferred: dict[str, int] = {}
     deferred["deferred desktop roles and sky"] = sum(
-        size_of(public / "assets" / "desktop" / f) for f in deferred_files)
-    deferred["ground layers desktop-v2"] = sum(
-        size_of(public / "assets" / "desktop-v2" / f)
+        size_of(public / "assets" / f) for f in deferred_files)
+    deferred["ground layers desktop-v4 nature"] = sum(
+        size_of(public / "assets" / "desktop-v4" / "nature" / f)
         for f in GROUND_LAYERS)
     deferred["waves2-4 authored glb"] = sum(
         size_of(models / f) for f in WAVE2 + WAVE3 + WAVE4)
@@ -299,9 +302,15 @@ def main() -> int:
     deferred["branch vegetation pack"] = sum(
         size_of(p) for p in
         (public / "assets" / "desktop-v3" / "vegetation").glob("*.webp"))
-    deferred["road relief pack"] = sum(
-        size_of(p) for p in
-        (public / "assets" / "desktop-v3" / "road").glob("*.webp"))
+    # Road relief surface files are already counted through the
+    # desktop roles and ground layers above; only its shoulder
+    # color and painted decal and marking files are extra.
+    deferred["road relief extra"] = sum(
+        size_of(public / "assets" / rel) for rel in (
+            "desktop-v4/nature/shoulder-color.webp",
+            "desktop-v3/road/decal-atlas.webp",
+            "desktop-v3/road/marking-worn.webp",
+        ))
     report["deferred_stream"] = {
         "parts": deferred,
         "bytes": sum(deferred.values()),

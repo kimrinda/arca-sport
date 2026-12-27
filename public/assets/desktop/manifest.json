@@ -5,177 +5,206 @@
  "assets": [
   {
    "role": "roadAsphaltColor",
-   "file": "final/road-asphalt-color.webp",
+   "file": "asphalt-color.webp",
    "srgb": true,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "roadAsphaltNormal",
-   "file": "final/road-asphalt-normal.webp",
+   "file": "asphalt-normal.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "roadAsphaltRough",
-   "file": "final/road-asphalt-rough.webp",
+   "file": "asphalt-rough.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "asphaltDetailColor",
-   "file": "final/asphalt-detail-color.webp",
+   "file": "asphalt-color.webp",
    "srgb": true,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "asphaltDetailNormal",
    "file": "asphalt-normal.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "asphaltDetailRough",
    "file": "asphalt-rough.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "roadConcreteColor",
-   "file": "final/road-concrete-color.webp",
+   "file": "concrete-color.webp",
    "srgb": true,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "roadConcreteNormal",
-   "file": "final/road-concrete-normal.webp",
+   "file": "concrete-normal.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "roadConcreteRough",
-   "file": "final/road-concrete-rough.webp",
+   "file": "asphalt-rough.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "roadGravelColor",
-   "file": "final/road-gravel-color.webp",
+   "file": "scree-color.webp",
    "srgb": true,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "roadGravelNormal",
-   "file": "final/road-gravel-normal.webp",
+   "file": "gravel-normal.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "roadGravelRough",
-   "file": "final/road-gravel-rough.webp",
+   "file": "rock-rough.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "roadDirtColor",
-   "file": "final/road-dirt-color.webp",
+   "file": "dirt-color.webp",
    "srgb": true,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "roadDirtNormal",
-   "file": "final/road-dirt-normal.webp",
+   "file": "dirt-normal.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "roadDirtRough",
-   "file": "final/road-dirt-rough.webp",
+   "file": "rock-rough.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "groundColor",
-   "file": "final/ground-color.webp",
+   "file": "grassdirt-color.webp",
    "srgb": true,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "groundNormal",
-   "file": "grass-leafy-normal.webp",
+   "file": "shoulder-normal.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "groundRough",
-   "file": "grass-leafy-rough.webp",
+   "file": "rock-rough.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "rockColor",
-   "file": "rock-face-color.webp",
+   "file": "rock-color.webp",
    "srgb": true,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "rockNormal",
-   "file": "rock-face-normal.webp",
+   "file": "rock-normal.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "rockRough",
-   "file": "rock-face-rough.webp",
+   "file": "rock-rough.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "cliffColor",
-   "file": "final/cliff-color.webp",
+   "file": "cliff-color.webp",
    "srgb": true,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "cliffNormal",
    "file": "cliff-normal.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "cliffRough",
-   "file": "cliff-rough.webp",
+   "file": "rock-rough.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "basaltColor",
-   "file": "rock-face-color.webp",
+   "file": "rock-color.webp",
    "srgb": true,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "basaltNormal",
-   "file": "rock-face-normal.webp",
+   "file": "rock-normal.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "basaltRough",
-   "file": "rock-face-rough.webp",
+   "file": "rock-rough.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "barkColor",
-   "file": "bark-broadleaf-color.webp",
+   "file": "bark-color.webp",
    "srgb": true,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "barkNormal",
-   "file": "bark-broadleaf-normal.webp",
+   "file": "bark-normal.webp",
    "srgb": false,
-   "repeat": true
+   "repeat": true,
+   "pack": "desktop-v4/nature"
   },
   {
    "role": "canopyAlpha",

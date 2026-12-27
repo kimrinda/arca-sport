@@ -1,0 +1,930 @@
+{
+ "generated": "2026-12-28",
+ "purpose": "Seamless nature surfaces for terrain, cliff, soil, road shoulder, retaining rock, sand and bark. Drop in replacements at identical dimensions for the desktop-v2 ground layers, the desktop-v3 road shoulder set and the desktop rock and bark sets.",
+ "licenceSummary": "Every photographic source is CC0 1.0 already shipped and ledgered in docs/LICENSES.md. Seamless tiling, grade, grain and sand composite are original derivations for Arca Sport. No attribution required.",
+ "generator": "tools/generate_nature_textures.py",
+ "totalBytes": 20741994,
+ "assets": [
+  {
+   "file": "grass-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 3733564,
+   "sha256": "4b51188ad5d73f513ff316e3e690581330ac24c2c3d6f114a0c610e4dfc73945",
+   "source": "desktop-v2/grass-color.webp",
+   "tileMeters": 3.2,
+   "texelsPerMeter": 640,
+   "provenance": "Poly Haven leafy_grass CC0 1.0 via desktop-v2 grass layer",
+   "before": {
+    "meanRgb": [
+     76.8,
+     87.2,
+     37.5
+    ],
+    "lumMean": 0.263,
+    "lumStd": 0.062,
+    "satMean": 0.585,
+    "seamRatio": 1.186,
+    "block8Ratio": 1.051,
+    "alphaMin": 0.384
+   },
+   "after": {
+    "meanRgb": [
+     72.4,
+     82.7,
+     41.8
+    ],
+    "lumMean": 0.257,
+    "lumStd": 0.065,
+    "satMean": 0.508,
+    "seamRatio": 1.122,
+    "block8Ratio": 1.068,
+    "alphaMin": 0.74
+   }
+  },
+  {
+   "file": "forest-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 3317250,
+   "sha256": "214f6b38cfa6f8f8a5d0e5766b3a7d6f5eab8eb5b7ef61717f3bcfc7a643c365",
+   "source": "desktop-v2/forest-color.webp",
+   "tileMeters": 3.6,
+   "texelsPerMeter": 569,
+   "provenance": "Poly Haven forest_leaves_02 CC0 1.0 via desktop-v2 forest layer",
+   "before": {
+    "meanRgb": [
+     61.3,
+     58.4,
+     25.1
+    ],
+    "lumMean": 0.188,
+    "lumStd": 0.088,
+    "satMean": 0.659,
+    "seamRatio": 1.262,
+    "block8Ratio": 1.067,
+    "alphaMin": 0.349
+   },
+   "after": {
+    "meanRgb": [
+     57.0,
+     56.5,
+     30.7
+    ],
+    "lumMean": 0.189,
+    "lumStd": 0.092,
+    "satMean": 0.533,
+    "seamRatio": 1.213,
+    "block8Ratio": 1.093,
+    "alphaMin": 0.72
+   }
+  },
+  {
+   "file": "dirt-color.webp",
+   "width": 1536,
+   "height": 1536,
+   "bytes": 1243528,
+   "sha256": "62e4da27b0181e33b31f614d922f49324692b8376f639250a76d3cf95000c3a0",
+   "source": "desktop-v2/dirt-color.webp",
+   "tileMeters": 2.8,
+   "texelsPerMeter": 549,
+   "provenance": "Poly Haven gravel_road CC0 1.0 via desktop-v2 dirt layer",
+   "before": {
+    "meanRgb": [
+     94.3,
+     72.4,
+     49.8
+    ],
+    "lumMean": 0.282,
+    "lumStd": 0.02,
+    "satMean": 0.474,
+    "seamRatio": 1.817,
+    "block8Ratio": 1.388,
+    "alphaMin": 0.565
+   },
+   "after": {
+    "meanRgb": [
+     79.3,
+     64.7,
+     49.7
+    ],
+    "lumMean": 0.253,
+    "lumStd": 0.059,
+    "satMean": 0.386,
+    "seamRatio": 1.21,
+    "block8Ratio": 1.136,
+    "alphaMin": 0.812
+   }
+  },
+  {
+   "file": "scree-color.webp",
+   "width": 1536,
+   "height": 1536,
+   "bytes": 1534706,
+   "sha256": "b602a17f84e011a7de064215e65570bf1287bb280c9832b9f7283a728d4a6501",
+   "source": "desktop-v2/scree-color.webp",
+   "tileMeters": 2.4,
+   "texelsPerMeter": 640,
+   "provenance": "Poly Haven rocky_gravel CC0 1.0 via desktop-v2 scree layer",
+   "before": {
+    "meanRgb": [
+     65.1,
+     49.5,
+     35.8
+    ],
+    "lumMean": 0.196,
+    "lumStd": 0.104,
+    "satMean": 0.512,
+    "seamRatio": 1.231,
+    "block8Ratio": 1.048,
+    "alphaMin": 0.529
+   },
+   "after": {
+    "meanRgb": [
+     62.5,
+     52.0,
+     42.7
+    ],
+    "lumMean": 0.205,
+    "lumStd": 0.122,
+    "satMean": 0.408,
+    "seamRatio": 1.188,
+    "block8Ratio": 1.088,
+    "alphaMin": 0.797
+   }
+  },
+  {
+   "file": "cliff-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 2038792,
+   "sha256": "6d065df486aaf94632ba791e1d456fb00ac8d86c3acda4aee5954777766a1fe2",
+   "source": "desktop-v2/cliff-color.webp",
+   "tileMeters": 2.9,
+   "texelsPerMeter": 706,
+   "provenance": "Poly Haven cliff_side CC0 1.0 via desktop-v2 cliff layer",
+   "before": {
+    "meanRgb": [
+     99.8,
+     81.2,
+     64.7
+    ],
+    "lumMean": 0.321,
+    "lumStd": 0.088,
+    "satMean": 0.36,
+    "seamRatio": 1.17,
+    "block8Ratio": 1.056,
+    "alphaMin": 0.424
+   },
+   "after": {
+    "meanRgb": [
+     89.6,
+     78.5,
+     68.9
+    ],
+    "lumMean": 0.31,
+    "lumStd": 0.084,
+    "satMean": 0.243,
+    "seamRatio": 1.131,
+    "block8Ratio": 1.079,
+    "alphaMin": 0.752
+   }
+  },
+  {
+   "file": "concrete-color.webp",
+   "width": 1536,
+   "height": 1536,
+   "bytes": 951244,
+   "sha256": "746e12d99a8fc35a12abfe935d93332f3f03edfada885ec0511b27eab2c1fdf0",
+   "source": "desktop-v2/concrete-color.webp",
+   "tileMeters": 3.4,
+   "texelsPerMeter": 452,
+   "provenance": "Poly Haven concrete_floor_worn_001 CC0 1.0 via desktop-v2 concrete layer",
+   "before": {
+    "meanRgb": [
+     99.6,
+     99.6,
+     94.9
+    ],
+    "lumMean": 0.386,
+    "lumStd": 0.019,
+    "satMean": 0.064,
+    "seamRatio": 1.921,
+    "block8Ratio": 1.428,
+    "alphaMin": 0.565
+   },
+   "after": {
+    "meanRgb": [
+     99.4,
+     100.4,
+     96.3
+    ],
+    "lumMean": 0.388,
+    "lumStd": 0.029,
+    "satMean": 0.045,
+    "seamRatio": 1.1,
+    "block8Ratio": 1.219,
+    "alphaMin": 0.812
+   }
+  },
+  {
+   "file": "asphalt-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1317410,
+   "sha256": "e821b3b8c8ff5510fbd83f10909fc63fba799a91df6e165c1652c39a92aea4f5",
+   "source": "desktop-v3/road/asphalt-color.webp",
+   "tileMeters": 5.55,
+   "texelsPerMeter": 369,
+   "provenance": "Poly Haven asphalt_02 CC0 1.0 via desktop-v3 road asphalt",
+   "before": {
+    "meanRgb": [
+     61.0,
+     61.4,
+     58.7
+    ],
+    "lumMean": 0.236,
+    "lumStd": 0.046,
+    "satMean": 0.046,
+    "seamRatio": 0.697,
+    "block8Ratio": 1.042,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     59.9,
+     61.0,
+     59.7
+    ],
+    "lumMean": 0.236,
+    "lumStd": 0.056,
+    "satMean": 0.032,
+    "seamRatio": 0.841,
+    "block8Ratio": 1.061,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "shoulder-color.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 378490,
+   "sha256": "037d20267ccad7af3f620fbb3e0a35e4190ec53a7d62dc90fcaaa36c9c35840a",
+   "source": "desktop-v3/road/shoulder-color.webp",
+   "tileMeters": 3.1,
+   "texelsPerMeter": 330,
+   "provenance": "Poly Haven rocky_gravel and gravel_road CC0 1.0 via desktop-v3 shoulder",
+   "before": {
+    "meanRgb": [
+     98.8,
+     69.3,
+     41.8
+    ],
+    "lumMean": 0.274,
+    "lumStd": 0.068,
+    "satMean": 0.593,
+    "seamRatio": 0.609,
+    "block8Ratio": 1.016,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     89.5,
+     72.0,
+     54.3
+    ],
+    "lumMean": 0.282,
+    "lumStd": 0.061,
+    "satMean": 0.405,
+    "seamRatio": 0.794,
+    "block8Ratio": 1.046,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "grassdirt-color.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 242678,
+   "sha256": "748b8b20241d43eb5ea4b8d2b6f231e47ad759e591db090d95f6f1dddf438b86",
+   "source": "desktop-v3/road/grassdirt-color.webp",
+   "tileMeters": 4.3,
+   "texelsPerMeter": 238,
+   "provenance": "Poly Haven leafy_grass and gravel_road CC0 1.0 via desktop-v3 grass dirt",
+   "before": {
+    "meanRgb": [
+     59.2,
+     60.2,
+     33.9
+    ],
+    "lumMean": 0.2,
+    "lumStd": 0.028,
+    "satMean": 0.462,
+    "seamRatio": 1.08,
+    "block8Ratio": 1.171,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     57.1,
+     59.4,
+     34.9
+    ],
+    "lumMean": 0.198,
+    "lumStd": 0.034,
+    "satMean": 0.425,
+    "seamRatio": 1.18,
+    "block8Ratio": 1.11,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "rock-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1386926,
+   "sha256": "246bf8a8ebded04860bac8bbeb8dc17343817e63faad18f3bdb6ff61ab566f7f",
+   "source": "desktop/rock-face-color.webp",
+   "tileMeters": 5.0,
+   "texelsPerMeter": 410,
+   "provenance": "Rock face CC0 set via desktop pack, ledgered in docs/LICENSES.md",
+   "before": {
+    "meanRgb": [
+     130.9,
+     105.3,
+     80.4
+    ],
+    "lumMean": 0.414,
+    "lumStd": 0.066,
+    "satMean": 0.388,
+    "seamRatio": 0.928,
+    "block8Ratio": 1.016,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     116.4,
+     101.0,
+     85.2
+    ],
+    "lumMean": 0.396,
+    "lumStd": 0.068,
+    "satMean": 0.271,
+    "seamRatio": 1.11,
+    "block8Ratio": 1.041,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "bark-color.webp",
+   "width": 2048,
+   "height": 2048,
+   "bytes": 1392822,
+   "sha256": "53ce9739ab1a7304fa0c23f9b682ee17e057b33c530cbeb288b8a19d1b81ccdb",
+   "source": "desktop/bark-broadleaf-color.webp",
+   "tileMeters": 2.2,
+   "texelsPerMeter": 931,
+   "provenance": "Bark broadleaf CC0 set via desktop pack, ledgered in docs/LICENSES.md",
+   "before": {
+    "meanRgb": [
+     94.8,
+     86.2,
+     63.8
+    ],
+    "lumMean": 0.319,
+    "lumStd": 0.12,
+    "satMean": 0.373,
+    "seamRatio": 1.271,
+    "block8Ratio": 1.038,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     86.7,
+     81.9,
+     61.4
+    ],
+    "lumMean": 0.301,
+    "lumStd": 0.115,
+    "satMean": 0.335,
+    "seamRatio": 1.237,
+    "block8Ratio": 1.085,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "grass-normal.webp",
+   "width": 512,
+   "height": 512,
+   "bytes": 154988,
+   "sha256": "c584dfd6a5d1bf1a5aa1de59af5b6982fffecb6e0ef9fbb2407cebe7c521827e",
+   "source": "desktop-v2/grass-normal.webp",
+   "tileMeters": 3.2,
+   "texelsPerMeter": 160,
+   "provenance": "Poly Haven leafy_grass CC0 1.0 normal via desktop-v2",
+   "before": {
+    "meanRgb": [
+     125.2,
+     125.6,
+     244.8
+    ],
+    "lumMean": 0.648,
+    "lumStd": 0.072,
+    "satMean": 0.52,
+    "seamRatio": 1.035,
+    "block8Ratio": 0.993,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     124.8,
+     125.3,
+     245.7
+    ],
+    "lumMean": 0.648,
+    "lumStd": 0.068,
+    "satMean": 0.521,
+    "seamRatio": 1.183,
+    "block8Ratio": 1.006,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "forest-normal.webp",
+   "width": 512,
+   "height": 512,
+   "bytes": 164330,
+   "sha256": "c349e55512782e5fda9c4bb308725e16c40585c294b94846872ebcbb6d8983b9",
+   "source": "desktop-v2/forest-normal.webp",
+   "tileMeters": 3.6,
+   "texelsPerMeter": 142,
+   "provenance": "Poly Haven forest_leaves_02 CC0 1.0 normal via desktop-v2",
+   "before": {
+    "meanRgb": [
+     127.4,
+     127.3,
+     239.1
+    ],
+    "lumMean": 0.646,
+    "lumStd": 0.095,
+    "satMean": 0.53,
+    "seamRatio": 1.041,
+    "block8Ratio": 0.991,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     127.4,
+     127.0,
+     235.9
+    ],
+    "lumMean": 0.641,
+    "lumStd": 0.088,
+    "satMean": 0.521,
+    "seamRatio": 1.115,
+    "block8Ratio": 1.012,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "cliff-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 306932,
+   "sha256": "671c12068d20e5aa425bf46311f0a422b682f6e3b0244a9724c7b07ec72e1836",
+   "source": "desktop/cliff-normal.webp",
+   "tileMeters": 2.9,
+   "texelsPerMeter": 353,
+   "provenance": "Poly Haven cliff_side CC0 1.0 normal via desktop pack",
+   "before": {
+    "meanRgb": [
+     128.1,
+     118.7,
+     236.3
+    ],
+    "lumMean": 0.632,
+    "lumStd": 0.067,
+    "satMean": 0.552,
+    "seamRatio": 1.56,
+    "block8Ratio": 1.096,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     127.3,
+     116.5,
+     238.3
+    ],
+    "lumMean": 0.63,
+    "lumStd": 0.06,
+    "satMean": 0.56,
+    "seamRatio": 1.23,
+    "block8Ratio": 1.125,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "gravel-normal.webp",
+   "width": 512,
+   "height": 512,
+   "bytes": 160736,
+   "sha256": "af5811c5d41e94d4ec042caf4291fc8b3ee7de0271013586379e3aa66e3cce86",
+   "source": "desktop-v2/gravel-normal.webp",
+   "tileMeters": 2.4,
+   "texelsPerMeter": 213,
+   "provenance": "Poly Haven rocky_gravel CC0 1.0 normal via desktop-v2",
+   "before": {
+    "meanRgb": [
+     125.0,
+     126.4,
+     243.2
+    ],
+    "lumMean": 0.647,
+    "lumStd": 0.079,
+    "satMean": 0.515,
+    "seamRatio": 1.057,
+    "block8Ratio": 0.996,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     124.7,
+     126.2,
+     244.7
+    ],
+    "lumMean": 0.648,
+    "lumStd": 0.071,
+    "satMean": 0.516,
+    "seamRatio": 1.131,
+    "block8Ratio": 1.013,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "dirt-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 420836,
+   "sha256": "998b6dd47403dd6719d5d5379a95b8b0b69805af1573f37fd68666e6caf5f55e",
+   "source": "desktop/final/road-dirt-normal.webp",
+   "tileMeters": 2.8,
+   "texelsPerMeter": 366,
+   "provenance": "Poly Haven gravel_road CC0 1.0 normal via desktop road dirt set",
+   "before": {
+    "meanRgb": [
+     127.7,
+     127.8,
+     247.8
+    ],
+    "lumMean": 0.658,
+    "lumStd": 0.042,
+    "satMean": 0.512,
+    "seamRatio": 0.296,
+    "block8Ratio": 1.029,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     127.7,
+     127.9,
+     251.6
+    ],
+    "lumMean": 0.662,
+    "lumStd": 0.037,
+    "satMean": 0.518,
+    "seamRatio": 0.255,
+    "block8Ratio": 1.053,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "concrete-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 12016,
+   "sha256": "7889b0b4cb39116bb3db636fb63eb3bb7fc931656a4d910700516ed14a86fbc8",
+   "source": "desktop/final/road-concrete-normal.webp",
+   "tileMeters": 3.4,
+   "texelsPerMeter": 301,
+   "provenance": "Poly Haven concrete_floor_worn_001 CC0 1.0 normal via desktop road concrete set",
+   "before": {
+    "meanRgb": [
+     127.6,
+     127.5,
+     250.4
+    ],
+    "lumMean": 0.66,
+    "lumStd": 0.009,
+    "satMean": 0.489,
+    "seamRatio": 124.868,
+    "block8Ratio": 2.504,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     127.6,
+     127.4,
+     254.9
+    ],
+    "lumMean": 0.667,
+    "lumStd": 0.006,
+    "satMean": 0.501,
+    "seamRatio": 20.87,
+    "block8Ratio": 2.151,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "asphalt-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 362820,
+   "sha256": "c9565638d96a38ffa873ad42b05b86840eadebd7b5266063120021d36accf162",
+   "source": "desktop-v3/road/asphalt-normal.webp",
+   "tileMeters": 5.55,
+   "texelsPerMeter": 185,
+   "provenance": "Poly Haven asphalt_02 CC0 1.0 normal via desktop-v3 road asphalt",
+   "before": {
+    "meanRgb": [
+     126.6,
+     127.1,
+     251.1
+    ],
+    "lumMean": 0.659,
+    "lumStd": 0.037,
+    "satMean": 0.517,
+    "seamRatio": 0.953,
+    "block8Ratio": 1.051,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     126.6,
+     127.1,
+     252.4
+    ],
+    "lumMean": 0.661,
+    "lumStd": 0.032,
+    "satMean": 0.518,
+    "seamRatio": 1.122,
+    "block8Ratio": 1.078,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "shoulder-normal.webp",
+   "width": 512,
+   "height": 512,
+   "bytes": 85750,
+   "sha256": "c41a1a683f2e2583e03653b694e57eac72ab952f5b19b533f4dd07ed998c1c77",
+   "source": "desktop-v3/road/shoulder-normal.webp",
+   "tileMeters": 3.1,
+   "texelsPerMeter": 165,
+   "provenance": "Poly Haven rocky_gravel CC0 1.0 normal via desktop-v3 shoulder",
+   "before": {
+    "meanRgb": [
+     127.2,
+     128.8,
+     226.3
+    ],
+    "lumMean": 0.631,
+    "lumStd": 0.025,
+    "satMean": 0.444,
+    "seamRatio": 0.347,
+    "block8Ratio": 0.991,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     127.2,
+     128.9,
+     254.4
+    ],
+    "lumMean": 0.667,
+    "lumStd": 0.018,
+    "satMean": 0.504,
+    "seamRatio": 0.331,
+    "block8Ratio": 0.997,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "rock-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 427156,
+   "sha256": "3ac91cdfcd968f039443e2a8dce69cb0d08434c91a3e48fafcbd6fa9340d91c6",
+   "source": "desktop/rock-face-normal.webp",
+   "tileMeters": 5.0,
+   "texelsPerMeter": 205,
+   "provenance": "Rock face CC0 normal via desktop pack, ledgered in docs/LICENSES.md",
+   "before": {
+    "meanRgb": [
+     130.1,
+     127.5,
+     242.5
+    ],
+    "lumMean": 0.654,
+    "lumStd": 0.06,
+    "satMean": 0.517,
+    "seamRatio": 0.994,
+    "block8Ratio": 1.047,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     130.1,
+     125.4,
+     245.4
+    ],
+    "lumMean": 0.654,
+    "lumStd": 0.054,
+    "satMean": 0.525,
+    "seamRatio": 1.082,
+    "block8Ratio": 1.065,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "bark-normal.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 438628,
+   "sha256": "534f8b1f0fb4a67c069893b54cba76f4229457a6ebd634a29df6597a913b6bce",
+   "source": "desktop/bark-broadleaf-normal.webp",
+   "tileMeters": 2.2,
+   "texelsPerMeter": 465,
+   "provenance": "Bark broadleaf CC0 normal via desktop pack, ledgered in docs/LICENSES.md",
+   "before": {
+    "meanRgb": [
+     127.8,
+     128.3,
+     235.5
+    ],
+    "lumMean": 0.643,
+    "lumStd": 0.078,
+    "satMean": 0.534,
+    "seamRatio": 1.099,
+    "block8Ratio": 1.055,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     128.3,
+     128.8,
+     236.2
+    ],
+    "lumMean": 0.644,
+    "lumStd": 0.074,
+    "satMean": 0.533,
+    "seamRatio": 1.323,
+    "block8Ratio": 1.07,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "asphalt-rough.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 236878,
+   "sha256": "20512d25b61eca26b8711195f33675b6a377e8b21204f87d73ea96a5f821d18e",
+   "source": "desktop-v3/road/asphalt-rough.webp",
+   "tileMeters": 5.55,
+   "texelsPerMeter": 185,
+   "provenance": "Poly Haven asphalt_02 CC0 1.0 roughness via desktop-v3 road asphalt",
+   "before": {
+    "meanRgb": [
+     188.9,
+     188.9,
+     188.9
+    ],
+    "lumMean": 0.742,
+    "lumStd": 0.058,
+    "satMean": 0.0,
+    "seamRatio": 0.987,
+    "block8Ratio": 1.077,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     189.0,
+     189.0,
+     189.0
+    ],
+    "lumMean": 0.742,
+    "lumStd": 0.053,
+    "satMean": 0.0,
+    "seamRatio": 0.438,
+    "block8Ratio": 1.081,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "rock-rough.webp",
+   "width": 512,
+   "height": 512,
+   "bytes": 49286,
+   "sha256": "c0383a72c63295e6851c60c34566f9f597a0e9db451f531194d2b575d2056ba1",
+   "source": "desktop/rock-face-rough.webp",
+   "tileMeters": 5.0,
+   "texelsPerMeter": 102,
+   "provenance": "Rock face CC0 roughness via desktop pack, ledgered in docs/LICENSES.md",
+   "before": {
+    "meanRgb": [
+     208.7,
+     208.7,
+     208.7
+    ],
+    "lumMean": 0.819,
+    "lumStd": 0.04,
+    "satMean": 0.0,
+    "seamRatio": 1.08,
+    "block8Ratio": 1.098,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     207.4,
+     207.4,
+     207.4
+    ],
+    "lumMean": 0.814,
+    "lumStd": 0.038,
+    "satMean": 0.0,
+    "seamRatio": 1.149,
+    "block8Ratio": 1.088,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "sand-color.webp",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 243528,
+   "sha256": "4c86afdf60f9c6479ac682fec798d9aa991a0a7b13fdec2b2f50db308d636617",
+   "tileMeters": 3.0,
+   "provenance": "Original composite of Poly Haven rocky_gravel and gravel_road CC0 1.0 layers from desktop-v2",
+   "before": {
+    "meanRgb": [
+     73.7,
+     56.0,
+     39.6
+    ],
+    "lumMean": 0.221,
+    "lumStd": 0.043,
+    "satMean": 0.469,
+    "seamRatio": 3.201,
+    "block8Ratio": 1.01,
+    "alphaMin": 0.522
+   },
+   "after": {
+    "meanRgb": [
+     85.7,
+     72.3,
+     57.7
+    ],
+    "lumMean": 0.282,
+    "lumStd": 0.068,
+    "satMean": 0.335,
+    "seamRatio": 1.189,
+    "block8Ratio": 1.128,
+    "alphaMin": 1.0
+   }
+  },
+  {
+   "file": "sand-normal.webp",
+   "width": 512,
+   "height": 512,
+   "bytes": 140700,
+   "sha256": "b845ace157c26c1d2ac222e8170116c61581ef645fbc08ef29c45d53dfd5cabc",
+   "tileMeters": 3.0,
+   "provenance": "Poly Haven rocky_gravel CC0 1.0 normal, softened for sand",
+   "before": {
+    "meanRgb": [
+     125.0,
+     126.4,
+     243.2
+    ],
+    "lumMean": 0.647,
+    "lumStd": 0.079,
+    "satMean": 0.515,
+    "seamRatio": 1.057,
+    "block8Ratio": 0.996,
+    "alphaMin": 1.0
+   },
+   "after": {
+    "meanRgb": [
+     125.6,
+     126.6,
+     250.5
+    ],
+    "lumMean": 0.657,
+    "lumStd": 0.045,
+    "satMean": 0.515,
+    "seamRatio": 1.122,
+    "block8Ratio": 1.014,
+    "alphaMin": 1.0
+   }
+  }
+ ]
+}

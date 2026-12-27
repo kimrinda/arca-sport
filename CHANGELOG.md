@@ -2,6 +2,49 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.10.0] - 2026-12-28
+
+Natural elements audit and fix batch, from desktop playtest feedback
+that cliffs, soil, and other surfaces read like blocky game textures,
+especially grass and trees.
+
+### Changed
+
+- One seamless photographic nature pack now carries grass, forest
+  floor, dirt, scree, cliff, concrete, asphalt, shoulder, grass dirt,
+  rock, bark, and shore sand. Tile seams, codec block grain on smooth
+  soil, orange cliff, and neon grass registers are graded out at the
+  file level, with aggregate micro grain and a saturation ceiling in
+  the ground shader. Superseded texture generations are deleted.
+- Terrain, shoulder apron, and retaining walls carry road distance,
+  moisture, baked shade, and layer bias into the ground blend, so
+  shoulder, drainage, talus, and moisture registers reach the largest
+  surfaces instead of only the authored corridor. Retaining walls gain
+  a talus toe, battered face, broken top edge, and cap. The road ribbon
+  samples physical metre tiles instead of a mirrored strip photograph.
+- Grass blades are bent ribbons with dirt roots, olive mids, and straw
+  tips, planted denser at the verge with far bunch clumps instead of
+  alpha cross cards. Shrubs and coffee sample photographic leaf
+  clusters instead of painted ellipse leaves. Branch crowns use smaller
+  tapered cards, fitted impostor silhouettes with sky holes, correct
+  card tip wind, and nearest chunk level of detail so roadside trees
+  never render as far blobs. Medium vegetation density now scales
+  below High instead of above it.
+- Foliage cutouts are alpha bled and desaturated, green emissive is
+  removed, and pine, palm, and shrub alpha join the critical load set.
+  The branch and ground grass layers share one leaf atlas upload.
+- Dist falls from about 93.3 MB to 86.1 MB and texture residency
+  ceiling from about 0.80 GB to 0.62 GB. First load critical estimate
+  falls slightly despite the larger critical foliage set.
+
+### Known limits
+
+- Natural element feel, frame rate, startup, drift, cockpit, and audio
+  still need desktop playtest on real hardware. Texture proof sheets
+  and harness metrics are not a claim of matching any reference game.
+  Grass coverage is still corridor based rather than a full planting
+  mask field, and far crowns still read as layered cards up close.
+
 ## [0.9.0] - 2026-12-28
 
 Scenery audit and fix batch, from desktop playtest feedback that the

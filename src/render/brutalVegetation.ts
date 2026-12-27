@@ -18,27 +18,21 @@ export interface BrutalBarkTextureSet {
   map: THREE.Texture;
 }
 
-// Production vegetation layer v4 for the two hero corridors:
+// Production vegetation layer for the two hero corridors:
 // coffee (fraction 0.375 to 0.4805) and garage/spawn (0.98 to 0.06).
 //
-// Original procedural geometry only. No external assets. Foliage mass is
-// built from oriented leaf cluster alpha cards with real transparent sky
-// holes, never solid lobe shells: the v3 icosphere shrub and canopy
-// volumes read as lime faceted rocks in the hero frame and are gone.
-// Card textures are original canvas painters in this file (four spray
-// variants per atlas quadrant set, stems painted in, muted olive palette
-// with no channel above 1). Grass field v5: the foreground is real
-// blade clump geometry, never alpha cross cards. The v4 cross cards
-// (2 planes, dense painted roots, straight bottom edge) plus the
-// authored groundcover discs scaled 3 to 5 m wide in world.ts read as
-// tall lime blades over rectangular mats with black sides in the
-// coffee foreground. Blades carry dirt olive root to muted olive or
-// straw tip vertex colour, so there is no alpha fringe, no card edge
-// and no lime channel. The caller grassTexture slot (CC0 photographic
-// grass alpha, docs/LICENSES.md grass_medium_01 and 02) is used only
-// for sparse far cards past 13 m lateral, UV cropped to the sparse
-// blade tops so its near solid base rows never form a mat. The flat
-// leafTexture slot stays ignored: it is a dark canopy albedo.
+// Foliage mass is oriented leaf cluster alpha cards with real sky
+// holes, never solid lobe shells. Shrub and coffee cards sample the
+// photographic CC0 leaf cluster atlas (desktop-v3 vegetation pack,
+// provenance in its manifest.json); the painted canvas leaf atlas
+// they used before drew flat ellipse leaves that read as pixel
+// leaves at chase distance. Grass is bent blade ribbon clumps near
+// and far, never alpha cross cards: no card rectangle, no alpha
+// fringe, no lime channel. Blades carry dirt root through olive mid
+// to desaturated or straw tip vertex colour, plant denser and
+// smaller near the verge, and widen into bunch stand-ins past 13 m
+// lateral. The caller grassTexture and leafTexture slots stay
+// ignored; pass textures.atlas to share the branch atlas upload.
 //
 // Everything is instanced and chunked by world XZ cell per kind, so
 // frustum culling actually cuts submitted triangles away from the
@@ -70,7 +64,7 @@ export interface BrutalBarkTextureSet {
 // Density is capped per quality inside this module, so a caller that
 // passes an explicit High density and leaves Medium undefined can no
 // longer make Medium cost more than High (the v3 Medium bug: 0.62
-// default against 0.42 explicit High). Caps: low 0.16, medium 0.30,
+// default against 0.42 explicit High). Caps: low 0.12, medium 0.24,
 // high 0.45, ultra 0.78. Alpha cards are cutout, not blended, so
 // overdraw is bounded by card area times alpha coverage. Cards do not
 // receive shadows, thin cards acne badly under a 4096 shadow map and
@@ -88,6 +82,11 @@ export interface BrutalVegetationTextures {
   shrub?: THREE.Texture;
   /** Existing canopy leaf texture, used as speckle on solid volumes. */
   canopy?: THREE.Texture;
+  /** Photographic leaf cluster atlas, desktop-v3 vegetation pack.
+   * Pass the same texture instance branchVegetation loads so the
+   * 2048 atlas uploads once. When absent this module loads it from
+   * leafAtlasUrl, which is a second GPU copy until the caller shares. */
+  atlas?: THREE.Texture;
   /** Fern alpha card. Falls back to shrub, then a procedural painter. */
   fern?: THREE.Texture;
   /** Bark surface set or plain texture for branch and log cylinders. */
@@ -138,6 +137,8 @@ export interface BrutalVegetationOptions {
   matchGateTerrain?: boolean;
   /** Sector toggles. Density concentrates in enabled sectors. */
   sectors?: { coffee?: boolean; garage?: boolean };
+  /** Atlas URL when textures.atlas is not passed. */
+  leafAtlasUrl?: string;
 }
 
 export interface BrutalVegetationKindStats {
@@ -268,23 +269,26 @@ interface PartArrays {
   nor: number[];
   col: number[];
   uv: number[];
+  /** Growth weight base 0 to tip 1 for wind, independent of uv. */
+  cv: number[];
   idx: number[];
 }
 
 function newParts(): PartArrays {
-  return { pos: [], nor: [], col: [], uv: [], idx: [] };
+  return { pos: [], nor: [], col: [], uv: [], cv: [], idx: [] };
 }
 
 function pushVert(
   p: PartArrays,
   x: number, y: number, z: number,
   nx: number, ny: number, nz: number,
-  c: RGB, u: number, v: number
+  c: RGB, u: number, v: number, cv?: number
 ): number {
   p.pos.push(x, y, z);
   p.nor.push(nx, ny, nz);
   p.col.push(c[0], c[1], c[2]);
   p.uv.push(u, v);
+  p.cv.push(cv ?? clamp(v, 0, 1));
   return p.pos.length / 3 - 1;
 }
 
@@ -294,6 +298,7 @@ function partsToGeometry(p: PartArrays): THREE.BufferGeometry {
   geo.setAttribute("normal", new THREE.Float32BufferAttribute(p.nor, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(p.col, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(p.uv, 2));
+  geo.setAttribute("cardV", new THREE.Float32BufferAttribute(p.cv, 1));
   geo.setIndex(p.idx);
   return geo;
 }
@@ -322,42 +327,46 @@ function crossCardGeo(
     const rootC: RGB = [root[0] * shade, root[1] * shade, root[2] * shade];
     const tipC: RGB = [tip[0] * shade, tip[1] * shade, tip[2] * shade];
     const tipY = hang ? -1 : 1;
-    const a = pushVert(p, -dx, 0, -dz, 0, 1, 0, rootC, 0, vRoot);
-    const b = pushVert(p, dx, 0, dz, 0, 1, 0, rootC, 1, vRoot);
-    const c = pushVert(p, -dx * topWidth, tipY, -dz * topWidth, 0, 1, 0, tipC, 0, vTip);
-    const d = pushVert(p, dx * topWidth, tipY, dz * topWidth, 0, 1, 0, tipC, 1, vTip);
+    const a = pushVert(p, -dx, 0, -dz, 0, 1, 0, rootC, 0, vRoot, 0);
+    const b = pushVert(p, dx, 0, dz, 0, 1, 0, rootC, 1, vRoot, 0);
+    const c = pushVert(p, -dx * topWidth, tipY, -dz * topWidth, 0, 1, 0, tipC, 0, vTip, 1);
+    const d = pushVert(p, dx * topWidth, tipY, dz * topWidth, 0, 1, 0, tipC, 1, vTip, 1);
     p.idx.push(a, b, c, b, d, c);
   }
   return partsToGeometry(p);
 }
 
 /**
- * Grass blade clump, unit footprint about 1.1 wide and 1 tall, origin
- * at the root plane. Five to seven irregular sub tufts with real gaps
- * between them, each blade one tapered triangle leaning outward, root
- * dirt olive to muted olive or straw tip. No alpha texture, so no
- * card rectangle, no black card side and no fringe at any distance.
- * A low skirt ring of outward leaning blades feathers the footprint
- * edge into the ground splat instead of ending at a ruled border.
- * One triangle per blade keeps the field affordable instanced: the
- * silhouette and colour gradient carry the read at chase distance,
- * and per instance rotation, nonuniform scale and biome tint break
- * repetition between the two variants.
+ * Grass blade clump, unit footprint about 0.95 wide and 1 tall, origin
+ * at the root plane. Six to eight irregular sub tufts with real gaps
+ * between them. Each blade is a bent two triangle ribbon: root pair,
+ * a mid edge vertex pushed along the lean, and the tip, so the blade
+ * arcs and tapers instead of standing as one straight fat triangle.
+ * The old single triangle blade was 3 to 12 cm wide at instance scale
+ * with ruler straight edges, the exact spike read that made the verge
+ * look like blocky game grass. Blade half width here is 0.005 to
+ * 0.010 unit, about 1 to 2 cm full width at the new smaller instance
+ * scale, and clumps plant denser and smaller so coverage comes from
+ * count, not from giant tufts. Colour runs dirt root through olive
+ * mid to a desaturated tip, dry blades straw, rare seed heads pale.
+ * No alpha texture, so no card rectangle and no fringe. A low skirt
+ * ring of outward leaning blades feathers the footprint edge into
+ * the ground splat instead of ending at a ruled border.
  */
 function grassClumpGeo(seed: number, bladeCount: number): THREE.BufferGeometry {
   const rng = mulberry(seed);
   const p = newParts();
   const tufts: Array<{ x: number; z: number; w: number }> = [
-    { x: 0, z: 0, w: 1.25 }
+    { x: 0, z: 0, w: 1.2 }
   ];
-  const ringTufts = 5 + Math.floor(rng() * 2);
+  const ringTufts = 5 + Math.floor(rng() * 3);
   let angle = rng() * Math.PI * 2;
   for (let i = 0; i < ringTufts; i++) {
     angle += (Math.PI * 2 / ringTufts) * (0.55 + rng() * 0.9);
-    const r = 0.26 + rng() * 0.24;
+    const r = 0.20 + rng() * 0.22;
     tufts.push({
       x: Math.cos(angle) * r, z: Math.sin(angle) * r,
-      w: 0.65 + rng() * 0.6
+      w: 0.6 + rng() * 0.6
     });
   }
   const totalWeight = tufts.reduce((sum, t) => sum + t.w, 0);
@@ -371,38 +380,52 @@ function grassClumpGeo(seed: number, bladeCount: number): THREE.BufferGeometry {
   };
   for (let i = 0; i < bladeCount; i++) {
     const tuft = pickTuft();
-    const skirt = rng() < 0.20;
-    const bx = tuft.x + (rng() + rng() - 1) * 0.10;
-    const bz = tuft.z + (rng() + rng() - 1) * 0.10;
+    const skirt = rng() < 0.22;
+    const bx = tuft.x + (rng() + rng() - 1) * 0.09;
+    const bz = tuft.z + (rng() + rng() - 1) * 0.09;
     const outAngle = Math.atan2(bz, bx) + (rng() - 0.5) * 1.5;
     const leanAngle = skirt ? outAngle : rng() * Math.PI * 2;
     const height = skirt
-      ? 0.30 + rng() * 0.24
-      : 0.52 + Math.pow(rng(), 1.4) * 0.52;
-    const lean = skirt ? 0.34 + rng() * 0.34 : 0.08 + rng() * 0.30;
-    const width = 0.013 + rng() * 0.014;
-    const sideAngle = rng() * Math.PI;
+      ? 0.26 + rng() * 0.22
+      : 0.55 + Math.pow(rng(), 1.35) * 0.50;
+    const lean = skirt ? 0.38 + rng() * 0.36 : 0.10 + rng() * 0.34;
+    const width = 0.005 + rng() * 0.005;
+    const sideAngle = leanAngle + Math.PI / 2 + (rng() - 0.5) * 1.1;
     const sx = Math.cos(sideAngle) * width;
     const sz = Math.sin(sideAngle) * width;
-    const tipX = bx + Math.cos(leanAngle) * lean * height;
-    const tipZ = bz + Math.sin(leanAngle) * lean * height;
+    const lx = Math.cos(leanAngle);
+    const lz = Math.sin(leanAngle);
+    // Mid vertex at 55 percent height, already carried along the lean
+    // arc, on one edge only: two triangles, bent silhouette, width
+    // tapering root to mid to tip.
+    const midT = 0.55;
+    const midX = bx + lx * lean * height * midT * midT + sx * 0.55;
+    const midZ = bz + lz * lean * height * midT * midT + sz * 0.55;
+    const midY = height * midT * (1 - lean * lean * 0.18);
+    const tipX = bx + lx * lean * height;
+    const tipZ = bz + lz * lean * height;
     const tipY = height * (1 - lean * lean * 0.35);
-    const dry = rng() < 0.24;
-    const seedHead = rng() < 0.045;
-    const tone = 0.82 + rng() * 0.38;
+    const dry = rng() < 0.26;
+    const seedHead = rng() < 0.035;
+    const tone = 0.80 + rng() * 0.40;
+    const hue = (rng() - 0.5) * 0.03;
     const rootC: RGB = [
-      0.052 * tone, 0.072 * tone, 0.034 * tone
+      (0.045 + hue) * tone, 0.058 * tone, 0.030 * tone
     ];
+    const midC: RGB = dry
+      ? [0.20 * tone, 0.19 * tone, 0.10 * tone]
+      : [(0.085 + hue) * tone, 0.145 * tone, 0.062 * tone];
     let tipC: RGB = dry
-      ? [0.30 * tone, 0.28 * tone, 0.15 * tone]
-      : [0.150 * tone, 0.225 * tone, 0.110 * tone];
-    if (seedHead) tipC = [0.36 * tone, 0.31 * tone, 0.17 * tone];
-    const nx = Math.cos(leanAngle) * 0.45;
-    const nz = Math.sin(leanAngle) * 0.45;
-    const a = pushVert(p, bx - sx, -0.02, bz - sz, nx, 0.89, nz, rootC, 0, 0);
-    const b = pushVert(p, bx + sx, -0.02, bz + sz, nx, 0.89, nz, rootC, 1, 0);
-    const c = pushVert(p, tipX, tipY, tipZ, nx, 0.89, nz, tipC, 0.5, 1);
-    p.idx.push(a, b, c);
+      ? [0.34 * tone, 0.30 * tone, 0.16 * tone]
+      : [(0.16 + hue) * tone, 0.24 * tone, 0.115 * tone];
+    if (seedHead) tipC = [0.40 * tone, 0.34 * tone, 0.19 * tone];
+    const nx = lx * 0.45;
+    const nz = lz * 0.45;
+    const a = pushVert(p, bx - sx, -0.03, bz - sz, nx, 0.89, nz, rootC, 0, 0, 0);
+    const b = pushVert(p, bx + sx, -0.03, bz + sz, nx, 0.89, nz, rootC, 1, 0, 0);
+    const m = pushVert(p, midX, midY, midZ, nx, 0.89, nz, midC, 0.72, midT, midT);
+    const c = pushVert(p, tipX, tipY, tipZ, nx, 0.89, nz, tipC, 0.5, 1, 1);
+    p.idx.push(a, b, m, a, m, c);
   }
   return partsToGeometry(p);
 }
@@ -413,8 +436,8 @@ function frondGeo(seed: number): THREE.BufferGeometry {
   const p = newParts();
   const fronds = 7;
   // Linear space greens, matched to the map multiplied card layers.
-  const root: RGB = [0.05, 0.11, 0.045];
-  const tip: RGB = [0.18, 0.30, 0.16];
+  const root: RGB = [0.045, 0.09, 0.04];
+  const tip: RGB = [0.145, 0.235, 0.125];
   for (let i = 0; i < fronds; i++) {
     const az = (i / fronds) * Math.PI * 2 + rng() * 0.5;
     const dirX = Math.cos(az);
@@ -482,9 +505,12 @@ interface ClusterPalette {
    * painted twig patch of the leaf atlas so stems read through holes. */
   stemsFrom?: [number, number, number];
   groundBase?: number;
-  /** Berry octahedra on the lobe shell, UV pinned to the berry patch
-   * painted in the coffee atlas corner. Coffee rows only. */
+  /** Berry octahedra on the lobe shell, UV pinned to the sentinel
+   * texel the cluster shader paints from vertex colour. */
   berriesPerLobe?: number;
+  /** Photographic atlas tile indices, desktop-v3 vegetation atlas
+   * 4 by 4 grid. Shrub tiles 5 and 14, coffee tiles 4 and 12. */
+  tiles: [number, number];
 }
 
 /**
@@ -535,15 +561,15 @@ function leafClusterGeo(
         const cz = lobe.z + dz * lobe.r * shell;
         const r = 0.026 + rng() * 0.016;
         const ripe = rng() < 0.68;
-        const col: RGB = ripe ? [1.05, 0.95, 0.9] : [0.42, 0.78, 0.36];
-        const top = pushVert(p, cx, cy + r * 1.15, cz, 0, 1, 0, col, 0.99, 0.01);
-        const bottom = pushVert(p, cx, cy - r * 1.15, cz, 0, -1, 0, col, 0.99, 0.01);
+        const col: RGB = ripe ? [0.42, 0.07, 0.05] : [0.13, 0.24, 0.07];
+        const top = pushVert(p, cx, cy + r * 1.15, cz, 0, 1, 0, col, 0.999, 0.001);
+        const bottom = pushVert(p, cx, cy - r * 1.15, cz, 0, -1, 0, col, 0.999, 0.001);
         const ring: number[] = [];
         for (let k = 0; k < 3; k++) {
           const a = (k / 3) * Math.PI * 2 + rng() * 0.4;
           ring.push(pushVert(p,
             cx + Math.cos(a) * r, cy, cz + Math.sin(a) * r,
-            Math.cos(a), 0.25, Math.sin(a), col, 0.99, 0.01));
+            Math.cos(a), 0.25, Math.sin(a), col, 0.999, 0.001));
         }
         for (let k = 0; k < 3; k++) {
           const j = (k + 1) % 3;
@@ -595,15 +621,18 @@ function leafClusterGeo(
       const hue = (rng() - 0.5) * 0.07;
       c = [c[0] + hue, c[1], Math.max(0.02, c[2] - hue * 0.6)];
       const rootC: RGB = [c[0] * 0.70, c[1] * 0.73, c[2] * 0.70];
-      // Atlas quadrant, inset so mips never bleed a neighbour variant.
-      const quad = Math.floor(rng() * 4);
-      const qu = (quad % 2) * 0.5;
-      const qv = Math.floor(quad / 2) * 0.5;
+      // Photographic atlas tile, inset by the faded margin band so
+      // mips never bleed a neighbour tile. The painted canvas atlas
+      // this replaces drew flat ellipse leaves with a vein line,
+      // which read as pixel leaves at chase distance.
+      const tile = palette.tiles[Math.floor(rng() * palette.tiles.length)];
+      const qu = (tile % 4) * 0.25;
+      const qv = 1 - (Math.floor(tile / 4) + 1) * 0.25;
       const flip = rng() < 0.5;
-      const u0 = qu + (flip ? 0.472 : 0.028);
-      const u1 = qu + (flip ? 0.028 : 0.472);
-      const v0 = qv + 0.028;
-      const v1 = qv + 0.472;
+      const u0 = qu + (flip ? 0.238 : 0.012);
+      const u1 = qu + (flip ? 0.012 : 0.238);
+      const v0 = qv + 0.012;
+      const v1 = qv + 0.238;
       // Tapered quad, tip pulled back along the normal and root row
       // narrower, so the silhouette breaks without a bent mid row.
       // Two triangles per card is the overdraw and triangle budget.
@@ -611,13 +640,13 @@ function leafClusterGeo(
       const bend = size * (0.08 + rng() * 0.16);
       const tipC: RGB = [
         Math.min(1, c[0] * 1.10), Math.min(1, c[1] * 1.08), c[2]];
-      const rows: Array<[number, number, number, RGB, number]> = [
-        // along growth, half width factor, normal offset, colour, v
-        [-0.42, 0.70, 0, rootC, v0],
-        [0.58, 0.86, bend, tipC, v1]
+      const rows: Array<[number, number, number, RGB, number, number]> = [
+        // along growth, half width factor, normal offset, colour, v, cardV
+        [-0.42, 0.46, 0, rootC, v0, 0],
+        [0.58, 0.72, bend, tipC, v1, 1]
       ];
       const verts: number[] = [];
-      for (const [along, widthF, nOff, col, v] of rows) {
+      for (const [along, widthF, nOff, col, v, cv] of rows) {
         const center = new THREE.Vector3(cx, cy, cz)
           .addScaledVector(growth, along * size)
           .addScaledVector(normal, nOff);
@@ -626,7 +655,7 @@ function leafClusterGeo(
             .addScaledVector(right, sideSign * halfW * widthF);
           verts.push(pushVert(p, pos.x, pos.y, pos.z,
             shadeNormal.x, shadeNormal.y, shadeNormal.z,
-            col, sideSign < 0 ? u0 : u1, v));
+            col, sideSign < 0 ? u0 : u1, v, cv));
         }
       }
       p.idx.push(verts[0], verts[1], verts[2], verts[1], verts[3], verts[2]);
@@ -635,8 +664,10 @@ function leafClusterGeo(
   return partsToGeometry(p);
 }
 
-/** Thin woody stem, UV pinned to the twig brown patch painted at the
- * leaf atlas corner, vertex colour near white so the patch carries it. */
+/** Thin woody stem, UV pinned to the sentinel texel at the atlas
+ * corner. The cluster shader forces alpha and vertex colour there,
+ * so stems stay opaque brown over the photographic leaf atlas,
+ * which has no painted twig patch. */
 function stemBetween(
   p: PartArrays,
   a: THREE.Vector3,
@@ -661,7 +692,7 @@ function stemBetween(
       verts.push(pushVert(p,
         center.x + nx * radius, center.y + ny * radius,
         center.z + nz * radius,
-        nx, ny, nz, [0.92, 0.88, 0.84], 0.99, 0.99));
+        nx, ny, nz, [0.16, 0.12, 0.09], 0.999, 0.999));
     }
     rings.push(verts);
   }
@@ -842,7 +873,7 @@ function logGeo(seed: number): THREE.BufferGeometry {
 function litterGeo(seed: number): THREE.BufferGeometry {
   const rng = mulberry(seed);
   const p = newParts();
-  const rim = 9;
+  const rim = 7;
   // Near white tints: the speckle map carries the leaf color.
   const center = pushVert(p, 0, 0.012, 0, 0, 1, 0, [0.60, 0.54, 0.46], 0.5, 0.5);
   const verts: number[] = [];
@@ -888,41 +919,11 @@ function canvasTexture(
   return texture;
 }
 
-function paintGrass(ctx: CanvasRenderingContext2D, rng: () => number): void {
-  // Sparse original fallback for the far grass cards only, used when
-  // the caller passes no photographic CC0 grass alpha. The geometry
-  // UV crops to v 0.42 to 1, so roots painted here stay below ground
-  // and only separated blade tops show. Muted olive and straw, green
-  // never more than about 1.5 times red: no lime.
-  const size = 256;
-  ctx.clearRect(0, 0, size, size);
-  for (let i = 0; i < 340; i++) {
-    const rootX = size * (0.04 + rng() * 0.92);
-    const height = size * (0.55 + rng() * 0.44);
-    const lean = (rootX - size / 2) * 0.30 + (rng() - 0.5) * 54;
-    const width = 1.1 + rng() * 1.5;
-    const dry = rng() < 0.26;
-    const lit = rng();
-    const r = Math.round(dry ? 112 + lit * 30 : 62 + lit * 34);
-    const g = Math.round(dry ? 104 + lit * 26 : 88 + lit * 34);
-    const b = Math.round(dry ? 62 + lit * 20 : 44 + lit * 22);
-    ctx.fillStyle = `rgb(${r},${g},${b})`;
-    ctx.beginPath();
-    ctx.moveTo(rootX - width, size);
-    ctx.quadraticCurveTo(rootX - width * 0.4 + lean * 0.4, size - height * 0.6,
-      rootX + lean, size - height);
-    ctx.quadraticCurveTo(rootX + width * 0.4 + lean * 0.4, size - height * 0.6,
-      rootX + width, size);
-    ctx.closePath();
-    ctx.fill();
-  }
-}
-
 function paintFern(ctx: CanvasRenderingContext2D, rng: () => number): void {
   const size = 256;
   ctx.clearRect(0, 0, size, size);
-  for (let frond = 0; frond < 11; frond++) {
-    const spread = (frond / 10 - 0.5) * 2;
+  for (let frond = 0; frond < 13; frond++) {
+    const spread = (frond / 12 - 0.5) * 2;
     const tipX = size / 2 + spread * size * 0.46;
     const tipY = size * (0.30 + Math.abs(spread) * 0.34) + rng() * 18;
     const midX = size / 2 + spread * size * 0.20;
@@ -933,11 +934,11 @@ function paintFern(ctx: CanvasRenderingContext2D, rng: () => number): void {
       const y = (1 - t) * (1 - t) * size + 2 * (1 - t) * t * midY + t * t * tipY;
       const leafLen = (1 - t * 0.78) * size * 0.13;
       const lit = 0.3 + t * 0.55 + rng() * 0.15;
-      const r = Math.round(40 + lit * 38);
-      const g = Math.round(68 + lit * 48);
-      const b = Math.round(36 + lit * 26);
+      const r = Math.round(44 + lit * 34);
+      const g = Math.round(62 + lit * 40);
+      const b = Math.round(40 + lit * 26);
       ctx.strokeStyle = `rgb(${r},${g},${b})`;
-      ctx.lineWidth = 3.4 - t * 1.8;
+      ctx.lineWidth = 2.3 - t * 1.2;
       for (const dir of [-1, 1]) {
         ctx.beginPath();
         ctx.moveTo(x, y);
@@ -949,129 +950,6 @@ function paintFern(ctx: CanvasRenderingContext2D, rng: () => number): void {
       }
     }
   }
-}
-
-/**
- * Four variant leaf spray atlas, transparent background, real sky holes.
- * Each quadrant fans branchlet stems from its base and hangs pointed
- * leaves along them, dark interior first, muted lit leaves last. The
- * coffee variant is darker and glossier with sparse red berries. A twig
- * brown patch sits in the top right corner for stem geometry UVs.
- * Palette rule: olive, warm, no lime. Green never runs more than about
- * 1.45 times red in the lit leaves.
- */
-function paintLeafAtlas(coffee: boolean) {
-  return (ctx: CanvasRenderingContext2D, rng: () => number): void => {
-    const size = 512;
-    const quad = size / 2;
-    ctx.clearRect(0, 0, size, size);
-    const deep: Array<[number, number, number]> = coffee
-      ? [[36, 60, 38], [44, 72, 42]]
-      : [[50, 72, 40], [58, 82, 44]];
-    const mid: Array<[number, number, number]> = coffee
-      ? [[52, 86, 48], [62, 98, 54]]
-      : [[72, 100, 52], [82, 110, 58]];
-    const lit: Array<[number, number, number]> = coffee
-      ? [[80, 114, 62], [94, 126, 68]]
-      : [[102, 130, 68], [118, 140, 76], [128, 142, 82]];
-    const pick = (arr: Array<[number, number, number]>) =>
-      arr[Math.floor(rng() * arr.length)];
-    for (let q = 0; q < 4; q++) {
-      const ox = (q % 2) * quad;
-      const oy = Math.floor(q / 2) * quad;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(ox + 7, oy + 7, quad - 14, quad - 14);
-      ctx.clip();
-      ctx.translate(ox, oy);
-      // Branchlet stems fanning from the base.
-      const stems: Array<{ x: number; y: number; ang: number; len: number }> = [];
-      const stemCount = 10;
-      for (let i = 0; i < stemCount; i++) {
-        const frac = i / (stemCount - 1) - 0.5;
-        const ang = frac * 1.7 + (rng() - 0.5) * 0.22;
-        const len = quad * (0.86 - Math.abs(frac) * 0.34) * (0.9 + rng() * 0.18);
-        stems.push({ x: quad / 2, y: quad * 0.97, ang, len });
-        ctx.strokeStyle = coffee ? "rgb(74,58,42)" : "rgb(88,68,48)";
-        ctx.lineWidth = 3.2;
-        ctx.beginPath();
-        ctx.moveTo(quad / 2, quad * 0.97);
-        ctx.quadraticCurveTo(
-          quad / 2 + Math.sin(ang) * len * 0.5,
-          quad * 0.97 - Math.cos(ang) * len * 0.55,
-          quad / 2 + Math.sin(ang) * len,
-          quad * 0.97 - Math.cos(ang) * len);
-        ctx.stroke();
-      }
-      // Leaves dark to lit, seated along stems with scatter jitter so
-      // coverage lands near half the card and holes stay open.
-      const layers: Array<[Array<[number, number, number]>, number]> = [
-        [deep, 240], [mid, 260], [lit, 190]
-      ];
-      for (const [palette, count] of layers) {
-        for (let i = 0; i < count; i++) {
-          const stem = stems[Math.floor(rng() * stems.length)];
-          const t = Math.pow(rng(), 0.8);
-          const spread = (rng() - 0.5) * quad * (0.10 + t * 0.30);
-          const x = stem.x + Math.sin(stem.ang) * stem.len * t +
-            Math.cos(stem.ang) * spread;
-          const y = stem.y - Math.cos(stem.ang) * stem.len * t +
-            Math.sin(stem.ang) * spread;
-          const leafLen = (coffee ? 15 : 13) + rng() * 13;
-          const leafWid = leafLen * (0.36 + rng() * 0.14);
-          const ang = stem.ang + (rng() - 0.5) * 1.9;
-          const col = pick(palette);
-          const jitter = 0.86 + rng() * 0.28;
-          ctx.fillStyle = `rgb(${Math.round(col[0] * jitter)},` +
-            `${Math.round(col[1] * jitter)},${Math.round(col[2] * jitter)})`;
-          ctx.save();
-          ctx.translate(x, y);
-          ctx.rotate(ang);
-          ctx.beginPath();
-          ctx.moveTo(0, -leafLen / 2);
-          ctx.quadraticCurveTo(leafWid / 2, -leafLen * 0.12, 0, leafLen / 2);
-          ctx.quadraticCurveTo(-leafWid / 2, -leafLen * 0.12, 0, -leafLen / 2);
-          ctx.fill();
-          ctx.strokeStyle = "rgba(30,44,26,0.35)";
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(0, -leafLen / 2);
-          ctx.lineTo(0, leafLen / 2);
-          ctx.stroke();
-          ctx.restore();
-        }
-      }
-      if (coffee) {
-        for (let i = 0; i < 30; i++) {
-          const stem = stems[Math.floor(rng() * stems.length)];
-          const t = 0.35 + rng() * 0.6;
-          const x = stem.x + Math.sin(stem.ang) * stem.len * t +
-            (rng() - 0.5) * 34;
-          const y = stem.y - Math.cos(stem.ang) * stem.len * t +
-            (rng() - 0.5) * 34;
-          ctx.fillStyle = rng() < 0.3 ? "rgb(96,120,52)" : "rgb(158,54,44)";
-          ctx.beginPath();
-          ctx.arc(x, y, 2.4 + rng() * 1.8, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      ctx.restore();
-    }
-    if (coffee) {
-      // Berry patch for berry octahedra UVs, canvas bottom right maps
-      // to uv near (1, 0), outside every card quadrant inset.
-      ctx.fillStyle = "rgb(146,48,40)";
-      ctx.fillRect(size - 16, size - 16, 16, 16);
-      ctx.fillStyle = "rgb(178,70,52)";
-      ctx.fillRect(size - 13, size - 13, 6, 5);
-    }
-    // Twig patch for stem UVs, canvas top right maps to uv near (1, 1).
-    ctx.fillStyle = "rgb(94,72,50)";
-    ctx.fillRect(size - 16, 0, 16, 16);
-    ctx.fillStyle = "rgb(74,56,40)";
-    ctx.fillRect(size - 16, 5, 16, 2);
-    ctx.fillRect(size - 16, 11, 16, 2);
-  };
 }
 
 function paintLitter(ctx: CanvasRenderingContext2D, rng: () => number): void {
@@ -1212,8 +1090,8 @@ interface Candidate {
 // cap wins over a caller density whenever quality is named: Medium must
 // drop materially below High in instances, triangles and overdraw.
 const QUALITY_DENSITY_CAP: Record<string, number> = {
-  low: 0.16,
-  medium: 0.30,
+  low: 0.12,
+  medium: 0.24,
   high: 0.45,
   ultra: 0.78
 };
@@ -1495,12 +1373,15 @@ export function buildBrutalVegetation(
       (rng() - 0.5) * 0.10, (rng() - 0.5) * 0.10));
   };
   scatter({
-    target: 8200,
+    // Denser, smaller clumps: coverage from count near the verge,
+    // where the chase camera actually resolves blades, not from
+    // metre wide tufts spread thin to 42 m.
+    target: 13200,
     sectorWeights: { coffee: 0.62, garage: 0.38 },
     sideWeights: { coffee: [0.46, 0.54], garage: [0.52, 0.48] },
     bands: {
-      coffee: [[vergeMin, 9.6, 0.44], [9.6, 19, 0.34], [19, 42, 0.22]],
-      garage: [[vergeMin, 9.6, 0.50], [9.6, 17, 0.34], [17, 27, 0.16]]
+      coffee: [[vergeMin, 9.6, 0.54], [9.6, 19, 0.33], [19, 34, 0.13]],
+      garage: [[vergeMin, 9.6, 0.58], [9.6, 17, 0.31], [17, 27, 0.11]]
     },
     bias: 1.35,
     salt: 11,
@@ -1522,24 +1403,26 @@ export function buildBrutalVegetation(
       const patch = groveNoise(c.x, c.z, 3.1);
       const near = dist < 9.6;
       const far = dist >= 19;
-      const w = (near ? 1.12 : far ? 1.55 : 1.32) + rng() * 0.62;
-      const h = (near ? 0.23 : far ? 0.35 : 0.29) +
+      const w = (near ? 0.68 : far ? 1.05 : 0.85) + rng() * 0.38;
+      const h = (near ? 0.20 : far ? 0.30 : 0.25) +
         rng() * (near ? 0.13 : 0.17) + patch * 0.05;
       const placement = makePlacement(c.x, c.y - 0.04, c.z,
         rng() * Math.PI * 2, w, h, w * (0.72 + rng() * 0.46),
         grassTint(c, rng, patch),
         (rng() - 0.5) * 0.07, (rng() - 0.5) * 0.07);
       (rng() < 0.5 ? grass : grassB).push(placement);
-      if (rng() < 0.42) emitGrassLitter(c, rng, w, patch);
+      if (rng() < 0.30) emitGrassLitter(c, rng, w, patch);
     }
   });
 
-  // Far grass cards: sparse photographic alpha past 13 m lateral,
-  // where blade triangles stop resolving. UV cropped to blade tops,
-  // root sunk below ground, tapered silhouette. Never in the
-  // foreground verge where the mat read lived.
+  // Far grass: wide flat blade clumps past 13 m lateral, standing
+  // in for whole bunches the way a coarse planting ring does. The
+  // photographic cross cards this replaces kept a rectangular card
+  // border and alpha fringe at exactly the distance where the eye
+  // reads texture, and paid their own chunk draws. Clumps merge
+  // into the Grass kind, same material, no texture, no fringe.
   scatter({
-    target: 2600,
+    target: 1500,
     sectorWeights: { coffee: 0.64, garage: 0.36 },
     sideWeights: { coffee: [0.48, 0.52], garage: [0.52, 0.48] },
     bands: {
@@ -1556,11 +1439,11 @@ export function buildBrutalVegetation(
     },
     emit: (c, rng) => {
       const patch = groveNoise(c.x, c.z, 4.6);
-      const w = 1.0 + rng() * 0.65;
-      grassFar.push(makePlacement(c.x, c.y - 0.10, c.z,
-        rng() * Math.PI * 2, w, 0.30 + rng() * 0.22, w,
+      const w = 1.45 + rng() * 0.75;
+      grassFar.push(makePlacement(c.x, c.y - 0.05, c.z,
+        rng() * Math.PI * 2, w, 0.32 + rng() * 0.20, w * (0.75 + rng() * 0.4),
         grassTint(c, rng, patch)));
-      if (rng() < 0.28) emitGrassLitter(c, rng, w, patch);
+      if (rng() < 0.22) emitGrassLitter(c, rng, w * 0.7, patch);
     }
   });
 
@@ -1729,14 +1612,26 @@ export function buildBrutalVegetation(
   // albedo. The flat grassTexture slot is the CC0 photographic grass
   // alpha (grass_medium_01 and 02, docs/LICENSES.md) and is used only
   // for the sparse far cards with cropped UV, never foreground.
-  const grassTex = tex.grass ?? options.grassTexture ??
-    own(canvasTexture(256, paintGrass, seed + 101, anisotropy));
+  // The caller grassTexture slot is retired: blade clumps near and
+  // far carry no texture, so the photographic grass alpha and its
+  // card border are out of the field entirely.
   const fernTex = tex.fern ?? tex.shrub ??
     own(canvasTexture(256, paintFern, seed + 202, anisotropy));
-  const leafTex = tex.canopy ??
-    own(canvasTexture(512, paintLeafAtlas(false), seed + 303, anisotropy));
-  const coffeeTex = own(
-    canvasTexture(512, paintLeafAtlas(true), seed + 707, anisotropy));
+  // Photographic cluster atlas for shrub and coffee. The painted
+  // canvas leaf atlas is retired from those kinds: flat ellipse
+  // leaves are the pixel leaf read. Caller should pass the shared
+  // branchVegetation atlas instance in textures.atlas.
+  let leafTex = tex.atlas ?? tex.canopy;
+  if (!leafTex && typeof document !== "undefined") {
+    leafTex = new THREE.TextureLoader().load(
+      options.leafAtlasUrl ??
+        "assets/desktop-v3/vegetation/leaf-cluster-atlas.webp");
+    leafTex.colorSpace = THREE.SRGBColorSpace;
+    leafTex.anisotropy = anisotropy;
+    leafTex.wrapS = leafTex.wrapT = THREE.ClampToEdgeWrapping;
+    own(leafTex);
+  }
+  const coffeeTex = leafTex;
   const litterTex = tex.litter ??
     own(canvasTexture(128, paintLitter, seed + 404, anisotropy));
   const barkTex = tex.bark
@@ -1759,7 +1654,10 @@ export function buildBrutalVegetation(
     flutter: number
   ): THREE.MeshStandardMaterial => {
     applyWindSway(material, windField, {
-      weight: mode === "hang" ? "hang" : "height",
+      // cardV growth weight on every geometry in this module, so
+      // blades and cards bend base to tip and atlas uv never leaks
+      // into the weight. Hang fringe keeps its droop weight.
+      weight: mode === "hang" ? "hang" : "cardV",
       baseHeight: 0.08,
       topHeight: topY,
       amp: strength * windStrength,
@@ -1782,14 +1680,14 @@ export function buildBrutalVegetation(
     const material = new THREE.MeshStandardMaterial({
       ...(map ? { map } : {}),
       alphaTest: map ? alphaTest : 0,
+      alphaToCoverage: true,
       side: THREE.DoubleSide,
       vertexColors: true,
       roughness: 0.97,
       metalness: 0,
-      envMapIntensity: 0.24
+      envMapIntensity: 0.20
     });
     material.color.setRGB(color[0], color[1], color[2]);
-    material.emissive.setRGB(0.006, 0.010, 0.005);
     return applyWind(material, strength, topY, mode, flutter);
   };
 
@@ -1807,15 +1705,37 @@ export function buildBrutalVegetation(
     // volume normals.
     const material = new THREE.MeshStandardMaterial({
       ...(map ? { map } : {}),
-      alphaTest: map ? 0.46 : 0,
+      alphaTest: map ? 0.38 : 0,
+      alphaToCoverage: true,
       side: THREE.DoubleSide,
       vertexColors: true,
       roughness,
       metalness: 0,
-      envMapIntensity: 0.30
+      envMapIntensity: 0.24
     });
     material.color.setRGB(color[0], color[1], color[2]);
-    material.emissive.setRGB(0.004, 0.007, 0.004);
+    // Sentinel texels: stem and berry geometry pins uv to the atlas
+    // corners, where the photographic atlas is transparent. Force
+    // opaque vertex colour there so stems and berries survive the
+    // alpha test over the photo tiles.
+    const previousCompile = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, renderer) => {
+      previousCompile.call(material, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        #ifdef USE_MAP
+          if (vMapUv.x > 0.99 && (vMapUv.y > 0.99 || vMapUv.y < 0.01)) {
+            diffuseColor.a = 1.0;
+            #ifdef USE_COLOR
+              diffuseColor.rgb = vColor;
+            #endif
+          }
+        #endif`);
+    };
+    const previousKey = material.customProgramCacheKey;
+    material.customProgramCacheKey = () =>
+      `${previousKey ? previousKey.call(material) : material.type}|cluster-sentinel`;
     return applyWind(material, strength, topY, "up", flutter);
   };
 
@@ -1827,13 +1747,10 @@ export function buildBrutalVegetation(
     vertexColors: true,
     roughness: 0.96,
     metalness: 0,
-    envMapIntensity: 0.22
-  }), 0.045, 1, "up", 0.010);
-  grassMaterial.color.setRGB(1.02, 1.0, 0.92);
-  grassMaterial.emissive.setRGB(0.004, 0.007, 0.004);
-  const grassFarMaterial = cardMaterial(
-    grassTex, [0.70, 0.78, 0.62], 0.48, 0.05, 1);
-  const fernMaterial = cardMaterial(fernTex, [0.76, 0.86, 0.72], 0.44, 0.07, 1);
+    envMapIntensity: 0.18
+  }), 0.060, 1, "up", 0.012);
+  grassMaterial.color.setRGB(0.96, 0.98, 0.92);
+  const fernMaterial = cardMaterial(fernTex, [0.72, 0.80, 0.68], 0.40, 0.07, 1);
   const fringeMaterial = cardMaterial(leafTex, [0.78, 0.87, 0.72], 0.42, 0.10, 1, "hang");
   const frondMaterial = applyWind(new THREE.MeshStandardMaterial({
     side: THREE.DoubleSide,
@@ -1843,9 +1760,9 @@ export function buildBrutalVegetation(
     envMapIntensity: 0.28
   }), 0.05, 1.1, "up", 0.008);
   frondMaterial.color.setRGB(0.90, 0.96, 0.86);
-  const shrubMaterial = clusterMaterial(leafTex, [0.80, 0.87, 0.74], 0.94, 0.026, 0.85, 0.006);
-  const coffeeMaterial = clusterMaterial(coffeeTex, [0.82, 0.89, 0.78], 0.58, 0.018, 0.8, 0.005);
-  const canopyMaterial = clusterMaterial(leafTex, [0.78, 0.85, 0.72], 0.94, 0.034, 1.15, 0.012);
+  const shrubMaterial = clusterMaterial(leafTex, [0.84, 0.89, 0.82], 0.94, 0.022, 0.85, 0.006);
+  const coffeeMaterial = clusterMaterial(coffeeTex, [0.82, 0.87, 0.80], 0.58, 0.016, 0.8, 0.005);
+  const canopyMaterial = clusterMaterial(leafTex, [0.82, 0.87, 0.80], 0.94, 0.030, 1.15, 0.012);
   const barkMaterial = new THREE.MeshStandardMaterial({
     ...(barkTex ? { map: barkTex } : {}),
     vertexColors: true,
@@ -1882,40 +1799,39 @@ export function buildBrutalVegetation(
   allMaterials.push(litterMaterial);
 
   // --- geometries -------------------------------------------------------------
-  const bladesPerClump = quality === "ultra" ? 56
-    : quality === "high" ? 48
-    : quality === "medium" ? 32 : 22;
-  const grassGeo = grassClumpGeo(seed + 1313, bladesPerClump - 4);
-  const grassGeoB = grassClumpGeo(seed + 1414, bladesPerClump + 4);
-  const grassFarGeo = crossCardGeo(
-    2, 0.58, [0.56, 0.58, 0.48], [0.92, 0.95, 0.82], false, [0.42, 1]);
+  const bladesPerClump = quality === "ultra" ? 28
+    : quality === "high" ? 21
+    : quality === "medium" ? 16 : 12;
+  const grassGeo = grassClumpGeo(seed + 1313, bladesPerClump - 2);
+  const grassGeoB = grassClumpGeo(seed + 1414, bladesPerClump + 2);
   const grassLitterGeo = litterGeo(seed + 1515);
-  const fernGeo = crossCardGeo(2, 0.78, [0.46, 0.54, 0.42], [0.80, 0.89, 0.72]);
+  const fernGeo = crossCardGeo(3, 0.74, [0.44, 0.52, 0.42], [0.76, 0.84, 0.70]);
   const fringeGeo = crossCardGeo(2, 0.7, [0.52, 0.62, 0.46], [0.84, 0.94, 0.72], true);
   const frondGeometry = frondGeo(seed + 505);
   // Shrub: four separated leaf cluster lobes over visible stems.
   // 29 cards plus stems is about 106 triangles per instance against the
   // 60 triangle solid shell it replaces, and holes let ground show.
   const shrubGeo = leafClusterGeo([
-    { x: 0, y: 0.40, z: 0, r: 0.52, flat: 0.74, cards: 11 },
-    { x: 0.44, y: 0.30, z: 0.20, r: 0.38, flat: 0.70, cards: 7 },
-    { x: -0.42, y: 0.33, z: -0.18, r: 0.40, flat: 0.72, cards: 7 },
-    { x: 0.06, y: 0.52, z: -0.34, r: 0.34, flat: 0.68, cards: 4 }
+    { x: 0, y: 0.40, z: 0, r: 0.52, flat: 0.74, cards: 15 },
+    { x: 0.44, y: 0.30, z: 0.20, r: 0.38, flat: 0.70, cards: 10 },
+    { x: -0.42, y: 0.33, z: -0.18, r: 0.40, flat: 0.72, cards: 10 },
+    { x: 0.06, y: 0.52, z: -0.34, r: 0.34, flat: 0.68, cards: 6 }
   ], seed + 606, {
-    dark: [0.26, 0.37, 0.27], lit: [0.68, 0.80, 0.58],
-    cardScale: 0.88, stemsFrom: [0, -0.04, 0], groundBase: 0.02
+    dark: [0.50, 0.58, 0.53], lit: [0.90, 0.94, 0.86],
+    cardScale: 0.70, stemsFrom: [0, -0.04, 0], groundBase: 0.02,
+    tiles: [5, 14]
   });
   // Coffee shrub: denser, darker, glossier clusters with berries in the
   // atlas, planted in terrace rows. Still cards and stems, no blob.
   const coffeeGeo = leafClusterGeo([
-    { x: -0.42, y: 0.38, z: 0.05, r: 0.40, flat: 0.76, cards: 8 },
-    { x: 0.02, y: 0.50, z: -0.10, r: 0.46, flat: 0.78, cards: 10 },
-    { x: 0.46, y: 0.36, z: 0.10, r: 0.38, flat: 0.74, cards: 7 },
-    { x: 0.05, y: 0.30, z: 0.36, r: 0.34, flat: 0.70, cards: 5 }
+    { x: -0.42, y: 0.38, z: 0.05, r: 0.40, flat: 0.76, cards: 11 },
+    { x: 0.02, y: 0.50, z: -0.10, r: 0.46, flat: 0.78, cards: 14 },
+    { x: 0.46, y: 0.36, z: 0.10, r: 0.38, flat: 0.74, cards: 10 },
+    { x: 0.05, y: 0.30, z: 0.36, r: 0.34, flat: 0.70, cards: 7 }
   ], seed + 707, {
-    dark: [0.22, 0.34, 0.26], lit: [0.58, 0.74, 0.54],
-    cardScale: 0.84, stemsFrom: [0, -0.04, 0], groundBase: 0.02,
-    berriesPerLobe: 4
+    dark: [0.44, 0.53, 0.49], lit: [0.82, 0.88, 0.80],
+    cardScale: 0.68, stemsFrom: [0, -0.04, 0], groundBase: 0.02,
+    berriesPerLobe: 4, tiles: [4, 12]
   });
   // Canopy: five separated lobes, gaps between them are sky. 76 cards
   // is 152 triangles, under the 160 triangle solid shell, and the twig
@@ -1927,8 +1843,8 @@ export function buildBrutalVegetation(
     { x: 0.20, y: 0.62, z: -0.44, r: 0.44, flat: 0.74, cards: 12 },
     { x: -0.24, y: -0.16, z: 0.52, r: 0.46, flat: 0.70, cards: 10 }
   ], seed + 808, {
-    dark: [0.28, 0.39, 0.29], lit: [0.78, 0.88, 0.63],
-    cardScale: 0.86
+    dark: [0.48, 0.56, 0.52], lit: [0.88, 0.92, 0.84],
+    cardScale: 0.72, tiles: [0, 1]
   });
   const branchGeometry = branchGeo(seed + 909);
   const litterGeometry = litterGeo(seed + 1111);
@@ -2017,9 +1933,12 @@ export function buildBrutalVegetation(
   // blade count variants were paying separate chunk draws in every
   // frame for variety no chase camera resolves. Instance count,
   // tint variation and density are unchanged.
-  addKind("Grass", grassGeo, grassMaterial, [...grass, ...grassB], false, false, 128);
+  addKind("Grass", grassGeo, grassMaterial,
+    [...grass, ...grassB, ...grassFar], false, true, 128);
   addKind("GrassB", grassGeoB, grassMaterial, [], false, false, 128);
-  addKind("GrassFar", grassFarGeo, grassFarMaterial, grassFar, false, false, 160);
+  // Far clumps ride the Grass kind above. The empty GrassFar kind
+  // keeps the stats shape stable for existing readers.
+  addKind("GrassFar", grassClumpGeo(seed + 1616, 1), grassMaterial, [], false, false, 160);
   addKind("GrassLitter", grassLitterGeo, litterMaterial, grassLitter, false, true, 160);
   addKind("Fern", fernGeo, fernMaterial, fern, false, false, 168);
   addKind("Frond", frondGeometry, frondMaterial, frond, false, false, 134);
@@ -2046,20 +1965,22 @@ export function buildBrutalVegetation(
     clumpTriangles: (byKind.Grass?.triangles ?? 0) +
       (byKind.GrassB?.triangles ?? 0),
     farCardInstances: grassFar.length,
-    farCardTriangles: byKind.GrassFar?.triangles ?? 0,
+    // Far clump triangles are inside the Grass kind total now.
+    farCardTriangles: Math.round(grassFar.length *
+      ((grassGeo.index?.count ?? 0) / 3)),
     litterInstances: grassLitter.length,
     litterTriangles: byKind.GrassLitter?.triangles ?? 0,
     totalTriangles: 0,
     chunks: (byKind.Grass?.chunks ?? 0) + (byKind.GrassB?.chunks ?? 0) +
       (byKind.GrassFar?.chunks ?? 0) + (byKind.GrassLitter?.chunks ?? 0),
-    // Caller CC0 grass alpha is 512 square once streamed in.
-    textureBytesEstimate: textureBytes(grassTex, 512),
-    // Mean far card 1.32 m wide, 0.41 m tall, 2 planes, cropped
-    // photographic coverage about 0.26 of the quad.
-    cardCoverageAreaProxy: Math.round(grassFar.length * 1.32 * 0.41 * 2 * 0.26)
+    // Blade clumps carry no texture. The caller grass alpha is no
+    // longer sampled by this module.
+    textureBytesEstimate: 0,
+    // No alpha cards in the grass field, so no card overdraw.
+    cardCoverageAreaProxy: 0
   };
   grassField.totalTriangles = grassField.clumpTriangles +
-    grassField.farCardTriangles + grassField.litterTriangles;
+    grassField.litterTriangles;
   const stats: BrutalVegetationStats = {
     instances: totalInstances,
     trianglesEstimate: totalTriangles,

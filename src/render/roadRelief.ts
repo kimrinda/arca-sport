@@ -20,7 +20,7 @@ import type { QualityName } from "../sim/quality.js";
 // edges, a gravel shoulder, a drainage channel, a guardrail contact
 // bench and a splat blend into dirt and grass, all shaded by baked
 // vertex AO plus a three layer splat shader over photographic CC0
-// derived textures in public/assets/desktop-v3/road/.
+// derived textures in public/assets/desktop-v4/nature/.
 //
 // Integration contract for the coordinator:
 // - Call createRoadRelief({ quality, heightAt: terrainHeight }) and add
@@ -39,8 +39,8 @@ import type { QualityName } from "../sim/quality.js";
 //   is optional and only breathes the puddle reflection.
 //
 // Original work only: geometry, shader and painted decals are original,
-// photographic bases are CC0 derivations recorded in the desktop-v3
-// road manifest. No reference game or brand material is used.
+// photographic bases are CC0 derivations recorded in the
+// desktop-v4 nature manifest. No reference game or brand material is used.
 
 export interface RoadReliefCorridor {
   /** Label used in stats, for example "coffee". */
@@ -65,7 +65,7 @@ export interface RoadReliefOptions {
   /**
    * Base URL the assets folder hangs from. Defaults to the Vite base,
    * matching textures.ts. Textures load from
-   * `${baseUrl}assets/desktop-v3/road/`.
+   * `${baseUrl}assets/desktop-v4/nature/`.
    */
   baseUrl?: string;
   /** Texture anisotropy override. Defaults from the quality tier. */
@@ -106,7 +106,7 @@ export interface RoadReliefStats {
   startPaint: { checkerSquares: number; gridSlots: number };
   curbBlocks: number;
   rumbleRidges: number;
-  /** Download bytes of the desktop-v3 road texture set. */
+  /** Download bytes of the road texture set. */
   textureBytes: number;
   /** Estimated GPU bytes with mipmaps for the loaded set. */
   textureGpuBytes: number;
@@ -147,16 +147,16 @@ export function inRoadReliefCorridor(fraction: number): boolean {
   return false;
 }
 
-// Download bytes from public/assets/desktop-v3/road/manifest.json,
+// Download bytes from the desktop-v4 nature and desktop-v3 road manifests,
 // kept in sync by tools/generate_road_textures.py output. GPU estimate
 // assumes RGBA8 with a full mip chain, a factor of 4/3.
 const TEXTURE_FILES = [
-  { file: "asphalt-color.webp", srgb: true, bytes: 1235824, w: 2048, h: 2048 },
-  { file: "asphalt-normal.webp", srgb: false, bytes: 366444, w: 1024, h: 1024 },
-  { file: "asphalt-rough.webp", srgb: false, bytes: 234566, w: 1024, h: 1024 },
-  { file: "shoulder-color.webp", srgb: true, bytes: 382682, w: 1024, h: 1024 },
-  { file: "shoulder-normal.webp", srgb: false, bytes: 87126, w: 512, h: 512 },
-  { file: "grassdirt-color.webp", srgb: true, bytes: 190818, w: 1024, h: 1024 },
+  { file: "asphalt-color.webp", srgb: true, bytes: 1317410, w: 2048, h: 2048 },
+  { file: "asphalt-normal.webp", srgb: false, bytes: 362820, w: 1024, h: 1024 },
+  { file: "asphalt-rough.webp", srgb: false, bytes: 236878, w: 1024, h: 1024 },
+  { file: "shoulder-color.webp", srgb: true, bytes: 378490, w: 1024, h: 1024 },
+  { file: "shoulder-normal.webp", srgb: false, bytes: 85750, w: 512, h: 512 },
+  { file: "grassdirt-color.webp", srgb: true, bytes: 242678, w: 1024, h: 1024 },
   { file: "decal-atlas.webp", srgb: true, bytes: 125410, w: 1024, h: 1024 },
   { file: "marking-worn.webp", srgb: true, bytes: 63708, w: 256, h: 1024 }
 ] as const;
@@ -1070,10 +1070,15 @@ function buildCurb(
     if (curve >= 0.010) {
       // Apex curb on the outside, faded red and weathered white blocks.
       const red = blockIndex % 2 === 0;
-      const fade = 0.8 + fbm(s * 0.4, 2.2) * 0.35;
+      const fade = 0.72 + fbm(s * 0.4, 2.2) * 0.42
+        + hash2(blockIndex * 3.7, 8.1) * 0.14;
+      // Per block hue drift and moss creep on the shaded end, so
+      // the curb run reads as weathered individual blocks instead
+      // of alternating toy bricks.
+      const moss = hash2(blockIndex * 7.9, 2.4) * 0.16;
       const color: [number, number, number] = red
-        ? [0.52 * fade, 0.16 * fade, 0.12 * fade]
-        : [0.78 * fade, 0.76 * fade, 0.70 * fade];
+        ? [0.50 * fade, (0.16 + moss * 0.4) * fade, 0.12 * fade]
+        : [0.76 * fade, (0.74 + moss * 0.3) * fade, 0.68 * fade];
       box(s, outside * 5.88, 1.22, 0.30, 0.095, color);
       parts.curbBlocks++;
       blockIndex++;
@@ -1138,15 +1143,19 @@ interface RoadTextures {
 function loadRoadTextures(baseUrl: string, anisotropy: number): RoadTextures {
   const loader = new THREE.TextureLoader();
   const jobs: Array<Promise<void>> = [];
+  // Surface photographs come from the seamless desktop-v4 nature
+  // pack; the painted decal atlas and marking strip stay in
+  // desktop-v3, where their authored cells already tile cleanly.
   const make = (
-    file: string, srgb: boolean, placeholder: THREE.Texture
+    file: string, srgb: boolean, placeholder: THREE.Texture,
+    pack = "desktop-v4/nature"
   ): THREE.Texture => {
     const texture: THREE.Texture = placeholder;
     texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     texture.anisotropy = anisotropy;
     jobs.push(new Promise<void>((resolve) => {
       loader.load(
-        `${baseUrl}assets/desktop-v3/road/${file}`,
+        `${baseUrl}assets/${pack}/${file}`,
         (loaded) => {
           texture.image = loaded.image;
           texture.needsUpdate = true;
@@ -1171,11 +1180,11 @@ function loadRoadTextures(baseUrl: string, anisotropy: number): RoadTextures {
   const grassDirtColor = make("grassdirt-color.webp", true,
     placeholderTexture(74, 88, 52));
   const decalAtlas = make("decal-atlas.webp", true,
-    placeholderTexture(0, 0, 0));
+    placeholderTexture(0, 0, 0), "desktop-v3/road");
   decalAtlas.wrapS = THREE.ClampToEdgeWrapping;
   decalAtlas.wrapT = THREE.ClampToEdgeWrapping;
   const marking = make("marking-worn.webp", true,
-    placeholderTexture(220, 216, 200));
+    placeholderTexture(220, 216, 200), "desktop-v3/road");
   return {
     asphaltColor, asphaltNormal, asphaltRough, shoulderColor,
     shoulderNormal, grassDirtColor, decalAtlas, marking,
@@ -1240,14 +1249,29 @@ function reliefMaterial(textures: RoadTextures): THREE.MeshStandardMaterial {
          float arcaRoadFbm(vec2 p) {
            return arcaRoadNoise(p) * 0.62
              + arcaRoadNoise(p * 2.37 + 5.1) * 0.38;
+         }
+         // Mirrored repeat sampling with explicit derivatives.
+         // Loose surfaces tile by mirror so no seam can rule a
+         // line down the shoulder, and the derivative sign flips
+         // with the mirror parity so mip selection and anisotropy
+         // stay correct across the mirror axis instead of
+         // collapsing to the coarsest level there.
+         vec2 arcaMirrorUv(vec2 uv) {
+           vec2 m = mod(uv, 2.0);
+           return mix(m, 2.0 - m, step(1.0, m));
+         }
+         vec4 arcaMirrorSample(sampler2D tex, vec2 uv) {
+           vec2 signFlip = 1.0 - 2.0 * mod(floor(uv), 2.0);
+           return textureGrad(tex, arcaMirrorUv(uv),
+             dFdx(uv) * signFlip, dFdy(uv) * signFlip);
          }`
       )
       .replace(
         "#include <map_fragment>",
         `#ifdef USE_MAP
            vec4 asphaltTexel = texture2D(map, vMapUv);
-           vec4 shoulderTexel = texture2D(uShoulderMap, vRoadWorld.xz / 3.1);
-           vec4 grassTexel = texture2D(uGrassDirtMap, vRoadWorld.xz / 4.3);
+           vec4 shoulderTexel = arcaMirrorSample(uShoulderMap, vRoadWorld.xz / 3.1);
+           vec4 grassTexel = arcaMirrorSample(uGrassDirtMap, vRoadWorld.xz / 4.3);
            // Per layer gains match the game exposure chain: the CC0
            // photographic bases sit dark in linear space, shoulder
            // and grass need the most lift to read at chase distance.
@@ -1315,9 +1339,39 @@ function reliefMaterial(textures: RoadTextures): THREE.MeshStandardMaterial {
              shoulderColor * vec3(0.82, 0.94, 0.76),
              smoothstep(0.55, 0.85,
                arcaRoadFbm(vRoadWorld.xz * 0.09 + 7.0)) * 0.45);
+           // Micro aggregate grain on the loose registers,
+           // footprint faded like the terrain grade so stones
+           // model at chase distance and vanish before aliasing.
+           float roadFoot = max(length(dFdx(vRoadWorld.xz)),
+             length(dFdy(vRoadWorld.xz)));
+           float roadGrainFade = smoothstep(0.5, 0.14, roadFoot)
+             * smoothstep(80.0, 28.0, roadCam);
+           float roadGrain = arcaRoadNoise(vRoadWorld.xz * 8.9 + 3.3) * 0.62
+             + arcaRoadNoise(vRoadWorld.xz * 23.7 - 6.1) * 0.38;
+           shoulderColor *= 1.0 + (roadGrain - 0.5) * 0.34 * roadGrainFade;
+           // Sand and silt spill washed across the shoulder crest,
+           // elongated along travel, pale but never a clean band.
+           float silt = smoothstep(0.56, 0.86,
+             arcaRoadFbm(vec2(roadS * 0.13, vMapUv.x * 3.4 + 8.8)))
+             * smoothstep(5.4, 6.6, roadOff)
+             * smoothstep(9.2, 7.4, roadOff);
+           shoulderColor = mix(shoulderColor,
+             vec3(0.34, 0.29, 0.21) * (0.85 + roadGrain * 0.3),
+             silt * 0.42);
+           // Leaf litter flecks drifted onto the grass dirt blend
+           // and the drainage lip, denser where canopy closes in.
+           float litterFleck = smoothstep(0.84, 0.97,
+               arcaRoadNoise(vRoadWorld.xz * 10.3 + 17.7))
+             * roadGrainFade;
+           vec3 grassCol = grassTexel.rgb * 1.45;
+           grassCol *= 1.0 + (roadGrain - 0.5) * 0.22 * roadGrainFade;
+           grassCol = mix(grassCol, vec3(0.26, 0.19, 0.09),
+             litterFleck * 0.5);
+           shoulderColor = mix(shoulderColor, vec3(0.24, 0.18, 0.09),
+             litterFleck * smoothstep(7.2, 8.6, roadOff) * 0.45);
            vec3 splatColor = asphaltCol * vSplat.x
              + shoulderColor * 1.28 * vSplat.y
-             + grassTexel.rgb * 1.45 * vSplat.z;
+             + grassCol * vSplat.z;
            diffuseColor.rgb *= splatColor;
          #endif`
       )
@@ -1343,8 +1397,14 @@ function reliefMaterial(textures: RoadTextures): THREE.MeshStandardMaterial {
         "#include <normal_fragment_maps>",
         `#ifdef USE_NORMALMAP_TANGENTSPACE
            vec3 asphaltN = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
-           vec3 shoulderN = texture2D(uShoulderNormalMap,
+           vec3 shoulderN = arcaMirrorSample(uShoulderNormalMap,
              vRoadWorld.xz / 3.1).xyz * 2.0 - 1.0;
+           // Mirror parity flips the tangent slope sign; without
+           // this every second shoulder tile lights from the
+           // wrong side and the mirror axis prints as a crease.
+           vec2 shoulderParity = 1.0
+             - 2.0 * mod(floor(vRoadWorld.xz / 3.1), 2.0);
+           shoulderN.xy *= shoulderParity;
            vec3 mapN = asphaltN * vSplat.x + shoulderN * vSplat.y
              + vec3(0.0, 0.0, 1.0) * vSplat.z;
            mapN.xy *= normalScale * (0.28 + 0.72 * max(vSplat.x, vSplat.y));
@@ -1352,7 +1412,7 @@ function reliefMaterial(textures: RoadTextures): THREE.MeshStandardMaterial {
          #endif`
       );
   };
-  material.customProgramCacheKey = () => "arca-road-relief-splat-v2";
+  material.customProgramCacheKey = () => "arca-road-relief-splat-v3";
   return material;
 }
 
@@ -1368,7 +1428,14 @@ export function createRoadRelief(
     ?? (import.meta.env.BASE_URL.endsWith("/")
       ? import.meta.env.BASE_URL
       : `${import.meta.env.BASE_URL}/`);
-  const anisotropy = options.anisotropy ?? tier.anisotropy;
+  // The road is the one surface always seen at a grazing angle,
+  // so it keeps a 12x anisotropy floor on High and Ultra even
+  // when the world tier passes 8 for the general texture set.
+  // Grazing asphalt and shoulder at 8x smeared into one smooth
+  // plane past about 30 m, which read as flat plastic.
+  const anisotropy = Math.max(options.anisotropy ?? 0,
+    quality === "ultra" ? 16 : quality === "high" ? 12
+      : tier.anisotropy);
   const spline = new Spline(samples, trackLength);
   const builder = new RoadReliefBuilder(spline, options);
   const textures = loadRoadTextures(base, anisotropy);

@@ -179,53 +179,8 @@ function blotches(p: Painter, count: number, color: string, minR: number, maxR: 
   }
 }
 
-// Painted road furniture shared by asphalt and concrete. The road ribbon maps
-// u across 14.8 m, so edge lines at plus and minus 5.32 m sit at u 0.1405
-// and 0.8595 and the wheel polish bands near u 0.385 and 0.615. v tiles
-// every 12 m of travel.
-function paintRoadMarkings(p: Painter, lineColor: string, dashColor: string): void {
-  const s = p.size;
-  // Wheel polish as a soft gradient, wide and faint, so it never reads
-  // as two ruled dark stripes. Centers sit at u 0.385 and 0.615.
-  for (const cx of [0.385, 0.615]) {
-    const grad = p.c.createLinearGradient(s * (cx - 0.085), 0, s * (cx + 0.085), 0);
-    grad.addColorStop(0, "rgba(14,15,16,0)");
-    grad.addColorStop(0.5, "rgba(14,15,16,0.07)");
-    grad.addColorStop(1, "rgba(14,15,16,0)");
-    p.c.fillStyle = grad;
-    p.c.fillRect(s * (cx - 0.085), 0, s * 0.17, s);
-    const rough = p.r.createLinearGradient(s * (cx - 0.07), 0, s * (cx + 0.07), 0);
-    rough.addColorStop(0, "rgba(80,80,80,0)");
-    rough.addColorStop(0.5, "rgba(80,80,80,0.28)");
-    rough.addColorStop(1, "rgba(80,80,80,0)");
-    p.r.fillStyle = rough;
-    p.r.fillRect(s * (cx - 0.07), 0, s * 0.14, s);
-  }
-  // Gravel shoulders outside the paint, muted gray brown.
-  p.c.fillStyle = "#554e42";
-  p.c.fillRect(0, 0, s * 0.128, s);
-  p.c.fillRect(s * 0.872, 0, s * 0.128, s);
-  speckle(p, 1400, ["#665842", "#4a3f30", "#77664e", "#3d352a"], 0.5, 1.6, [0, 0, s * 0.128, s]);
-  speckle(p, 1400, ["#665842", "#4a3f30", "#77664e", "#3d352a"], 0.5, 1.6, [s * 0.872, 0, s * 0.128, s]);
-  // Worn solid edge lines at plus and minus 5.32 m (u 0.1405 and 0.8595),
-  // matching the geometry paint in the slice so lines do not double.
-  p.c.fillStyle = lineColor;
-  p.c.fillRect(s * 0.1365, 0, s * 0.008, s);
-  p.c.fillRect(s * 0.8555, 0, s * 0.008, s);
-  // Center dashes, two per tile.
-  p.c.fillStyle = dashColor;
-  p.c.fillRect(s * 0.496, s * 0.06, s * 0.008, s * 0.26);
-  p.c.fillRect(s * 0.496, s * 0.56, s * 0.008, s * 0.26);
-  // Wear: knock the paint back hard with surface colored flecks.
-  p.c.globalAlpha = 0.82;
-  speckle(p, 700, ["#36393d", "#4c4a44"], 0.8, 2.4, [s * 0.128, 0, s * 0.026, s]);
-  speckle(p, 700, ["#36393d", "#4c4a44"], 0.8, 2.4, [s * 0.847, 0, s * 0.026, s]);
-  speckle(p, 380, ["#36393d", "#4c4a44"], 0.8, 2.2, [s * 0.487, 0, s * 0.026, s]);
-  p.c.globalAlpha = 1;
-}
-
 function buildAsphalt(anisotropy: number): SurfaceSet {
-  return surfaceSet(160, 1101, anisotropy, 1.6, (p) => {
+  return surfaceSet(256, 1101, anisotropy, 1.6, (p) => {
     p.c.fillStyle = "#30343a";
     p.c.fillRect(0, 0, p.size, p.size);
     blotches(p, 22, "rgba(20,21,24,0.18)", 40, 130);
@@ -250,12 +205,11 @@ function buildAsphalt(anisotropy: number): SurfaceSet {
       p.c.stroke();
       p.h.stroke();
     }
-    paintRoadMarkings(p, "rgba(186,180,164,0.58)", "rgba(176,144,92,0.52)");
   });
 }
 
 function buildConcrete(anisotropy: number): SurfaceSet {
-  return surfaceSet(160, 2202, anisotropy, 1.2, (p) => {
+  return surfaceSet(256, 2202, anisotropy, 1.2, (p) => {
     p.c.fillStyle = "#97917f";
     p.c.fillRect(0, 0, p.size, p.size);
     blotches(p, 22, "rgba(120,114,96,0.30)", 40, 120);
@@ -273,12 +227,11 @@ function buildConcrete(anisotropy: number): SurfaceSet {
     p.c.fillStyle = "rgba(70,70,64,0.5)";
     p.c.fillRect(p.size * 0.25, 0, 2, p.size);
     p.c.fillRect(p.size * 0.75, 0, 2, p.size);
-    paintRoadMarkings(p, "rgba(188,180,162,0.62)", "rgba(188,180,162,0.56)");
   });
 }
 
 function buildGravel(anisotropy: number): SurfaceSet {
-  return surfaceSet(160, 3303, anisotropy, 1.05, (p) => {
+  return surfaceSet(256, 3303, anisotropy, 1.05, (p) => {
     p.c.fillStyle = "#6b6050";
     p.c.fillRect(0, 0, p.size, p.size);
     blotches(p, 22, "rgba(82,72,58,0.34)", 40, 120);
@@ -325,7 +278,7 @@ function buildGravel(anisotropy: number): SurfaceSet {
 }
 
 function buildDirt(anisotropy: number): SurfaceSet {
-  return surfaceSet(160, 4404, anisotropy, 2.2, (p) => {
+  return surfaceSet(256, 4404, anisotropy, 2.2, (p) => {
     p.c.fillStyle = "#6d563e";
     p.c.fillRect(0, 0, p.size, p.size);
     blotches(p, 24, "rgba(94,68,44,0.4)", 40, 130);
@@ -357,7 +310,7 @@ function buildDirt(anisotropy: number): SurfaceSet {
 
 function buildGround(anisotropy: number): SurfaceSet {
   // Mostly luminance detail; biome color comes from terrain vertex colors.
-  return surfaceSet(160, 5505, anisotropy, 1.8, (p) => {
+  return surfaceSet(256, 5505, anisotropy, 1.8, (p) => {
     p.c.fillStyle = "#87976f";
     p.c.fillRect(0, 0, p.size, p.size);
     blotches(p, 34, "rgba(58,80,50,0.44)", 40, 130);
@@ -387,7 +340,7 @@ function buildGround(anisotropy: number): SurfaceSet {
 }
 
 function buildRock(anisotropy: number): SurfaceSet {
-  return surfaceSet(160, 6606, anisotropy, 3.0, (p) => {
+  return surfaceSet(256, 6606, anisotropy, 3.0, (p) => {
     p.c.fillStyle = "#7a7266";
     p.c.fillRect(0, 0, p.size, p.size);
     // Volcanic strata bands, slightly diagonal, wrapping in v.
@@ -440,7 +393,7 @@ function buildRock(anisotropy: number): SurfaceSet {
 
 function buildBasalt(anisotropy: number): SurfaceSet {
   // Columnar basalt block wall for retaining faces and quay edges.
-  return surfaceSet(160, 7707, anisotropy, 3.4, (p) => {
+  return surfaceSet(256, 7707, anisotropy, 3.4, (p) => {
     p.c.fillStyle = "#3f3b37";
     p.c.fillRect(0, 0, p.size, p.size);
     const rows = 5;
@@ -1112,7 +1065,7 @@ export interface SliceTextures {
   roof: THREE.Texture;
   tirewall: THREE.Texture;
   signAtlas: THREE.Texture;
-  /** Photographic ground layers for applyGroundBlend (desktop-v2). */
+  /** Photographic ground layers for applyGroundBlend (desktop-v4/nature). */
   groundLayers: GroundLayers;
   all: THREE.Texture[];
   /** Resolves once every file has either loaded or fallen back,
@@ -1309,7 +1262,8 @@ interface SliceLoadOptions {
 export const CRITICAL_TEXTURE_ROLES = [
   "roadAsphaltColor", "roadAsphaltNormal", "roadAsphaltRough",
   "groundColor", "groundNormal", "groundRough",
-  "canopyAlpha", "grassAlpha", "facadeColor"
+  "canopyAlpha", "pineAlpha", "palmAlpha", "shrubAlpha",
+  "grassAlpha", "facadeColor"
 ] as const;
 
 export const DEFERRED_TEXTURE_ORDER = [
@@ -1321,13 +1275,13 @@ export const DEFERRED_TEXTURE_ORDER = [
   "cliffColor", "cliffNormal", "cliffRough",
   "rockColor", "rockNormal", "rockRough",
   "basaltColor", "basaltNormal", "basaltRough",
-  "pineAlpha", "palmAlpha", "shrubAlpha",
   "roadConcreteColor", "roadConcreteNormal", "roadConcreteRough",
   "roadGravelColor", "roadGravelNormal", "roadGravelRough",
   "roadDirtColor", "roadDirtNormal", "roadDirtRough",
   "groundLayer:dirt-color.webp", "groundLayer:scree-color.webp",
   "groundLayer:cliff-color.webp", "groundLayer:concrete-color.webp",
   "groundLayer:cliff-normal.webp", "groundLayer:gravel-normal.webp",
+  "groundLayer:sand-color.webp", "groundLayer:sand-normal.webp",
   "atlasColor", "tirewallColor", "signAtlas"
 ] as const;
 
@@ -1550,18 +1504,22 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
   // sampling state, so later roles adopt the first role
   // Source instead of minting their own.
   const desktopSourceCache = new Map<string, THREE.Texture["source"]>();
-  const loadDesktopImage = (file: string): Promise<HTMLImageElement | null> => {
-    let imagePromise = desktopImageCache.get(file);
+  const loadDesktopImage = (
+    file: string,
+    pack = "desktop"
+  ): Promise<HTMLImageElement | null> => {
+    const cacheKey = `${pack}/${file}`;
+    let imagePromise = desktopImageCache.get(cacheKey);
     if (!imagePromise) {
       imagePromise = new Promise<HTMLImageElement | null>((resolveImage) => {
         loader.load(
-          `${base}assets/desktop/${file}`,
+          `${base}assets/${pack}/${file}`,
           (image) => resolveImage(image.image as HTMLImageElement),
           undefined,
           () => resolveImage(null)
         );
       });
-      desktopImageCache.set(file, imagePromise);
+      desktopImageCache.set(cacheKey, imagePromise);
     }
     return imagePromise;
   };
@@ -1572,7 +1530,7 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
   // tasks register below before the runner starts, so both
   // sources share one priority order.
   const buildDesktopTasks = async (): Promise<void> => {
-    let entries: Array<{ role: string; file: string; srgb?: boolean; repeat?: boolean }> = [];
+    let entries: Array<{ role: string; file: string; pack?: string; srgb?: boolean; repeat?: boolean }> = [];
     try {
       const response = await fetch(`${base}assets/desktop/manifest.json`, { cache: "force-cache" });
       if (response.ok) {
@@ -1618,7 +1576,7 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
             (texture) => {
               texture.mapping = THREE.EquirectangularReflectionMapping;
               texture.colorSpace = THREE.LinearSRGBColorSpace;
-              loaded.push(`desktop/${entry.file}`);
+              loaded.push(`${entry.pack ?? "desktop"}/${entry.file}`);
               // Find the sun texel so the sky dome and IBL can rotate
               // the photo sun onto the directional light azimuth.
               // Without this the HDRI sun sat east-southeast while
@@ -1649,7 +1607,7 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
             },
             undefined,
             () => {
-              fellBack.push(`desktop/${entry.file}`);
+              fellBack.push(`${entry.pack ?? "desktop"}/${entry.file}`);
               resolve();
             }
           );
@@ -1660,16 +1618,17 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
         // Rock and basalt roles share the same rock-face files. Cache
         // the decoded image per file so duplicates neither download
         // nor decode twice; each role still gets its own texture.
-        const imageElement = await loadDesktopImage(entry.file);
+        const imageElement = await loadDesktopImage(entry.file, entry.pack ?? "desktop");
         if (imageElement) {
           for (const texture of desktopTargets[entry.role]) {
             texture.dispose();
-            const sharedSource = desktopSourceCache.get(entry.file);
+            const sourceKey = `${entry.pack ?? "desktop"}/${entry.file}`;
+            const sharedSource = desktopSourceCache.get(sourceKey);
             if (sharedSource) {
               texture.source = sharedSource;
             } else {
               texture.image = imageElement;
-              desktopSourceCache.set(entry.file, texture.source);
+              desktopSourceCache.set(sourceKey, texture.source);
             }
             texture.wrapS = entry.repeat === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
             texture.wrapT = entry.repeat === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
@@ -1678,16 +1637,16 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
             texture.needsUpdate = true;
             if (!all.includes(texture)) all.push(texture);
           }
-          loaded.push(`desktop/${entry.file}`);
+          loaded.push(`${entry.pack ?? "desktop"}/${entry.file}`);
           queueUpload(desktopTargets[entry.role], critical, entry.role);
         } else {
-          fellBack.push(`desktop/${entry.file}`);
+          fellBack.push(`${entry.pack ?? "desktop"}/${entry.file}`);
         }
       });
     }
   };
 
-  // Ground photographic layers (desktop-v2). Each texture starts on a
+  // Ground photographic layers (desktop-v4/nature). Each texture starts on a
   // canvas or slice fallback image and swaps in place when its file
   // arrives, the same contract as the slice and desktop sets above,
   // so blend materials built at construction time never wait and a
@@ -1704,14 +1663,14 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     applyTextureSampling(texture, anisotropy);
     texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     texture.needsUpdate = true;
-    texture.name = `desktop-v2/${file}`;
+    texture.name = `desktop-v4/nature/${file}`;
     all.push(texture);
     // Ground blend layers are deferred detail: the critical
     // ground set already covers the garage read, and these
-    // 13.9 MB swap in behind it in DEFERRED_TEXTURE_ORDER.
+    // deferred layers swap in behind it in DEFERRED_TEXTURE_ORDER.
     addTask(`groundLayer:${file}`, false, () => new Promise<void>((resolve) => {
       loader.load(
-        `${base}assets/desktop-v2/${file}`,
+        `${base}assets/desktop-v4/nature/${file}`,
         (image) => {
           texture.dispose();
           texture.image = image.image as HTMLImageElement;
@@ -1720,13 +1679,13 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
           texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
           applyTextureSampling(texture, anisotropy);
           texture.needsUpdate = true;
-          loaded.push(`desktop-v2/${file}`);
+          loaded.push(`desktop-v4/nature/${file}`);
           queueUpload([texture], false, `groundLayer:${file}`);
           resolve();
         },
         undefined,
         () => {
-          fellBack.push(`desktop-v2/${file}`);
+          fellBack.push(`desktop-v4/nature/${file}`);
           resolve();
         }
       );
@@ -1744,13 +1703,16 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     forestNormal: groundLayer("forest-normal.webp", fallback.ground.normalMap.image as HTMLCanvasElement, false),
     cliffNormal: groundLayer("cliff-normal.webp", cliff.normalMap.image as HTMLCanvasElement, false),
     gravelNormal: groundLayer("gravel-normal.webp", fallback.gravel.normalMap.image as HTMLCanvasElement, false),
+    sand: groundLayer("sand-color.webp", fallback.dirt.map.image as HTMLCanvasElement, true),
+    sandNormal: groundLayer("sand-normal.webp", fallback.gravel.normalMap.image as HTMLCanvasElement, false),
     all: []
   };
   groundLayers.all = [
     groundLayers.grass, groundLayers.forest, groundLayers.dirt,
     groundLayers.scree, groundLayers.cliff, groundLayers.concrete,
     groundLayers.grassNormal, groundLayers.forestNormal,
-    groundLayers.cliffNormal, groundLayers.gravelNormal
+    groundLayers.cliffNormal, groundLayers.gravelNormal,
+    groundLayers.sand, groundLayers.sandNormal
   ];
 
   // Runner: manifest first (it decides the desktop task
@@ -1826,7 +1788,7 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
 // ---------------------------------------------------------------------------
 // Ground photographic blend (asset cycle v2).
 //
-// Six CC0 photographic layers from public/assets/desktop-v2 (grass,
+// Six CC0 photographic layers from public/assets/desktop-v4/nature (grass,
 // forest floor, dirt, scree, cliff strata, concrete; height in the
 // color alpha channel) plus four detail normals, blended in one
 // MeshStandardMaterial shader injection. Weights come from geometry
@@ -1863,6 +1825,8 @@ export interface GroundLayers {
   forestNormal: THREE.Texture;
   cliffNormal: THREE.Texture;
   gravelNormal: THREE.Texture;
+  sand: THREE.Texture;
+  sandNormal: THREE.Texture;
   all: THREE.Texture[];
 }
 
@@ -1934,6 +1898,8 @@ uniform sampler2D uArcaGrassN;
 uniform sampler2D uArcaForestN;
 uniform sampler2D uArcaCliffN;
 uniform sampler2D uArcaGravelN;
+uniform sampler2D uArcaSand;
+uniform sampler2D uArcaSandN;
 uniform float uArcaKind;
 uniform float uArcaMode;
 uniform vec4 uArcaBaseA;
@@ -2156,8 +2122,19 @@ float arcaNormalStrength = 1.0;
 
   vec3 col = sGrass.rgb * nA.x + sForest.rgb * nA.y + sDirt.rgb * nA.z
     + sScree.rgb * nA.w + sCliff.rgb * nB.x + sConcrete.rgb * nB.y;
+  // Shore sand is a real photographic register, not a tan vertex
+  // lerp. It owns flat low ground and fades through patch noise so
+  // the waterline never rules a straight color boundary.
+  vec4 sSand = mix(
+    texture2D(uArcaSand, wp.xz / 3.0),
+    texture2D(uArcaSand, arcaRot(wp.xz) * 0.121 + 0.43),
+    smoothstep(0.36, 0.64, nPatch));
+  float sandW = smoothstep(2.35, 0.75, wp.y + (nPatch - 0.5) * 1.15)
+    * (1.0 - steep) * (1.0 - isBasalt) * (1.0 - isDark);
+  col = mix(col, sSand.rgb, clamp(sandW * 0.92, 0.0, 0.92));
   float rough = 0.96 * nA.x + 0.97 * nA.y + 0.94 * nA.z + 0.95 * nA.w
     + 0.93 * nB.x + 0.86 * nB.y;
+  rough = mix(rough, 0.97, sandW);
 
   // Macro albedo variation and dry straw shift break the repeat at
   // chase distance where detail texels are long gone. Contrast
@@ -2237,7 +2214,9 @@ float arcaNormalStrength = 1.0;
   // slope going lambert flat at exactly chase distance.
   vec3 nMidNormal = texture2D(uArcaForestN, arcaRot(wp.xz) / 1.9 + 0.31).rgb
     * 2.0 - 1.0;
-  vec2 perturbXY = nGrass.xy * (nA.x * 0.85)
+  vec3 nSand = texture2D(uArcaSandN, wp.xz / 3.0).rgb * 2.0 - 1.0;
+  vec2 perturbXY = nSand.xy * (sandW * 0.75)
+    + nGrass.xy * (nA.x * 0.85 * (1.0 - sandW))
     + nForest.xy * (nA.y * 0.90)
     + nGravel.xy * ((nA.z + nA.w) * 1.0 + nB.y * 0.35)
     + nDetail.xy * (0.38 * detailFade * (nA.x + nA.y * 0.6))
@@ -2257,7 +2236,15 @@ float arcaNormalStrength = 1.0;
   arcaNormalStrength = mix(1.05, 0.62, smoothstep(60.0, 230.0, camDist))
     * (1.0 - pool * 0.72);
   arcaRoughness = clamp(rough, 0.05, 1.0);
-  diffuseColor.rgb = col * tintOut;
+  vec3 graded = col * tintOut;
+  float gradedLum = dot(graded, vec3(0.3333));
+  float gradedMax = max(graded.r, max(graded.g, graded.b));
+  float gradedMin = min(graded.r, min(graded.g, graded.b));
+  float gradedSat = gradedMax > 0.001
+    ? (gradedMax - gradedMin) / gradedMax : 0.0;
+  graded = mix(graded, vec3(gradedLum),
+    smoothstep(0.52, 0.78, gradedSat) * 0.42);
+  diffuseColor.rgb = graded;
 }
 `;
 
@@ -2323,6 +2310,8 @@ export function applyGroundBlend(
     shader.uniforms.uArcaForestN = { value: layers.forestNormal };
     shader.uniforms.uArcaCliffN = { value: layers.cliffNormal };
     shader.uniforms.uArcaGravelN = { value: layers.gravelNormal };
+    shader.uniforms.uArcaSand = { value: layers.sand };
+    shader.uniforms.uArcaSandN = { value: layers.sandNormal };
     shader.uniforms.uArcaKind = { value: GROUND_KIND_INDEX[kind] };
     shader.uniforms.uArcaMode = { value: mode === "biome" ? 1 : 0 };
     shader.uniforms.uArcaBaseA = { value: new THREE.Vector4(...baseA) };
@@ -2338,6 +2327,6 @@ export function applyGroundBlend(
       .replace("#include <normal_fragment_maps>", GROUND_NORMAL_MAIN);
   };
   material.customProgramCacheKey = () =>
-    `arca-ground-v3-${kind}-${mode}-${data ? 1 : 0}`;
+    `arca-ground-v4-${kind}-${mode}-${data ? 1 : 0}`;
   material.needsUpdate = true;
 }

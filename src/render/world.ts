@@ -498,6 +498,8 @@ export class World {
   private windField = new WindField({ timeUniform: this.windUniform });
   private ambientLife: AmbientWindLife | null = null;
   private branchVegetation: BranchVegetationGroup | null = null;
+  private brutalVegetationGroup: THREE.Group | null = null;
+  private leafAtlasTexture: THREE.Texture | null = null;
   private roadRelief: RoadRelief | null = null;
   private seaUniforms: Record<string, THREE.IUniform>;
   private sky: THREE.Mesh;
@@ -561,6 +563,7 @@ export class World {
   private signMaterial: THREE.MeshStandardMaterial;
   private alphaMaterials: THREE.MeshStandardMaterial[] = [];
   private propMaterial: THREE.MeshStandardMaterial;
+  private rockMaterial: THREE.MeshStandardMaterial;
   private atlasMaterial: THREE.MeshStandardMaterial;
   private steelMaterial: THREE.MeshStandardMaterial;
   private contactMaterial: THREE.MeshBasicMaterial;
@@ -617,16 +620,16 @@ export class World {
     // Far impostor grade matched to the authored impostor stack:
     // desaturated olive gray, never the pale yellow green the old
     // far cards read as against authored crowns.
-    this.canopyMaterial.color.setRGB(0.56, 0.72, 0.44);
-    this.pineMaterial.color.setRGB(0.36, 0.58, 0.46);
-    this.palmMaterial.color.setRGB(0.62, 0.78, 0.48);
-    this.shrubMaterial.color.setRGB(0.48, 0.68, 0.42);
+    this.canopyMaterial.color.setRGB(0.72, 0.80, 0.66);
+    this.pineMaterial.color.setRGB(0.58, 0.72, 0.62);
+    this.palmMaterial.color.setRGB(0.74, 0.82, 0.66);
+    this.shrubMaterial.color.setRGB(0.66, 0.76, 0.62);
     for (const material of [this.canopyMaterial, this.pineMaterial, this.palmMaterial, this.shrubMaterial]) {
-      material.emissive.setRGB(0.018, 0.034, 0.010);
-      material.envMapIntensity = 0.42;
+      material.emissive.setRGB(0, 0, 0);
+      material.envMapIntensity = 0.30;
     }
-    this.grassMaterial.color.setRGB(0.58, 0.78, 0.50);
-    this.grassMaterial.emissive.setRGB(0.014, 0.028, 0.008);
+    this.grassMaterial.color.setRGB(0.72, 0.82, 0.64);
+    this.grassMaterial.emissive.setRGB(0, 0, 0);
     this.cliffMaterial = this.surfaceMaterial(this.sliceTextures.cliff, 0.97, 1.55);
     this.cliffMaterial.vertexColors = true;
     // The authored cliff map is dark brown. Cool it toward gray so strata,
@@ -680,6 +683,15 @@ export class World {
     this.propMaterial = new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.86, metalness: 0.04, envMapIntensity: 0.36
     });
+    this.rockMaterial = new THREE.MeshStandardMaterial({
+      map: this.textures.rock.map,
+      normalMap: this.textures.rock.normalMap,
+      roughnessMap: this.textures.rock.roughnessMap,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      vertexColors: true, roughness: 0.97, metalness: 0,
+      envMapIntensity: 0.24
+    });
+    this.rockMaterial.color.setRGB(2.05, 1.95, 1.82);
     this.atlasMaterial = new THREE.MeshStandardMaterial({
       map: this.textures.atlas, vertexColors: true, roughness: 0.82, metalness: 0.03,
       envMapIntensity: 0.28, side: THREE.FrontSide
@@ -804,8 +816,13 @@ export class World {
         quality: profile.name,
         density: profile.name === "ultra" ? 0.55 : profile.name === "high" ? 0.32 : undefined,
         heightAt: terrainHeight,
-        grassTexture: this.sliceTextures.grass,
+        grassTexture: null,
         leafTexture: null,
+        textures: {
+          atlas: this.sharedLeafAtlas(quality.anisotropy),
+          bark: { map: this.sliceTextures.bark.map }
+        },
+        anisotropy: quality.anisotropy,
         windField: this.windField
       });
       // Authored hero trees already carry the shadow pass. This volume
@@ -815,6 +832,7 @@ export class World {
       vegetation.group.traverse((node) => {
         if (node instanceof THREE.Mesh) node.castShadow = false;
       });
+      this.brutalVegetationGroup = vegetation.group;
       this.group.add(vegetation.group);
       this.group.userData.brutalVegetationStats = vegetation.stats;
       if (typeof document !== "undefined") {
@@ -835,6 +853,11 @@ export class World {
         heightAt: terrainHeight,
         sunDirection: ENV_SUN_DIRECTION,
         windField: this.windField,
+        textures: {
+          atlas: this.sharedLeafAtlas(quality.anisotropy),
+          barkBroadleaf: this.sliceTextures.bark.map,
+          barkBroadleafNormal: this.sliceTextures.bark.normalMap
+        },
         anisotropy: quality.anisotropy,
         // Authored hero trees carry the shadow pass. Branch canopy
         // receives shade; casting from leaf cards doubles shadow
@@ -996,6 +1019,27 @@ export class World {
     if (typeof window !== "undefined") {
       (window as unknown as { __arcaGateInventory?: unknown }).__arcaGateInventory = inventory;
     }
+  }
+
+  private sharedLeafAtlas(anisotropy: number): THREE.Texture {
+    if (!this.leafAtlasTexture) {
+      const base = import.meta.env.BASE_URL.endsWith("/")
+        ? import.meta.env.BASE_URL
+        : `${import.meta.env.BASE_URL}/`;
+      const texture = new THREE.TextureLoader().load(
+        `${base}assets/desktop-v3/vegetation/leaf-cluster-atlas.webp`
+      );
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.wrapS = THREE.ClampToEdgeWrapping;
+      texture.wrapT = THREE.ClampToEdgeWrapping;
+      texture.generateMipmaps = true;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      texture.anisotropy = anisotropy;
+      texture.name = "shared-leaf-cluster-atlas";
+      this.leafAtlasTexture = texture;
+    }
+    return this.leafAtlasTexture;
   }
 
   private windMaterial(
@@ -1269,6 +1313,7 @@ export class World {
     const position = geometry.attributes.position as THREE.BufferAttribute;
     const uv = geometry.attributes.uv as THREE.BufferAttribute;
     const colors = new Float32Array(position.count * 3);
+    const groundData = new Float32Array(position.count * 4);
     const heights = new Float32Array(position.count);
     for (let i = 0; i < position.count; i++) {
       const x = position.getX(i);
@@ -1382,12 +1427,25 @@ export class World {
       colors[i * 3] = color.r * ao;
       colors[i * 3 + 1] = color.g * ao;
       colors[i * 3 + 2] = color.b * ao;
+      const roadDist = nearestTrackCoarse(x, z).distance;
+      groundData[i * 4] = roadDist;
+      groundData[i * 4 + 1] = moisture;
+      groundData[i * 4 + 2] = clamp(ao, 0.42, 1.02);
+      groundData[i * 4 + 3] = clamp(
+        smoothstep(0.45, 1.05, slope) * 0.85
+        - forest * 0.55
+        - smoothstep(46, 18, channel) * 0.35,
+        -1, 1
+      );
     }
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geometry.setAttribute("aGround", new THREE.BufferAttribute(groundData, 4));
     geometry.computeVertexNormals();
     const material = this.surfaceMaterial(this.textures.ground, 0.98, 0.7);
     material.vertexColors = true;
-    applyGroundBlend(material, this.sliceTextures.groundLayers, { kind: "ground", mode: "biome" });
+    applyGroundBlend(material, this.sliceTextures.groundLayers, {
+      kind: "ground", mode: "biome", data: true
+    });
     applyCloudShadow(material, this.windField, 0.8);
     const terrain = new THREE.Mesh(geometry, material);
     terrain.receiveShadow = true;
@@ -1411,14 +1469,16 @@ export class World {
 
   private buildRoad(): void {
     const offsets = [-8.6, -7.4, -6.4, -5.9, -5.55, -4.6, -3.4, -2.35, -1.7, -0.85, 0, 0.85, 1.7, 2.35, 3.4, 4.6, 5.55, 5.9, 6.4, 7.4, 8.6];
-    const segments: Array<{ a: number; b: number; set: SurfaceSet; normal: number }> = [
-      { a: 0, b: BRIDGE_A, set: this.textures.asphalt, normal: 0.8 },
-      { a: BRIDGE_A, b: BRIDGE_B, set: this.textures.concrete, normal: 0.7 },
-      { a: BRIDGE_B, b: 0.47, set: this.textures.asphalt, normal: 0.8 },
-      { a: 0.47, b: 0.575, set: this.textures.gravel, normal: 0.55 },
-      { a: 0.575, b: 0.705, set: this.textures.asphalt, normal: 0.8 },
-      { a: 0.705, b: 0.775, set: this.textures.dirt, normal: 0.8 },
-      { a: 0.775, b: 1, set: this.textures.asphalt, normal: 0.8 }
+    const segments: Array<{
+      a: number; b: number; set: SurfaceSet; normal: number; tile: number;
+    }> = [
+      { a: 0, b: BRIDGE_A, set: this.textures.asphalt, normal: 0.8, tile: 5.55 },
+      { a: BRIDGE_A, b: BRIDGE_B, set: this.textures.concrete, normal: 0.7, tile: 3.4 },
+      { a: BRIDGE_B, b: 0.47, set: this.textures.asphalt, normal: 0.8, tile: 5.55 },
+      { a: 0.47, b: 0.575, set: this.textures.gravel, normal: 0.55, tile: 2.4 },
+      { a: 0.575, b: 0.705, set: this.textures.asphalt, normal: 0.8, tile: 5.55 },
+      { a: 0.705, b: 0.775, set: this.textures.dirt, normal: 0.8, tile: 2.8 },
+      { a: 0.775, b: 1, set: this.textures.asphalt, normal: 0.8, tile: 5.55 }
     ];
     const materials = new Map<SurfaceSet, THREE.MeshStandardMaterial>();
     for (const segment of segments) {
@@ -1459,26 +1519,32 @@ export class World {
           positions[i * 3] = sample.x + sample.nx * offset;
           positions[i * 3 + 1] = this.roadHeightAt(sample, offset) - 0.01;
           positions[i * 3 + 2] = sample.z + sample.nz * offset;
-          uvs[i * 2] = clamp((offset + 7.4) / 14.8, 0, 1);
-          uvs[i * 2 + 1] = s / 9;
+          // Physical tile UV. The retired strip texture mirrored a
+          // photograph every 3.7 m across the ribbon and ruled
+          // symmetry axes down the road; the seamless nature pack
+          // now repeats at its authored metre scale instead.
+          uvs[i * 2] = offset / segment.tile;
+          uvs[i * 2 + 1] = s / segment.tile;
           // Vertex AO at the edges, polish in the wheel bands, patch tint
           // drift along the lap and baked canopy dapple in forest sections.
-          let shade = 1;
           const abs = Math.abs(offset);
-          if (abs > 7.3) shade *= 0.84;
-          else if (abs > 6.3) shade *= 0.94;
-          if (Math.abs(abs - 1.7) < 0.01) shade *= 0.985;
-          shade *= 0.97 + valueNoise2(s * 0.045, offset * 0.4) * 0.05;
+          let shade = 1
+            - smoothstep(6.2, 8.6, abs) * 0.16
+            - Math.exp(-(((abs - 1.7) / 0.85) ** 2)) * 0.025;
+          shade *= 0.96 + valueNoise2(s * 0.045, offset * 0.4) * 0.07
+            + (valueNoise2(s * 0.21 + 9, offset * 0.9) - 0.5) * 0.035;
           if (forest) {
             const dapple = valueNoise2(s * 0.055 + 4.2, offset * 0.5 - 2.0);
             shade *= 0.88 + smoothstep(0.32, 0.72, dapple) * 0.13;
           }
           // Warm gravel shoulder band outside the edge line so the
           // ribbon separates from the dark apron at chase distance.
-          const shoulder = abs > 6.25 && abs < 7.45 ? 1 : 0;
-          colors[i * 3] = shade * (shoulder ? 1.16 : 1);
-          colors[i * 3 + 1] = shade * (shoulder ? 1.08 : 1);
-          colors[i * 3 + 2] = shade * (shoulder ? 0.96 : 0.995);
+          const shoulder = smoothstep(5.9, 7.1, abs)
+            * (1 - smoothstep(7.5, 8.6, abs))
+            * (0.55 + valueNoise2(s * 0.08, offset) * 0.7);
+          colors[i * 3] = shade * (1 + shoulder * 0.14);
+          colors[i * 3 + 1] = shade * (1 + shoulder * 0.07);
+          colors[i * 3 + 2] = shade * (0.995 - shoulder * 0.03);
         }
         if (r < rows - 1) {
           for (let cIdx = 0; cIdx < cols - 1; cIdx++) {
@@ -1510,16 +1576,17 @@ export class World {
   // sides, skipped across the bridge span where the deck stands free.
   private buildApron(): void {
     const sideOffsets = [
-      [-16, -12.5, -10, -8.4, -7.3],
-      [7.3, 8.4, 10, 12.5, 16]
+      [-16, -14, -12.5, -11, -10, -9.2, -8.4, -7.8, -7.3],
+      [7.3, 7.8, 8.4, 9.2, 10, 11, 12.5, 14, 16]
     ];
-    const step = 8;
+    const step = 4;
     const rows = Math.floor(TRACK_SAMPLES.length / step) + 1;
-    const colsPerSide = 5;
+    const colsPerSide = sideOffsets[0].length;
     const totalCols = colsPerSide * 2;
     const positions = new Float32Array(rows * totalCols * 3);
     const uvs = new Float32Array(rows * totalCols * 2);
     const colors = new Float32Array(rows * totalCols * 3);
+    const groundData = new Float32Array(rows * totalCols * 4);
     const indices: number[] = [];
     const dirt = new THREE.Color(0x63543e);
     const dry = new THREE.Color(0x5d7046);
@@ -1548,17 +1615,29 @@ export class World {
           positions[i * 3 + 2] = z;
           uvs[i * 2] = x / 6;
           uvs[i * 2 + 1] = z / 6;
-          if (fraction > 0.47 && fraction < 0.575) color.copy(gravelTint);
-          else color.copy(abs < 8.6 ? dirt : abs < 11 ? dry : grass);
-          // Drainage line just off the shoulder and a damp grass edge
-          // where the apron meets planting, so the road edge has a wet
-          // dark seam instead of a pale dirt stripe.
-          if (abs > 8.9 && abs < 10.1) color.multiplyScalar(0.72);
-          else if (abs >= 11 && abs < 13.2) color.lerp(new THREE.Color(0x3d5c34), 0.45);
-          const variation = 0.90 + valueNoise2(x * 0.08, z * 0.08) * 0.18;
+          const parcel = fbm2(x * 0.055 + 4, z * 0.055 - 8, 3);
+          const dryWeight = smoothstep(8.2, 11.4, abs + (parcel - 0.5) * 3.2);
+          const grassWeight = smoothstep(10.4, 14.2, abs + (parcel - 0.5) * 4.0);
+          color.copy(dirt).lerp(dry, dryWeight).lerp(grass, grassWeight);
+          if (fraction > 0.47 && fraction < 0.575) {
+            color.lerp(gravelTint, 0.72);
+          }
+          const drainage = Math.exp(-(((abs - 9.5) / 0.85) ** 2));
+          color.multiplyScalar(1 - drainage * 0.28);
+          color.lerp(new THREE.Color(0x3d5c34),
+            Math.exp(-(((abs - 12.1) / 1.5) ** 2)) * 0.34);
+          const variation = 0.88 + valueNoise2(x * 0.08, z * 0.08) * 0.22;
           colors[i * 3] = color.r * variation;
           colors[i * 3 + 1] = color.g * variation;
           colors[i * 3 + 2] = color.b * variation;
+          groundData[i * 4] = abs;
+          groundData[i * 4 + 1] = clamp(
+            0.34 + drainage * 0.48 + grassWeight * 0.18
+            + (parcel - 0.5) * 0.24, 0, 1);
+          groundData[i * 4 + 2] = clamp(
+            0.88 + parcel * 0.14 - drainage * 0.16, 0.55, 1.02);
+          groundData[i * 4 + 3] = clamp(
+            (1 - grassWeight) * 0.55 - grassWeight * 0.45, -1, 1);
         }
       }
       if (r < rows - 1) {
@@ -1580,11 +1659,14 @@ export class World {
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geometry.setAttribute("aGround", new THREE.BufferAttribute(groundData, 4));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     const material = this.surfaceMaterial(this.textures.ground, 0.98, 0.8);
     material.vertexColors = true;
-    applyGroundBlend(material, this.sliceTextures.groundLayers, { kind: "ground", mode: "biome" });
+    applyGroundBlend(material, this.sliceTextures.groundLayers, {
+      kind: "ground", mode: "biome", data: true
+    });
     material.polygonOffset = true;
     material.polygonOffsetFactor = -1;
     material.polygonOffsetUnits = -1;
@@ -1594,13 +1676,30 @@ export class World {
     this.group.add(apron);
   }
 
-  // Basalt retaining walls where the road is cut into the hillside or built
-  // up on fill above a drop.
+  // Basalt retaining walls where the road is cut into the hillside or
+  // built up on fill above a drop. The 0.9.0 wall was one flat
+  // vertical strip with a ruled top edge, the single most block-like
+  // surface on the lap. It now has a talus toe, a battered mid face,
+  // a broken top edge and a cap that turns back into the hillside,
+  // with moisture, moss and baked AO carried in vertex data through
+  // the same photographic ground blend as the gate corridor.
   private buildRetainingWalls(): void {
     const positions: number[] = [];
     const uvs: number[] = [];
+    const colors: number[] = [];
+    const groundData: number[] = [];
     const indices: number[] = [];
-    const step = 3;
+    const step = 2;
+    // Profile from road side to hillside: lateral offset from the
+    // wall line, height fraction, moisture, AO and tint.
+    const profile = [
+      { out: -1.25, h: -0.04, moisture: 0.86, ao: 0.62, tint: [0.42, 0.46, 0.36] },
+      { out: -0.35, h: 0.0, moisture: 0.80, ao: 0.70, tint: [0.50, 0.52, 0.42] },
+      { out: 0.0, h: 0.34, moisture: 0.62, ao: 0.82, tint: [0.62, 0.62, 0.54] },
+      { out: 0.22, h: 0.68, moisture: 0.48, ao: 0.90, tint: [0.70, 0.69, 0.60] },
+      { out: 0.42, h: 1.0, moisture: 0.36, ao: 0.97, tint: [0.76, 0.74, 0.64] },
+      { out: 1.15, h: 1.04, moisture: 0.30, ao: 1.0, tint: [0.58, 0.64, 0.48] }
+    ] as const;
     for (const side of [-1, 1]) {
       let prevRow = -1;
       for (let i = 0; i <= TRACK_SAMPLES.length; i += step) {
@@ -1611,10 +1710,6 @@ export class World {
         const probeY = terrainHeight(probeX, probeZ);
         const onBridge = fraction > BRIDGE_A - 0.01 && fraction < BRIDGE_B + 0.01;
         const onHarbor = fraction < 0.14 || fraction > 0.96;
-        // Coffee corridor: the gate terrain terrace and forest slope
-        // own both banks. The generic cut wall stood 3.15 m of flat
-        // basalt texture in front of the terraces and read as one tan
-        // cliff band down the whole sector.
         const onCoffee = fraction > 0.358 && fraction < 0.492;
         let bottom = 0;
         let top = 0;
@@ -1630,15 +1725,41 @@ export class World {
           prevRow = -1;
           continue;
         }
-        const x = sample.x + sample.nx * offset;
-        const z = sample.z + sample.nz * offset;
+        const sDist = fraction * TRACK_LENGTH;
+        const topBreak = (valueNoise2(sDist * 0.11, side * 4.7) - 0.5) * 0.34
+          + (valueNoise2(sDist * 0.035, side * 8.1) - 0.5) * 0.42;
         const rowIndex = positions.length / 3;
-        positions.push(x, bottom, z, x, top, z);
-        const u = (i * (TRACK_LENGTH / TRACK_SAMPLES.length)) / 5;
-        uvs.push(u, 0, u, (top - bottom) / 2.4);
+        for (const point of profile) {
+          const lateral = offset + side * point.out
+            + side * (valueNoise2(sDist * 0.07 + point.h * 3, side * 2.9) - 0.5) * 0.22;
+          const x = sample.x + sample.nx * lateral;
+          const z = sample.z + sample.nz * lateral;
+          const y = bottom + (top - bottom) * point.h
+            + (point.h > 0.9 ? topBreak : topBreak * point.h * 0.35);
+          positions.push(x, y, z);
+          uvs.push(sDist / 5, y / 2.4);
+          const tone = 0.88 + valueNoise2(x * 0.13, z * 0.13) * 0.24;
+          colors.push(
+            point.tint[0] * tone,
+            point.tint[1] * tone,
+            point.tint[2] * tone
+          );
+          groundData.push(
+            Math.abs(lateral),
+            point.moisture,
+            point.ao,
+            0.72
+          );
+        }
         if (prevRow >= 0) {
-          if (side > 0) indices.push(prevRow, prevRow + 1, rowIndex, prevRow + 1, rowIndex + 1, rowIndex);
-          else indices.push(prevRow, rowIndex, prevRow + 1, prevRow + 1, rowIndex, rowIndex + 1);
+          for (let cIdx = 0; cIdx < profile.length - 1; cIdx++) {
+            const a = prevRow + cIdx;
+            const b = a + 1;
+            const cNext = rowIndex + cIdx;
+            const d = cNext + 1;
+            if (side > 0) indices.push(a, b, cNext, b, d, cNext);
+            else indices.push(a, cNext, b, b, cNext, d);
+          }
         }
         prevRow = rowIndex;
       }
@@ -1647,11 +1768,16 @@ export class World {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
     geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uvs), 2));
+    geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(colors), 3));
+    geometry.setAttribute("aGround", new THREE.BufferAttribute(new Float32Array(groundData), 4));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    const material = this.surfaceMaterial(this.textures.basalt, 0.95, 1.2);
-    material.color.setRGB(0.60, 0.66, 0.56);
+    const material = this.surfaceMaterial(this.textures.basalt, 0.97, 1.1);
+    material.vertexColors = true;
     material.side = THREE.DoubleSide;
+    applyGroundBlend(material, this.sliceTextures.groundLayers, {
+      kind: "basalt", mode: "tint", data: true
+    });
     const walls = new THREE.Mesh(geometry, material);
     walls.castShadow = false;
     walls.receiveShadow = true;
@@ -2449,8 +2575,8 @@ export class World {
     this.addInstanced(palmFrondGeo(6303), this.palmMaterial, palmSpecs, { castShadow: false, quality: "veg" });
     this.addInstanced(shrubCardGeo(7404), this.shrubMaterial, this.shuffleSpecs(keptShrub, rng), { castShadow: false, quality: "veg" });
     this.addInstanced(coffeeCardGeo(8505), this.shrubMaterial, this.shuffleSpecs(keptCoffee, rng), { castShadow: false, quality: "veg" });
-    this.addInstanced(rockGeo(9606), this.propMaterial, this.shuffleSpecs(keptRock, rng), { castShadow: false, quality: "veg" });
-    this.addInstanced(basaltClusterGeo(10707), this.propMaterial, this.shuffleSpecs(keptBasalt, rng), { castShadow: false, quality: "veg" });
+    this.addInstanced(rockGeo(9606), this.rockMaterial, this.shuffleSpecs(keptRock, rng), { castShadow: false, quality: "veg" });
+    this.addInstanced(basaltClusterGeo(10707), this.rockMaterial, this.shuffleSpecs(keptBasalt, rng), { castShadow: false, quality: "veg" });
     this.addInstanced(grassCardGeo(11808), this.grassMaterial, this.shuffleSpecs(keptGrass, rng), { castShadow: false, receiveShadow: false, quality: "grass", grass: true });
     this.addInstanced(flowerGeo(), this.propMaterial, this.shuffleSpecs(keptFlowers, rng), { castShadow: false, quality: "grass", grass: true });
     this.addInstanced(discGeo(1, 12909, 0.22), this.contactMaterial, this.shuffleSpecs(keptContact, rng), {
@@ -3995,7 +4121,7 @@ export class World {
     for (const side of [-1, 1]) {
       const faceStartF = 0.455;
       const faceEndF = side < 0 ? 0.715 : 0.665;
-      const stepMeters = 4.2;
+      const stepMeters = 2.8;
       const startS = faceStartF * TRACK_LENGTH;
       const endS = faceEndF * TRACK_LENGTH;
       const rows = Math.max(2, Math.floor((endS - startS) / stepMeters) + 1);
@@ -4085,10 +4211,9 @@ export class World {
           // vertical erosion streaks, moss on ledges and the damp foot,
           // grass taking over bench and apron, contact shade at the toe.
           const rel = y - sample.y;
-          const bandPos = rel / 1.35;
-          const band = Math.floor(bandPos);
-          let shade = band % 2 === 0 ? 0.90 : 1.14;
-          shade *= 0.70 + smoothstep(0.0, 0.22, bandPos - band) * 0.30;
+          const bandWarp = fbm2(x * 0.035 + 6, z * 0.035, 2) * 1.8;
+          let shade = 1.0 + Math.sin((rel + bandWarp) * 2.35) * 0.085
+            + Math.sin((rel + bandWarp * 0.4) * 5.7) * 0.035;
           shade *= 0.84 + streak * 0.32;
           if (streak > 0.72 && isFace) shade *= 0.78;
           shade *= 0.90 + valueNoise2(x * 0.16, z * 0.16) * 0.20;
@@ -5475,15 +5600,15 @@ export class World {
       carpetGeo.computeVertexNormals();
       const carpetMaterial = new THREE.MeshStandardMaterial({
         map: this.sliceTextures.canopy,
-        alphaTest: 0.46,
+        alphaTest: 0.36,
         side: THREE.DoubleSide,
         vertexColors: true,
         roughness: 1,
         metalness: 0,
         envMapIntensity: 0.22
       });
-      carpetMaterial.color.setRGB(0.34, 0.50, 0.36);
-      carpetMaterial.emissive.setRGB(0.003, 0.008, 0.003);
+      carpetMaterial.color.setRGB(0.52, 0.62, 0.52);
+      carpetMaterial.emissive.setRGB(0, 0, 0);
       interface CarpetSpec { x: number; y: number; z: number; w: number; h: number; rot: number; tint: THREE.Color }
       const specs: CarpetSpec[] = [];
       const carpetRng = mulberry(20261227);
@@ -6948,6 +7073,26 @@ export class World {
         material.alphaToCoverage = alphaToCoverage;
         material.needsUpdate = true;
       }
+    }
+    for (const root of [this.brutalVegetationGroup, this.branchVegetation?.group]) {
+      root?.traverse((node) => {
+        if (!(node instanceof THREE.Mesh)) return;
+        const materials = Array.isArray(node.material)
+          ? node.material : [node.material];
+        for (const material of materials) {
+          if (material instanceof THREE.MeshStandardMaterial
+            && material.alphaTest > 0
+            && material.alphaToCoverage !== alphaToCoverage) {
+            material.alphaToCoverage = alphaToCoverage;
+            material.needsUpdate = true;
+          }
+        }
+      });
+    }
+    if (this.leafAtlasTexture
+      && this.leafAtlasTexture.anisotropy !== desiredAnisotropy) {
+      this.leafAtlasTexture.anisotropy = desiredAnisotropy;
+      this.leafAtlasTexture.needsUpdate = true;
     }
     for (const entry of this.qualityMeshes) {
       const rawScale = entry.kind === "grass" ? quality.grassScale : quality.vegetationScale;

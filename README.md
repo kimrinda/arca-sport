@@ -5,10 +5,10 @@ volcanic circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.9.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.10.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
-hardware and touch devices. The full game download is about 93
+hardware and touch devices. The full game download is about 86
 MB. Textures and authored models stream in progressively over canvas and
 procedural fallbacks, so the garage appears before every asset has
 arrived, but a fast connection helps on first load.
@@ -96,18 +96,23 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.9.0 is a scenery value and composition pass. Backdrop volcano,
-ridges, and islands carry baked aerial perspective instead of being erased
-by gameplay fog, the photographic sky and authored sun read inside the
-frame band, and sea reflection gains a zenith to horizon gradient, distance
-faded ripple, animated foam, and cloud shadow shared with terrain and road.
-Canopy, grass, terrace, cliff, and ground registers are decorrelated and
-desaturated so patchwork, terrace stripes, neon grass, and orange cliff
-stop surviving at chase distance. Building facades, glass, roofs, and
-contact grounding lift by material class with per house variation, village
-and warehouse rows gain deterministic placement and skyline variation, and
-the harbor ship, cranes, containers, and lamps compose earlier in frame.
-Leaves, birds, motes, gust fronts, and cloud shadow read as one wind field.
+Version 0.10.0 is a natural elements pass, from playtest feedback that
+cliffs, soil, grass, and trees read like blocky game textures. The audit
+found the cause was not texture resolution: tile seams ruled a grid every
+few metres, smooth soil photographs collapsed to flat color at chase
+distance, saturated greens multiplied through texture, tint, and grade,
+transparent leaf texels carried near black RGB into every mip edge, and
+flat faceted geometry sat under photographic maps. Ground, cliff, soil,
+road, shoulder, rock, sand, and bark now share one seamless photographic
+nature pack with natural grades, aggregate grain, and a shore sand
+register. Terrain, apron, and retaining walls carry road distance,
+moisture, and baked shade data into the blend. The road ribbon samples
+physical metre tiles instead of a mirrored strip photograph. Grass is
+bent blade ribbons with dirt roots and straw tips, shrubs sample
+photographic leaf clusters, branch crowns use fitted impostor silhouettes
+with sky holes, and Medium no longer plants more vegetation than High.
+Superseded texture generations were deleted, so the download and texture
+residency ceiling both fall.
 It builds on 0.8.0 residual feel fixes, 0.7.0 drift smoothness, 0.6.0
 pointer lock mouse look, tire marks, mud, staged startup, and the 0.5.0
 anchored chase camera, pedal and brake ramps, rebuilt Kaze GT nose and
@@ -117,8 +122,8 @@ project in Blender and shipped as GLB levels of detail with impostors.
 The harbor, coffee highland, spawn, and lighthouse hairpin sectors carry
 the authored placement: a regraded coffee corridor with terraces and a
 farmhouse clearing, forest carpet backdrops, harbor street fabric, and a
-six layer photographic ground blend (grass, forest floor, dirt, scree,
-cliff, concrete) driven by slope, moisture, curvature, and road distance.
+seven layer photographic ground blend (grass, forest floor, dirt, scree,
+cliff, concrete, sand) driven by slope, moisture, curvature, and road distance.
 Road, rock, bark, carbon, and leather surfaces use photographic CC0
 texture sets recorded in [docs/LICENSES.md](docs/LICENSES.md). A CC0 sky
 HDRI drives the sky dome and image based lighting, aligned to the fixed
@@ -146,11 +151,11 @@ width, High 1920 px, Medium 1600 px, Low 1280 px. An adaptive governor
 steps render scale through 1, 0.85, 0.7, and 0.6 under sustained frame
 pressure and recovers when there is headroom. Touch devices start on Low.
 
-The High scenery budget is about 455 draw calls and 2.19 million
-triangles in the garage and about 618 draw calls and 2.85 million
-triangles in the coffee sector. The 0.9.0 scenery pass adds no new draw
-family, texture, or model, keeps texture residency ceiling unchanged, and
-tightens the building level of detail ring. Those are budget measurements,
+The 0.10.0 nature pass deletes superseded texture generations: dist
+falls from about 93.3 MB to 86.1 MB, first load critical estimate from
+22.49 MB to about 22.1 MB, and texture residency ceiling from about
+0.80 GB to 0.62 GB. Coffee sector visible vegetation triangles fall in
+the lane harness while verge grass density rises. Those are budget measurements,
 not frame rate claims. Real GPU frame rate, thermals, and driving feel
 still need desktop playtesting. Press O or use the garage button for the
 performance overlay: FPS, frame p50, p95, p99, simulation and submit
@@ -185,7 +190,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.9.0 is a desktop alpha, not a clean alpha. Known limits: the
+Version 0.10.0 is a desktop alpha, not a clean alpha. Known limits: the
 download is large for a browser game, first load streams tens of megabytes
 of textures and models, texture residency is still high without GPU
 compressed textures, the authored presentation covers the harbor, coffee,

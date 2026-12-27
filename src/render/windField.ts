@@ -237,7 +237,7 @@ float cloudShadowFactor(vec2 worldXZ) {
 }
 `;
 
-export type WindSwayWeight = "height" | "uv" | "uvX" | "hang";
+export type WindSwayWeight = "height" | "uv" | "uvX" | "hang" | "cardV";
 
 export interface WindSwayOptions {
   /**
@@ -252,7 +252,10 @@ export interface WindSwayOptions {
   flutter?: number;
   /**
    * height: smoothstep(baseHeight, topHeight, local y), for trunks,
-   * grass, shrubs. uv: uv.y, card base 0 to tip 1, for leaf cards.
+   * grass, shrubs. uv: uv.y, card base 0 to tip 1, for leaf cards
+   * whose uv is not an atlas rect. cardV: the float cardV attribute,
+   * card base 0 to tip 1, for atlas cards whose uv.y is a tile rect
+   * and must never double as a wind weight.
    * uvX: uv.x, side pinned cloth such as a flag. hang: local y below
    * zero, top pinned cloth and hanging fringe. Default height.
    */
@@ -285,7 +288,9 @@ export function windSwayChunk(options: WindSwayOptions = {}): string {
   const base = options.baseHeight ?? 0.08;
   const top = options.topHeight ?? 1.0;
   const power = options.power ?? 1;
-  const weightExpr = weight === "uv"
+  const weightExpr = weight === "cardV"
+    ? "clamp(cardV, 0.0, 1.0)"
+    : weight === "uv"
     ? "clamp(uv.y, 0.0, 1.0)"
     : weight === "uvX"
       ? "clamp(uv.x, 0.0, 1.0)"
@@ -365,7 +370,9 @@ export function applyWindSway<T extends THREE.Material>(
     shader.uniforms.uWindDir = uniforms.uWindDir;
     shader.uniforms.uWindGust = uniforms.uWindGust;
     if (!shader.vertexShader.includes("windGustAt")) {
-      shader.vertexShader = `${WIND_GUST_GLSL}\n${shader.vertexShader}`;
+      const decl = options.weight === "cardV"
+        ? "attribute float cardV;\n" : "";
+      shader.vertexShader = `${decl}${WIND_GUST_GLSL}\n${shader.vertexShader}`;
     }
     if (shader.vertexShader.includes("#include <begin_vertex>")) {
       shader.vertexShader = shader.vertexShader.replace(
