@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Validate authored Blender GLB assets without external dependencies.
 
-Reads the glTF JSON chunk and accessor metadata only. It reports triangle
-counts, primitive and material counts, named nodes, UV and normal coverage,
-file sizes and SHA256 hashes for the asset gate manifest.
+Reads the glTF JSON chunk and accessor metadata, and checks
+external image URIs resolve to shipped files. KTX2 images
+must carry a valid KTX2 header with power of two dimensions
+and a mip chain, and every texture using one must declare
+KHR_texture_basisu, which must also appear in
+extensionsUsed and extensionsRequired. It reports triangle
+counts, primitive and material counts, named nodes, UV and
+normal coverage, file sizes and SHA256 hashes for the asset
+gate manifest.
 """
 
 from __future__ import annotations
@@ -68,6 +74,43 @@ def inspect(path: Path) -> dict:
                 triangles += count // 3
             elif mode in (5, 6):
                 triangles += max(0, count - 2)
+    # External images must resolve, and KTX2 images must be
+    # wired through KHR_texture_basisu or the loader would
+    # hand a .ktx2 file to the image decoder.
+    ktx2_magic = bytes([0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30,
+                        0xBB, 0x0D, 0x0A, 0x1A, 0x0A])
+    ktx2_images = set()
+    for index, image in enumerate(document.get("images", [])):
+        uri = image.get("uri")
+        if not uri or uri.startswith("data:"):
+            continue
+        target = (path.parent / uri).resolve()
+        if not target.exists():
+            raise ValueError(f"missing external image {uri}")
+        if uri.endswith(".ktx2"):
+            head = target.read_bytes()[:80]
+            if len(head) < 80 or head[:12] != ktx2_magic:
+                raise ValueError(f"bad KTX2 header in {uri}")
+            width, height = struct.unpack_from("<II", head, 20)
+            levels = struct.unpack_from("<I", head, 40)[0]
+            if width == 0 or height == 0 or levels == 0:
+                raise ValueError(f"bad KTX2 dimensions in {uri}")
+            if width & (width - 1) or height & (height - 1):
+                raise ValueError(f"KTX2 not power of two in {uri}")
+            if image.get("mimeType") != "image/ktx2":
+                raise ValueError(f"KTX2 mimeType missing in {uri}")
+            ktx2_images.add(index)
+    if ktx2_images:
+        for name in ("extensionsUsed", "extensionsRequired"):
+            if "KHR_texture_basisu" not in document.get(name, []):
+                raise ValueError(f"KHR_texture_basisu missing from {name}")
+        for texture in document.get("textures", []):
+            source = texture.get("source")
+            basisu = texture.get("extensions", {}).get(
+                "KHR_texture_basisu", {})
+            if source in ktx2_images and basisu.get("source") != source:
+                raise ValueError(
+                    "texture over KTX2 image without basisu extension")
     nodes = [node.get("name", "") for node in document.get("nodes", [])]
     materials = [material.get("name", "") for material in document.get("materials", [])]
     images = document.get("images", [])
@@ -85,6 +128,7 @@ def inspect(path: Path) -> dict:
         "normalPrimitives": normal_primitives,
         "colorPrimitives": color_primitives,
         "extensionsUsed": document.get("extensionsUsed", []),
+        "ktx2Images": len(ktx2_images),
     }
 
 

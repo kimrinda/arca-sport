@@ -878,3 +878,175 @@ test("lane change at speed settles without hunting", () => {
   assert.ok(Math.abs(car.yawRate) < 0.03, `residual yaw ${car.yawRate}`);
   assert.ok(Math.abs(car.slipAngle) < 0.02, `residual slip ${car.slipAngle}`);
 });
+
+/**
+ * Scripted handbrake drift trace with a feedback driver, mirroring the
+ * headless drift metrics harness. Sustain, catch, wall ride, and slip
+ * oscillation are asserted together so a tuning change cannot trade
+ * one residual against another unnoticed.
+ */
+function handbrakeTrace(carId: CarId) {
+  const spec = getCarSpec(carId);
+  const car = createCarState(carId);
+  const station = TRACK_LENGTH * 0.565;
+  resetCarToStation(car, station, carId);
+  const sample = sampleAtDistance(station);
+  car.x += sample.nx * 3.5;
+  car.z += sample.nz * 3.5;
+  car.yaw = sample.heading;
+  car.vx = Math.cos(sample.heading) * 22;
+  car.vz = Math.sin(sample.heading) * 22;
+  car.forwardSpeed = 22;
+  car.throttlePedal = 0.5;
+  const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+  const headingError = () => {
+    let d = car.yaw - sampleAtDistance(car.station).heading;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    return d;
+  };
+  const countersteer = (fraction: number) => {
+    const lock = Math.max(
+      0.06,
+      maxSteerLock(car.forwardSpeed, Math.sign(car.slipAngle) || 1, car.slipAngle, carId)
+    );
+    return clamp((fraction * car.slipAngle) / lock, -1, 1);
+  };
+  const driftSteer = (desired: number, fraction: number, gain: number) =>
+    clamp(countersteer(fraction) + clamp((desired - headingError()) * gain, -0.7, 0.7), -1, 1);
+  const alignSteer = () =>
+    clamp(
+      countersteer(1.05) + clamp(-headingError() * 3.5, -0.85, 0.85) - clamp(car.lateral * 0.1, -0.7, 0.7),
+      -1,
+      1
+    );
+  const holdThrottle = (target: number, base: number) =>
+    clamp(base + (target - car.forwardSpeed) * 0.08, 0, 1);
+  let sustainSum = 0;
+  let sustainSteps = 0;
+  let wallSteps = 0;
+  let peakSlip = 0;
+  let slipOscillations = 0;
+  let slipState = 0;
+  let catchTime = -1;
+  const slipHistory: number[] = [];
+  for (let i = 0; i < Math.round(4.4 * 120); i++) {
+    const t = i / 120;
+    let input: CarInput;
+    if (t < 0.3) input = { ...idle, throttle: holdThrottle(22, 0.45), steer: alignSteer() };
+    else if (t < 0.58) input = { ...idle, throttle: 0.25, steer: -0.8, handbrake: true };
+    else if (t < 2.4) input = { ...idle, throttle: 1, steer: driftSteer(-0.42, 0.3, 1.2) };
+    else if (t < 3.3) input = { ...idle, throttle: 0.5, steer: driftSteer(0, 1.15, 2.2) };
+    else input = { ...idle, throttle: holdThrottle(26, 0.6), steer: alignSteer() };
+    stepCar(car, input, 1 / 120, spec);
+    const slipDeg = Math.abs(car.slipAngle) * (180 / Math.PI);
+    peakSlip = Math.max(peakSlip, slipDeg);
+    if (t >= 1.2 && t < 2.4) {
+      sustainSum += slipDeg;
+      sustainSteps++;
+    }
+    if (Math.abs(car.lateral) >= sampleAtDistance(car.station).corridorHalf - 0.2) wallSteps++;
+    slipHistory.push(car.slipAngle * (180 / Math.PI));
+    if (t >= 2.4) {
+      const signed = car.slipAngle * (180 / Math.PI);
+      const next = signed > 1 ? 1 : signed < -1 ? -1 : slipState;
+      if (slipState !== 0 && next !== 0 && next !== slipState) slipOscillations++;
+      if (next !== 0) slipState = next;
+      if (catchTime < 0) {
+        const window = slipHistory.slice(-30);
+        if (window.length === 30 && window.every((v) => Math.abs(v) < 5)) {
+          catchTime = t - 0.25 - 2.4;
+        }
+      }
+    }
+  }
+  return {
+    sustainMeanSlipDeg: sustainSteps ? sustainSum / sustainSteps : 0,
+    catchTime: Math.max(0, catchTime),
+    wallRideSeconds: wallSteps / 120,
+    slipOscillations,
+    peakSlipDeg: peakSlip,
+    exitSpeedKmh: car.forwardSpeed * 3.6
+  };
+}
+
+test("handbrake drift sustains, catches, and leaves the wall in every car", () => {
+  const results = new Map(CAR_SPECS.map((spec) => [spec.id, handbrakeTrace(spec.id)]));
+  // The all-wheel-drive and mid-engine cars used to collapse to a
+  // diagonal drive and ride the barrier. They must hold real angle.
+  assert.ok((results.get("kaze-gt")?.sustainMeanSlipDeg as number) > 5.5, JSON.stringify([...results]));
+  assert.ok((results.get("vulcano-v10")?.sustainMeanSlipDeg as number) > 7.5, JSON.stringify([...results]));
+  assert.ok((results.get("sakura-rz")?.sustainMeanSlipDeg as number) > 13, JSON.stringify([...results]));
+  for (const [id, result] of results) {
+    assert.ok(result.catchTime < 0.36, `${id} catch ${result.catchTime}`);
+    assert.ok(result.wallRideSeconds < 0.22, `${id} wall ride ${result.wallRideSeconds}`);
+    assert.ok(result.slipOscillations <= 1, `${id} slip oscillations ${result.slipOscillations}`);
+    assert.ok(result.peakSlipDeg < 45, `${id} peak slip ${result.peakSlipDeg} reads as a spin`);
+    assert.ok(result.exitSpeedKmh > 85, `${id} exit speed ${result.exitSpeedKmh}`);
+  }
+});
+
+test("keyboard tap at top speed stays calm with the shipped input ramp", () => {
+  // Exact shipped keyboard ramp from the input layer: attack 12.5/s,
+  // release 20/s, reversal and countersteer priority 26/s, then the
+  // 1.05 exponent. Yaw jerk is the finite difference the metrics
+  // harness reports, so this guards the felt tap, not a proxy.
+  for (const spec of CAR_SPECS) {
+    const car = createCarState(spec.id);
+    const station = TRACK_LENGTH * 0.02;
+    resetCarToStation(car, station, spec.id);
+    const sample = sampleAtDistance(station);
+    const entrySpeed = (spec.topSpeedKmh / 3.6) * 0.88;
+    car.vx = Math.cos(sample.heading) * entrySpeed;
+    car.vz = Math.sin(sample.heading) * entrySpeed;
+    car.forwardSpeed = entrySpeed;
+    car.throttlePedal = 1;
+    let keyboardSteer = 0;
+    const yawRates: number[] = [];
+    let peakSlipDeg = 0;
+    for (let i = 0; i < 360; i++) {
+      const t = i / 120;
+      let steer: number;
+      if (t >= 0.35) {
+        // Driver correction after the tap, as in the metrics harness.
+        let headingError = car.yaw - sampleAtDistance(car.station).heading;
+        while (headingError > Math.PI) headingError -= 2 * Math.PI;
+        while (headingError < -Math.PI) headingError += 2 * Math.PI;
+        const lock = Math.max(
+          0.06,
+          maxSteerLock(car.forwardSpeed, Math.sign(car.slipAngle) || 1, car.slipAngle, spec.id)
+        );
+        const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+        steer = clamp(
+          clamp((1.05 * car.slipAngle) / lock, -1, 1) +
+            clamp(-headingError * 3.5, -0.85, 0.85) -
+            clamp(car.lateral * 0.1, -0.7, 0.7),
+          -1,
+          1
+        );
+      } else {
+        const target = t < 0.12 ? 1 : 0;
+        const reversing =
+          target !== 0 && keyboardSteer !== 0 && Math.sign(target) !== Math.sign(keyboardSteer);
+        const counterInput =
+          target !== 0 &&
+          Math.sign(target) === Math.sign(car.slipAngle) &&
+          Math.abs(car.slipAngle) > 0.12 &&
+          Math.abs(car.forwardSpeed) > 8;
+        const rate = counterInput ? 26 : target === 0 ? 20 : reversing ? 26 : 12.5;
+        keyboardSteer += Math.max(-rate / 120, Math.min(rate / 120, target - keyboardSteer));
+        steer = Math.sign(keyboardSteer) * Math.pow(Math.abs(keyboardSteer), 1.05);
+      }
+      stepCar(car, { ...idle, throttle: 1, steer }, 1 / 120, spec);
+      yawRates.push(car.yawRate);
+      peakSlipDeg = Math.max(peakSlipDeg, Math.abs(car.slipAngle) * (180 / Math.PI));
+    }
+    const jerks: number[] = [];
+    for (let i = 2; i < yawRates.length; i++) {
+      jerks.push(Math.abs(((yawRates[i] - yawRates[i - 1]) - (yawRates[i - 1] - yawRates[i - 2])) * 120 * 120));
+    }
+    const jerkRms = Math.sqrt(jerks.reduce((a, b) => a + b * b, 0) / jerks.length);
+    assert.ok(jerkRms < 58, `${spec.id} keyboard tap yaw jerk RMS ${jerkRms}`);
+    assert.ok(peakSlipDeg < 4.5, `${spec.id} keyboard tap peak slip ${peakSlipDeg}`);
+  }
+});

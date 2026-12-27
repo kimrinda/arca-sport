@@ -1,6 +1,6 @@
 # Asset and licence ledger
 
-Arca Sport 0.6.0 ships original code, authored models, original signs and
+Arca Sport 0.8.0 ships original code, authored models, original signs and
 audio synthesis, plus photographic surface textures and one sky HDRI
 under CC0 1.0 Universal. No attribution is required for CC0 material;
 sources are recorded here anyway so every shipped file can be traced.
@@ -22,7 +22,8 @@ adaptive resolution, and state driven synth audio.
 | Car names and designs | Original fictional cars: Kaze GT, Alpen RS, Sakura RZ, Vulcano V10. No real world badges, logos, model names, or copied body designs | Original |
 | Circuit name and layout | Original Karang Selatan layout authored as spline control points | Original |
 | Three.js | Runtime dependency from npm | MIT, see the package licence |
-| Vite and TypeScript | Build time only dev dependencies | MIT, see the package licences |
+| Vite, TypeScript, and ktx2-encoder | Build time only dev dependencies. ktx2-encoder 0.6.0 encodes building color and ORM maps to KTX2 ETC1S offline and is not shipped as game code | MIT, see the package licences |
+| Basis Universal transcoder | Emitted by Vite from the Three.js package and loaded only for KTX2 building textures | Apache License 2.0, see the Three.js package licence files |
 | DejaVu fonts | Used offline by texture generators to paint sign text, not shipped as font files | DejaVu licence, permissive with notice in the font package |
 
 ## Authored models, `public/assets/models/`
@@ -47,58 +48,58 @@ shipped.
 
 | File | Bytes | Generator |
 | --- | ---: | --- |
-| `building-coffee-farmhouse-b-lod0.glb` | 4,105,780 | `tools/blender/building_kit.py` |
-| `building-coffee-farmhouse-b-lod1.glb` | 1,131,172 | `tools/blender/building_kit.py` |
-| `building-coffee-farmhouse-c-lod0.glb` | 3,569,912 | `tools/blender/building_kit.py` |
-| `building-coffee-farmhouse-c-lod1.glb` | 1,015,124 | `tools/blender/building_kit.py` |
-| `building-coffee-farmhouse-lod0.glb` | 3,660,940 | `tools/blender/building_kit.py` |
-| `building-coffee-farmhouse-lod1.glb` | 1,002,796 | `tools/blender/building_kit.py` |
-| `building-harbor-warehouse-b-lod0.glb` | 5,072,036 | `tools/blender/building_kit.py` |
-| `building-harbor-warehouse-b-lod1.glb` | 1,113,692 | `tools/blender/building_kit.py` |
-| `building-harbor-warehouse-lod0.glb` | 5,024,268 | `tools/blender/building_kit.py` |
-| `building-harbor-warehouse-lod1.glb` | 1,080,056 | `tools/blender/building_kit.py` |
-| `building-keeper-cottage-b-lod0.glb` | 2,708,044 | `tools/blender/building_kit.py` |
-| `building-keeper-cottage-b-lod1.glb` | 831,336 | `tools/blender/building_kit.py` |
-| `building-keeper-cottage-lod0.glb` | 2,765,968 | `tools/blender/building_kit.py` |
-| `building-keeper-cottage-lod1.glb` | 807,360 | `tools/blender/building_kit.py` |
-| `building-props-cluster-b-lod0.glb` | 1,460,464 | `tools/blender/building_kit.py` |
-| `building-props-cluster-lod0.glb` | 1,495,012 | `tools/blender/building_kit.py` |
-| `building-village-house-b-lod0.glb` | 3,270,708 | `tools/blender/building_kit.py` |
-| `building-village-house-b-lod1.glb` | 1,053,000 | `tools/blender/building_kit.py` |
-| `building-village-house-c-lod0.glb` | 3,396,512 | `tools/blender/building_kit.py` |
-| `building-village-house-c-lod1.glb` | 1,083,684 | `tools/blender/building_kit.py` |
-| `building-village-house-lod0.glb` | 3,381,296 | `tools/blender/building_kit.py` |
-| `building-village-house-lod1.glb` | 1,046,712 | `tools/blender/building_kit.py` |
-| `kaze-gt-lod0.glb` | 9,446,160 | `tools/blender/kaze_gt.py` |
-| `kaze-gt-lod1.glb` | 5,693,144 | `tools/blender/kaze_gt.py` |
-| `kaze-gt-lod2.glb` | 2,592,640 | `tools/blender/kaze_gt.py` |
-| `vegetation-broadleaf-b-impostor.glb` | 90,356 | `tools/blender/vegetation_kit.py` |
-| `vegetation-broadleaf-b-lod0.glb` | 1,071,944 | `tools/blender/vegetation_kit.py` |
-| `vegetation-broadleaf-b-lod1.glb` | 328,256 | `tools/blender/vegetation_kit.py` |
-| `vegetation-broadleaf-impostor.glb` | 90,360 | `tools/blender/vegetation_kit.py` |
-| `vegetation-broadleaf-lod0.glb` | 1,104,832 | `tools/blender/vegetation_kit.py` |
-| `vegetation-broadleaf-lod1.glb` | 335,968 | `tools/blender/vegetation_kit.py` |
-| `vegetation-coffee-shrub.glb` | 259,680 | `tools/blender/vegetation_kit.py` |
-| `vegetation-grass-clump-b.glb` | 67,044 | `tools/blender/vegetation_kit.py` |
-| `vegetation-grass-clump.glb` | 66,216 | `tools/blender/vegetation_kit.py` |
-| `vegetation-groundcover-b.glb` | 107,568 | `tools/blender/vegetation_kit.py` |
-| `vegetation-groundcover.glb` | 107,712 | `tools/blender/vegetation_kit.py` |
-| `vegetation-palm-b-impostor.glb` | 30,928 | `tools/blender/vegetation_kit.py` |
-| `vegetation-palm-b-lod0.glb` | 1,146,760 | `tools/blender/vegetation_kit.py` |
-| `vegetation-palm-b-lod1.glb` | 407,740 | `tools/blender/vegetation_kit.py` |
-| `vegetation-palm-impostor.glb` | 30,908 | `tools/blender/vegetation_kit.py` |
-| `vegetation-palm-lod0.glb` | 1,144,912 | `tools/blender/vegetation_kit.py` |
-| `vegetation-palm-lod1.glb` | 407,208 | `tools/blender/vegetation_kit.py` |
-| `vegetation-pine-b-impostor.glb` | 116,200 | `tools/blender/vegetation_kit.py` |
-| `vegetation-pine-b-lod0.glb` | 1,631,060 | `tools/blender/vegetation_kit.py` |
-| `vegetation-pine-b-lod1.glb` | 350,956 | `tools/blender/vegetation_kit.py` |
-| `vegetation-pine-impostor.glb` | 116,192 | `tools/blender/vegetation_kit.py` |
-| `vegetation-pine-lod0.glb` | 1,907,780 | `tools/blender/vegetation_kit.py` |
-| `vegetation-pine-lod1.glb` | 393,920 | `tools/blender/vegetation_kit.py` |
-| `vegetation-shrub-fern-b.glb` | 355,868 | `tools/blender/vegetation_kit.py` |
-| `vegetation-shrub-fern.glb` | 355,868 | `tools/blender/vegetation_kit.py` |
+| `building-coffee-farmhouse-b-lod0.glb` | 1,395,156 | `tools/blender/building_kit.py` |
+| `building-coffee-farmhouse-b-lod1.glb` | 470,364 | `tools/blender/building_kit.py` |
+| `building-coffee-farmhouse-c-lod0.glb` | 1,217,032 | `tools/blender/building_kit.py` |
+| `building-coffee-farmhouse-c-lod1.glb` | 447,956 | `tools/blender/building_kit.py` |
+| `building-coffee-farmhouse-lod0.glb` | 1,265,704 | `tools/blender/building_kit.py` |
+| `building-coffee-farmhouse-lod1.glb` | 437,824 | `tools/blender/building_kit.py` |
+| `building-harbor-warehouse-b-lod0.glb` | 1,821,536 | `tools/blender/building_kit.py` |
+| `building-harbor-warehouse-b-lod1.glb` | 467,872 | `tools/blender/building_kit.py` |
+| `building-harbor-warehouse-lod0.glb` | 1,801,404 | `tools/blender/building_kit.py` |
+| `building-harbor-warehouse-lod1.glb` | 451,200 | `tools/blender/building_kit.py` |
+| `building-keeper-cottage-b-lod0.glb` | 793,784 | `tools/blender/building_kit.py` |
+| `building-keeper-cottage-b-lod1.glb` | 319,032 | `tools/blender/building_kit.py` |
+| `building-keeper-cottage-lod0.glb` | 798,548 | `tools/blender/building_kit.py` |
+| `building-keeper-cottage-lod1.glb` | 308,948 | `tools/blender/building_kit.py` |
+| `building-props-cluster-b-lod0.glb` | 373,224 | `tools/blender/building_kit.py` |
+| `building-props-cluster-lod0.glb` | 394,168 | `tools/blender/building_kit.py` |
+| `building-village-house-b-lod0.glb` | 958,852 | `tools/blender/building_kit.py` |
+| `building-village-house-b-lod1.glb` | 430,020 | `tools/blender/building_kit.py` |
+| `building-village-house-c-lod0.glb` | 1,116,988 | `tools/blender/building_kit.py` |
+| `building-village-house-c-lod1.glb` | 453,588 | `tools/blender/building_kit.py` |
+| `building-village-house-lod0.glb` | 1,087,152 | `tools/blender/building_kit.py` |
+| `building-village-house-lod1.glb` | 436,848 | `tools/blender/building_kit.py` |
+| `kaze-gt-lod0.glb` | 4,563,488 | `tools/blender/kaze_gt.py` |
+| `kaze-gt-lod1.glb` | 3,057,548 | `tools/blender/kaze_gt.py` |
+| `kaze-gt-lod2.glb` | 1,410,444 | `tools/blender/kaze_gt.py` |
+| `vegetation-broadleaf-b-impostor.glb` | 89,372 | `tools/blender/vegetation_kit.py` |
+| `vegetation-broadleaf-b-lod0.glb` | 602,536 | `tools/blender/vegetation_kit.py` |
+| `vegetation-broadleaf-b-lod1.glb` | 195,616 | `tools/blender/vegetation_kit.py` |
+| `vegetation-broadleaf-impostor.glb` | 90,916 | `tools/blender/vegetation_kit.py` |
+| `vegetation-broadleaf-lod0.glb` | 637,596 | `tools/blender/vegetation_kit.py` |
+| `vegetation-broadleaf-lod1.glb` | 203,760 | `tools/blender/vegetation_kit.py` |
+| `vegetation-coffee-shrub.glb` | 167,768 | `tools/blender/vegetation_kit.py` |
+| `vegetation-grass-clump-b.glb` | 39,592 | `tools/blender/vegetation_kit.py` |
+| `vegetation-grass-clump.glb` | 39,256 | `tools/blender/vegetation_kit.py` |
+| `vegetation-groundcover-b.glb` | 42,304 | `tools/blender/vegetation_kit.py` |
+| `vegetation-groundcover.glb` | 42,316 | `tools/blender/vegetation_kit.py` |
+| `vegetation-palm-b-impostor.glb` | 8,992 | `tools/blender/vegetation_kit.py` |
+| `vegetation-palm-b-lod0.glb` | 428,112 | `tools/blender/vegetation_kit.py` |
+| `vegetation-palm-b-lod1.glb` | 195,424 | `tools/blender/vegetation_kit.py` |
+| `vegetation-palm-impostor.glb` | 8,908 | `tools/blender/vegetation_kit.py` |
+| `vegetation-palm-lod0.glb` | 428,528 | `tools/blender/vegetation_kit.py` |
+| `vegetation-palm-lod1.glb` | 196,244 | `tools/blender/vegetation_kit.py` |
+| `vegetation-pine-b-impostor.glb` | 6,232 | `tools/blender/vegetation_kit.py` |
+| `vegetation-pine-b-lod0.glb` | 667,708 | `tools/blender/vegetation_kit.py` |
+| `vegetation-pine-b-lod1.glb` | 144,072 | `tools/blender/vegetation_kit.py` |
+| `vegetation-pine-impostor.glb` | 6,120 | `tools/blender/vegetation_kit.py` |
+| `vegetation-pine-lod0.glb` | 839,220 | `tools/blender/vegetation_kit.py` |
+| `vegetation-pine-lod1.glb` | 171,328 | `tools/blender/vegetation_kit.py` |
+| `vegetation-shrub-fern-b.glb` | 139,468 | `tools/blender/vegetation_kit.py` |
+| `vegetation-shrub-fern.glb` | 139,640 | `tools/blender/vegetation_kit.py` |
 
-Total: 79,834,052 bytes across 50 files.
+Total: 31,809,708 bytes across 50 files.
 
 ## Desktop photographic pack, `public/assets/desktop/`
 
@@ -135,9 +136,9 @@ as one anywhere in the game or this ledger.
 | `carbon-fiber-normal.webp` | 1024x1024 | 55,962 | ambientCG [Fabric004](https://ambientcg.com/view?id=Fabric004), CC0 1.0 |
 | `carbon-fiber-rough.webp` | 1024x1024 | 68,618 | ambientCG [Fabric004](https://ambientcg.com/view?id=Fabric004), CC0 1.0 |
 | `cliff-normal.webp` | 1024x1024 | 261,748 | Poly Haven [cliff_side](https://polyhaven.com/a/cliff_side), CC0 1.0 |
-| `cliff-rough.webp` | 1024x1024 | 55,232 | Poly Haven [cliff_side](https://polyhaven.com/a/cliff_side), CC0 1.0 |
+| `cliff-rough.webp` | 512x512 | 12,694 | Poly Haven [cliff_side](https://polyhaven.com/a/cliff_side), CC0 1.0 |
 | `grass-leafy-normal.webp` | 1024x1024 | 543,412 | Poly Haven [leafy_grass](https://polyhaven.com/a/leafy_grass), CC0 1.0 |
-| `grass-leafy-rough.webp` | 1024x1024 | 105,528 | Poly Haven [leafy_grass](https://polyhaven.com/a/leafy_grass), CC0 1.0 |
+| `grass-leafy-rough.webp` | 512x512 | 15,932 | Poly Haven [leafy_grass](https://polyhaven.com/a/leafy_grass), CC0 1.0 |
 | `leather-black-color.webp` | 1024x1024 | 52,606 | ambientCG [Leather026](https://ambientcg.com/view?id=Leather026), CC0 1.0 |
 | `leather-black-normal.webp` | 1024x1024 | 287,608 | ambientCG [Leather026](https://ambientcg.com/view?id=Leather026), CC0 1.0 |
 | `leather-black-rough.webp` | 1024x1024 | 135,006 | ambientCG [Leather026](https://ambientcg.com/view?id=Leather026), CC0 1.0 |
@@ -146,7 +147,7 @@ as one anywhere in the game or this ledger.
 | `leather-suede-rough.webp` | 1024x1024 | 337,010 | ambientCG [Leather039](https://ambientcg.com/view?id=Leather039), CC0 1.0 |
 | `rock-face-color.webp` | 2048x2048 | 1,272,234 | Poly Haven [rock_face_03](https://polyhaven.com/a/rock_face_03), CC0 1.0 |
 | `rock-face-normal.webp` | 1024x1024 | 353,146 | Poly Haven [rock_face_03](https://polyhaven.com/a/rock_face_03), CC0 1.0 |
-| `rock-face-rough.webp` | 1024x1024 | 213,998 | Poly Haven [rock_face_03](https://polyhaven.com/a/rock_face_03), CC0 1.0 |
+| `rock-face-rough.webp` | 512x512 | 48,966 | Poly Haven [rock_face_03](https://polyhaven.com/a/rock_face_03), CC0 1.0 |
 | `sky-coastal-afternoon-2k.hdr` | - | 6,398,074 | Poly Haven [cape_hill](https://polyhaven.com/a/cape_hill), CC0 1.0 |
 
 Composite files in `final/` are original derivations by
@@ -160,28 +161,28 @@ rows over photographic rubber. Every photographic input is CC0 1.0:
 
 | File | Dimensions | Bytes | CC0 photographic inputs |
 | --- | --- | ---: | --- |
-| `final/asphalt-detail-color.webp` | 2048x2048 | 1,541,328 | Poly Haven [asphalt_02](https://polyhaven.com/a/asphalt_02), CC0 1.0 |
-| `final/atlas-color.webp` | 2048x2048 | 434,414 | Poly Haven [wooden_planks](https://polyhaven.com/a/wooden_planks), CC0 1.0; Poly Haven [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall), CC0 1.0 |
+| `final/asphalt-detail-color.webp` | 2048x2048 | 1,357,750 | Poly Haven [asphalt_02](https://polyhaven.com/a/asphalt_02), CC0 1.0 |
+| `final/atlas-color.webp` | 1024x1024 | 163,888 | Poly Haven [wooden_planks](https://polyhaven.com/a/wooden_planks), CC0 1.0; Poly Haven [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall), CC0 1.0 |
 | `final/canopy-alpha.webp` | 1024x1024 | 223,256 | Poly Haven [island_tree_02](https://polyhaven.com/a/island_tree_02), CC0 1.0; ambientCG [Leaf001](https://ambientcg.com/view?id=Leaf001), CC0 1.0 |
 | `final/cliff-color.webp` | 2048x2048 | 914,116 | Poly Haven [cliff_side](https://polyhaven.com/a/cliff_side), CC0 1.0 |
 | `final/facade-color.webp` | 1024x1024 | 138,300 | Poly Haven [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall), CC0 1.0; Poly Haven [wooden_planks](https://polyhaven.com/a/wooden_planks), CC0 1.0; Poly Haven [stone_wall](https://polyhaven.com/a/stone_wall), CC0 1.0 |
 | `final/grass-alpha.webp` | 512x512 | 138,902 | Poly Haven [grass_medium_01](https://polyhaven.com/a/grass_medium_01), CC0 1.0; Poly Haven [grass_medium_02](https://polyhaven.com/a/grass_medium_02), CC0 1.0 |
-| `final/ground-color.webp` | 2048x2048 | 1,474,960 | Poly Haven [leafy_grass](https://polyhaven.com/a/leafy_grass), CC0 1.0; Poly Haven [forest_leaves_02](https://polyhaven.com/a/forest_leaves_02), CC0 1.0 |
+| `final/ground-color.webp` | 2048x2048 | 1,231,380 | Poly Haven [leafy_grass](https://polyhaven.com/a/leafy_grass), CC0 1.0; Poly Haven [forest_leaves_02](https://polyhaven.com/a/forest_leaves_02), CC0 1.0 |
 | `final/palm-alpha.webp` | 1024x1024 | 121,314 | ambientCG [Leaf001](https://ambientcg.com/view?id=Leaf001), CC0 1.0 |
 | `final/pine-alpha.webp` | 1024x1024 | 384,030 | Poly Haven [fir_tree_01](https://polyhaven.com/a/fir_tree_01), CC0 1.0 |
 | `final/road-asphalt-color.webp` | 2048x2048 | 1,387,158 | Poly Haven [asphalt_02](https://polyhaven.com/a/asphalt_02), CC0 1.0; Poly Haven [rocky_gravel](https://polyhaven.com/a/rocky_gravel), CC0 1.0 |
 | `final/road-asphalt-normal.webp` | 1024x1024 | 112,602 | Poly Haven [asphalt_02](https://polyhaven.com/a/asphalt_02), CC0 1.0 |
-| `final/road-asphalt-rough.webp` | 1024x1024 | 197,834 | Poly Haven [asphalt_02](https://polyhaven.com/a/asphalt_02), CC0 1.0 |
+| `final/road-asphalt-rough.webp` | 512x512 | 46,920 | Poly Haven [asphalt_02](https://polyhaven.com/a/asphalt_02), CC0 1.0 |
 | `final/road-concrete-color.webp` | 2048x2048 | 560,840 | Poly Haven [concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001), CC0 1.0; Poly Haven [rocky_gravel](https://polyhaven.com/a/rocky_gravel), CC0 1.0 |
 | `final/road-concrete-normal.webp` | 1024x1024 | 9,848 | Poly Haven [concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001), CC0 1.0 |
-| `final/road-concrete-rough.webp` | 1024x1024 | 74,668 | Poly Haven [concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001), CC0 1.0 |
+| `final/road-concrete-rough.webp` | 512x512 | 24,482 | Poly Haven [concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001), CC0 1.0 |
 | `final/road-dirt-color.webp` | 2048x2048 | 480,468 | Poly Haven [gravel_road](https://polyhaven.com/a/gravel_road), CC0 1.0; Poly Haven [leafy_grass](https://polyhaven.com/a/leafy_grass), CC0 1.0 |
 | `final/road-dirt-normal.webp` | 1024x1024 | 382,026 | Poly Haven [gravel_road](https://polyhaven.com/a/gravel_road), CC0 1.0 |
-| `final/road-dirt-rough.webp` | 1024x1024 | 46,428 | Poly Haven [gravel_road](https://polyhaven.com/a/gravel_road), CC0 1.0 |
+| `final/road-dirt-rough.webp` | 512x512 | 17,962 | Poly Haven [gravel_road](https://polyhaven.com/a/gravel_road), CC0 1.0 |
 | `final/road-gravel-color.webp` | 2048x2048 | 1,164,628 | Poly Haven [rocky_gravel](https://polyhaven.com/a/rocky_gravel), CC0 1.0; Poly Haven [gravel_road](https://polyhaven.com/a/gravel_road), CC0 1.0 |
 | `final/road-gravel-normal.webp` | 1024x1024 | 469,556 | Poly Haven [rocky_gravel](https://polyhaven.com/a/rocky_gravel), CC0 1.0 |
-| `final/road-gravel-rough.webp` | 1024x1024 | 22,860 | Poly Haven [rocky_gravel](https://polyhaven.com/a/rocky_gravel), CC0 1.0 |
-| `final/roof-color.webp` | 2048x2048 | 829,232 | Poly Haven [clay_roof_tiles_02](https://polyhaven.com/a/clay_roof_tiles_02), CC0 1.0 |
+| `final/road-gravel-rough.webp` | 512x512 | 5,424 | Poly Haven [rocky_gravel](https://polyhaven.com/a/rocky_gravel), CC0 1.0 |
+| `final/roof-color.webp` | 1024x1024 | 178,364 | Poly Haven [clay_roof_tiles_02](https://polyhaven.com/a/clay_roof_tiles_02), CC0 1.0 |
 | `final/shrub-alpha.webp` | 1024x1024 | 268,128 | Poly Haven [island_tree_02](https://polyhaven.com/a/island_tree_02), CC0 1.0; ambientCG [Leaf001](https://ambientcg.com/view?id=Leaf001), CC0 1.0; Poly Haven [fern_02](https://polyhaven.com/a/fern_02), CC0 1.0 |
 | `final/tirewall-color.webp` | 1024x1024 | 127,132 | Poly Haven [rubber_tiles](https://polyhaven.com/a/rubber_tiles), CC0 1.0 |
 
@@ -208,16 +209,16 @@ layers in this pack at their listed sizes.
 
 | File | Dimensions | Bytes | Source |
 | --- | --- | ---: | --- |
-| `grass-color.webp` | 2048x2048 | 4,341,498 | Poly Haven leafy_grass, CC0 1.0, source tile 2.0 m |
-| `forest-color.webp` | 2048x2048 | 3,851,442 | Poly Haven forest_leaves_02, CC0 1.0, source tile 3.0 m |
-| `dirt-color.webp` | 1536x1536 | 586,132 | Poly Haven gravel_road, CC0 1.0, source tile 2.0 m |
-| `scree-color.webp` | 1536x1536 | 1,258,328 | Poly Haven rocky_gravel, CC0 1.0, source tile 1.81 m |
+| `grass-color.webp` | 2048x2048 | 4,215,176 | Poly Haven leafy_grass, CC0 1.0, source tile 2.0 m |
+| `forest-color.webp` | 2048x2048 | 3,783,880 | Poly Haven forest_leaves_02, CC0 1.0, source tile 3.0 m |
+| `dirt-color.webp` | 1536x1536 | 569,394 | Poly Haven gravel_road, CC0 1.0, source tile 2.0 m |
+| `scree-color.webp` | 1536x1536 | 1,218,408 | Poly Haven rocky_gravel, CC0 1.0, source tile 1.81 m |
 | `cliff-color.webp` | 2048x2048 | 1,411,542 | Poly Haven cliff_side, CC0 1.0, source tile 1.83 m |
-| `concrete-color.webp` | 1536x1536 | 614,578 | Poly Haven concrete_floor_worn_001, CC0 1.0, source tile 3.0 m |
-| `grass-normal.webp` | 1024x1024 | 493,582 | Poly Haven leafy_grass OpenGL normal, CC0 1.0, via repo desktop pack |
-| `forest-normal.webp` | 1024x1024 | 529,856 | Poly Haven forest_leaves_02 OpenGL normal, CC0 1.0 |
+| `concrete-color.webp` | 1536x1536 | 599,508 | Poly Haven concrete_floor_worn_001, CC0 1.0, source tile 3.0 m |
+| `grass-normal.webp` | 512x512 | 160,648 | Poly Haven leafy_grass OpenGL normal, CC0 1.0, via repo desktop pack |
+| `forest-normal.webp` | 512x512 | 175,392 | Poly Haven forest_leaves_02 OpenGL normal, CC0 1.0 |
 | `cliff-normal.webp` | 1024x1024 | 242,842 | Poly Haven cliff_side OpenGL normal, CC0 1.0, via repo desktop pack |
-| `gravel-normal.webp` | 1024x1024 | 526,270 | Poly Haven rocky_gravel OpenGL normal, CC0 1.0 |
+| `gravel-normal.webp` | 512x512 | 167,698 | Poly Haven rocky_gravel OpenGL normal, CC0 1.0 |
 
 ## Sign atlas and small files
 
@@ -244,13 +245,19 @@ and processing notes, which is the per file ledger for the pack.
 
 | Pack | Files | Bytes | Generator | Sources |
 | --- | ---: | ---: | --- | --- |
-| `public/assets/desktop-v3/vegetation/` | 16 | 4,292,006 | `tools/generate_leaf_textures.py` | Poly Haven island_tree_02, Leaf001, fir_tree_01 leaf and sprig atlases, bark_brown_02, pine_bark, palm_tree_bark, all CC0 1.0 |
-| `public/assets/desktop-v3/road/` | 9 | 2,686,578 | `tools/generate_road_textures.py` | Poly Haven asphalt_02, rocky_gravel, gravel_road, leafy_grass, all CC0 1.0, original aggregate, tar seam, decal atlas and marking painting |
-| `public/assets/desktop-v3/buildings/` | 42 | 10,807,036 | `tools/generate_facade_textures.py` | Poly Haven painted_plaster_wall, brick_wall_001, stone_wall, wooden_planks, clay_roof_tiles_02, corrugated_iron_02, concrete_floor_worn_001, rusty_metal_04, all CC0 1.0 |
+| `public/assets/desktop-v3/vegetation/` | 16 | 4,302,468 | `tools/generate_leaf_textures.py` | Poly Haven island_tree_02, Leaf001, fir_tree_01 leaf and sprig atlases, bark_brown_02, pine_bark, palm_tree_bark, all CC0 1.0 |
+| `public/assets/desktop-v3/road/` | 9 | 2,690,070 | `tools/generate_road_textures.py` | Poly Haven asphalt_02, rocky_gravel, gravel_road, leafy_grass, all CC0 1.0, original aggregate, tar seam, decal atlas and marking painting |
+| `public/assets/desktop-v3/buildings/` | 42 | 14,640,919 | `tools/generate_facade_textures.py` | Poly Haven painted_plaster_wall, brick_wall_001, stone_wall, wooden_planks, clay_roof_tiles_02, corrugated_iron_02, concrete_floor_worn_001, rusty_metal_04, all CC0 1.0 |
 
 Authored GLB models ship with EXT_meshopt_compression geometry
 (lossless, round trip verified by tools/compress_assets.py) and
 shared external textures under `public/assets/models/shared/` for
 images that were byte identical across model files. Compression
 changes encoding only, not provenance. Building GLBs reference the
-desktop-v3 buildings pack by relative URI.
+desktop-v3 buildings pack by relative URI. In 0.8.0 the building
+color and ORM maps ship as KTX2 ETC1S files encoded offline by
+`tools/encode_ktx2.mjs` from the same CC0 based facade pack, while
+building normal maps remain WebP. The pack manifest records the
+per file encoding. Texture tier resizing and re-encoding in
+`tools/texture_tier.py` changes dimensions and encoding only, not
+provenance.

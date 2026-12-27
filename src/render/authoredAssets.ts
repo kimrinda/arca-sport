@@ -4,6 +4,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { ENV_SUN_DIRECTION } from "./textures.js";
 import { decimateShadowProxySteps } from "./progressiveMerge.js";
 import {
+  registerStartupRenderer,
   staggerTextureUploads,
   startupScheduler,
   type StartupPriority,
@@ -26,6 +27,44 @@ const loader = new GLTFLoader();
 // geometry and shared external textures. The decoder is the three.js
 // addon build of meshoptimizer, no extra download beyond the bundle.
 loader.setMeshoptDecoder(MeshoptDecoder);
+// KTX2 facade pack. Building color and ORM maps ship as ETC1S
+// KTX2 (tools/encode_ktx2.mjs) through KHR_texture_basisu:
+// a 2048 facade color map drops from 21.3 MiB RGBA residency
+// to about 2.8 MiB in BC1 or ETC2 form with mips included,
+// and upload skips mip generation because mips ship in the
+// file. Normal maps stay WebP, ETC1S banding on tangent
+// space data is the one place the codec shows. The loader
+// and Basis transcoder load as a split chunk started by
+// setAuthoredStartupRenderer, so the menu bundle does not
+// parse them; Vite emits the transcoder wasm and wrapper
+// from the three package under the GitHub Pages base.
+// loadAuthoredModel awaits that chunk before parsing, so a
+// building GLB can never race ahead of its texture loader.
+// GPUs without a compressed format transcode to RGBA32 and
+// keep working at the old residency.
+let ktx2SupportDetected = false;
+let ktx2Ready: Promise<void> | null = null;
+
+function startKtx2Loader(renderer: THREE.WebGLRenderer): void {
+  if (ktx2Ready) return;
+  ktx2Ready = import("three/addons/loaders/KTX2Loader.js")
+    .then(({ KTX2Loader }) => {
+      const ktx2Loader = new KTX2Loader();
+      ktx2Loader.setWorkerLimit(2);
+      ktx2Loader.detectSupport(renderer);
+      loader.setKTX2Loader(ktx2Loader);
+      ktx2SupportDetected = true;
+      if (typeof document !== "undefined") {
+        document.body.dataset.arcaKtx2 = "1";
+      }
+    })
+    .catch(() => {
+      // Without the transcoder chunk, building GLBs fail
+      // their basisu requirement and authored waves fall
+      // back to procedural dressing instead of blanking.
+      ktx2Ready = null;
+    });
+}
 // Meshopt decode off the main thread. Without workers the
 // decoder runs synchronously inside GLTFLoader parse, so every
 // buffer view of a 1.8 MB building GLB decodes in main thread
@@ -119,7 +158,15 @@ const canonicalTextures = new Map<string, THREE.Texture>();
 
 function textureSourceKey(texture: THREE.Texture): string {
   const image = texture.image as { src?: string; currentSrc?: string } | undefined;
-  const source = image?.currentSrc || image?.src || texture.uuid;
+  // Compressed KTX2 textures carry no image URL, only
+  // dimensions. GLTFLoader names them from the glTF image
+  // name, which is unique per facade file, so the name is
+  // the canonical key there. Falling back to uuid would
+  // mint one GPU copy per building GLB and erase the KTX2
+  // residency win.
+  const source = image?.currentSrc || image?.src ||
+    ((texture as THREE.CompressedTexture).isCompressedTexture && texture.name
+      ? `ktx2:${texture.name}` : texture.uuid);
   return `${source}|${texture.colorSpace}|${texture.wrapS}|${texture.wrapT}|` +
     `${texture.repeat.x},${texture.repeat.y}|${texture.offset.x},${texture.offset.y}|` +
     `${texture.center.x},${texture.center.y}|${texture.rotation}|` +
@@ -189,7 +236,15 @@ export function setAuthoredStartupRenderer(
   renderer: THREE.WebGLRenderer | null
 ): void {
   startupRenderer = renderer;
+  registerStartupRenderer(renderer);
+  if (renderer) startKtx2Loader(renderer);
   if (renderer) void queueAuthoredTextureUploads(renderer);
+}
+
+/** True once KTX2 hardware support detection ran against a
+ *  renderer, for startup proof. */
+export function authoredKtx2Ready(): boolean {
+  return ktx2SupportDetected;
 }
 
 // Limit parallel GLB loads. Waves start many jobs at once and every
@@ -217,6 +272,7 @@ export function loadAuthoredModel(file: string): Promise<THREE.Group> {
   const existing = cache.get(file);
   if (existing) return existing;
   const promise = (async () => {
+    if (ktx2Ready) await ktx2Ready;
     await acquireLoadSlot();
     if (typeof document !== "undefined") {
       document.body.dataset.arcaAuthoredLoad = `start:${file}`;

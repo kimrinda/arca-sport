@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Audit dist size, first load estimate and GLB composition.
+"""Audit dist size, first load estimate, texture residency and
+GLB composition.
 
-Read only. Categories come from the dist tree, first load critical
-bytes come from the loader code paths (desktop manifest entries,
-desktop-v2 ground layers, slice sign atlas, wave 1 authored GLBs,
-Kaze LOD0, JS and CSS bundle, index and favicon), and GLB
-composition splits embedded image bytes from geometry bytes and
-finds duplicate embedded images across model files by SHA256.
+Read only. Categories come from the dist tree. First load
+critical bytes mirror the priority streaming split in
+src/render/textures.ts (CRITICAL_TEXTURE_ROLES plus the sign
+atlas) and the authored wave 1 path in world.ts, including
+the external textures those GLBs reference and the Basis
+transcoder the first KTX2 facade map fetches. Everything
+else a High session streams after the garage opens is the
+deferred estimate. Texture residency estimates GPU bytes
+with mips per shipped image: RGBA8 for WebP, PNG and JPEG,
+BC1 class half byte per pixel for ETC1S KTX2, half float
+for the HDR sky. It is an if everything were resident
+ceiling, not a measured allocation.
 
 Usage: python3 tools/audit_dist.py [--dist dist] [--public public]
        [--json out.json]
@@ -82,6 +89,13 @@ WAVE4 = [
     "building-coffee-farmhouse-c-lod0.glb",
     "building-keeper-cottage-b-lod0.glb",
 ]
+# Mirror of CRITICAL_TEXTURE_ROLES in src/render/textures.ts.
+CRITICAL_ROLES = {
+    "roadAsphaltColor", "roadAsphaltNormal", "roadAsphaltRough",
+    "groundColor", "groundNormal", "groundRough",
+    "canopyAlpha", "grassAlpha", "facadeColor",
+}
+
 GROUND_LAYERS = [
     "grass-color.webp", "forest-color.webp", "dirt-color.webp",
     "scree-color.webp", "cliff-color.webp", "concrete-color.webp",
@@ -108,6 +122,69 @@ def size_of(path: Path) -> int:
     return path.stat().st_size if path.exists() else 0
 
 
+def image_size(path: Path) -> tuple[int, int, str]:
+    """Dimensions and format class without external deps."""
+    data = path.read_bytes()[:64]
+    suffix = path.suffix.lower()
+    if suffix == ".ktx2" and len(data) >= 28:
+        width, height = struct.unpack_from("<II", data, 20)
+        return width, height, "ktx2"
+    if suffix == ".png" and len(data) >= 24:
+        width, height = struct.unpack_from(">II", data, 16)
+        return width, height, "rgba"
+    if suffix == ".webp":
+        # Pillow is already a texture tool dependency; the
+        # WebP header variants are not worth hand parsing.
+        try:
+            from PIL import Image
+            with Image.open(path) as image:
+                return image.width, image.height, "rgba"
+        except Exception:
+            return 0, 0, "rgba"
+    if suffix in (".jpg", ".jpeg"):
+        try:
+            from PIL import Image
+            with Image.open(path) as image:
+                return image.width, image.height, "rgba"
+        except Exception:
+            return 0, 0, "rgba"
+    if suffix == ".hdr":
+        head = path.read_bytes()[:512].decode("latin1", "ignore")
+        for line in head.splitlines():
+            parts = line.split()
+            if len(parts) == 4 and parts[0] == "-Y" and parts[2] == "+X":
+                return int(parts[3]), int(parts[1]), "hdr"
+    return 0, 0, "other"
+
+
+def residency_bytes(width: int, height: int, kind: str) -> int:
+    if width == 0 or height == 0:
+        return 0
+    if kind == "ktx2":
+        # ETC1S transcodes to BC1 or ETC2 RGB at half a byte
+        # per pixel, mips included in the file and on GPU.
+        return int(width * height * 0.5 * 4 / 3)
+    if kind == "hdr":
+        return int(width * height * 8 * 4 / 3)
+    return int(width * height * 4 * 4 / 3)
+
+
+def glb_external_textures(models: Path, glb_files: list[str]) -> set[str]:
+    """External image URIs referenced by the given GLBs,
+    resolved against public/assets/models."""
+    found: set[str] = set()
+    for name in glb_files:
+        path = models / name
+        if not path.exists():
+            continue
+        document, _ = read_glb(path)
+        for image in document.get("images", []):
+            uri = image.get("uri")
+            if uri and not uri.startswith("data:"):
+                found.add((models / uri).resolve().as_posix())
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", default="dist")
@@ -131,6 +208,14 @@ def main() -> int:
             cat = "desktop"
         elif rel.startswith("assets/desktop-v2/"):
             cat = "desktop-v2 ground layers"
+        elif rel.startswith("assets/desktop-v3/buildings/"):
+            cat = "desktop-v3 buildings"
+        elif rel.startswith("assets/desktop-v3/vegetation/"):
+            cat = "desktop-v3 vegetation"
+        elif rel.startswith("assets/desktop-v3/road/"):
+            cat = "desktop-v3 road"
+        elif "basis_transcoder-" in rel:
+            cat = "basis transcoder"
         elif rel.startswith("assets/slice/"):
             cat = "slice"
         elif rel.endswith((".js", ".css")):
@@ -150,38 +235,110 @@ def main() -> int:
         ],
     }
 
-    # First load critical estimate. Everything below is requested
-    # before or during the first authored frame on desktop High:
-    # bundle, desktop manifest pack (all entries load in parallel,
-    # including the HDR sky), ten ground layers, slice sign atlas
-    # (the only slice file not overridden), wave 1 GLBs and the
-    # Kaze LOD0 the menu car loads. Waves 2 to 4 stream after.
+    # First load critical estimate, desktop High, cold cache.
+    # Critical is what gates the garage: bundle, desktop
+    # manifest, critical texture roles, sign atlas, authored
+    # wave 1 GLBs with the external textures they reference,
+    # the Basis transcoder those KTX2 maps fetch, and the
+    # Kaze LOD0 menu car with its shared textures. Deferred
+    # is the rest of a High session: remaining desktop roles,
+    # ground layers, HDR sky, waves 2 to 4 with their external
+    # textures, and the branch vegetation and road relief
+    # packs their deferred phases load. Other cars, other Kaze
+    # LODs and the social preview image are not in either sum.
     models = public / "assets" / "models"
     manifest = json.loads(
         (public / "assets" / "desktop" / "manifest.json").read_text())
-    desktop_files = sorted({e["file"] for e in manifest["assets"]})
+    critical_files = sorted({e["file"] for e in manifest["assets"]
+                             if e["role"] in CRITICAL_ROLES})
+    deferred_files = sorted({e["file"] for e in manifest["assets"]
+                             if e["role"] not in CRITICAL_ROLES}
+                            - set(critical_files))
+    wave1_textures = glb_external_textures(models, WAVE1)
+    kaze_textures = glb_external_textures(models, ["kaze-gt-lod0.glb"])
+    later_textures = glb_external_textures(
+        models, WAVE2 + WAVE3 + WAVE4) - wave1_textures - kaze_textures
     first: dict[str, int] = {}
     first["bundle js/css/index"] = sum(
         size_of(p) for p in dist.rglob("*")
         if p.is_file() and (p.suffix in (".js", ".css")
                             or p.name in ("index.html", "favicon.svg")))
-    first["desktop manifest pack"] = sum(
-        size_of(public / "assets" / "desktop" / f) for f in desktop_files)
     first["desktop manifest json"] = size_of(
         public / "assets" / "desktop" / "manifest.json")
-    first["ground layers desktop-v2"] = sum(
-        size_of(public / "assets" / "desktop-v2" / f)
-        for f in GROUND_LAYERS)
+    first["critical texture roles"] = sum(
+        size_of(public / "assets" / "desktop" / f) for f in critical_files)
     first["slice sign atlas"] = size_of(
         public / "assets" / "slice" / "sign-atlas.webp")
     first["wave1 authored glb"] = sum(size_of(models / f) for f in WAVE1)
+    first["wave1 external textures"] = sum(
+        size_of(Path(f)) for f in wave1_textures)
+    first["basis transcoder"] = sum(
+        size_of(p) for p in dist.rglob("basis_transcoder-*")
+        if p.is_file())
     first["kaze lod0"] = size_of(models / "kaze-gt-lod0.glb")
+    first["kaze shared textures"] = sum(
+        size_of(Path(f)) for f in kaze_textures)
     report["first_load_critical"] = {
         "parts": first,
         "bytes": sum(first.values()),
+        "criticalTextureFiles": critical_files,
         "note": "Uncompressed transfer bytes, no HTTP compression. "
-                "GitHub Pages serves gzip for text and js; webp, hdr "
-                "and glb are already dense and gain little.",
+                "GitHub Pages serves gzip for text and js; webp, "
+                "ktx2, hdr and glb are already dense and gain little.",
+    }
+    deferred: dict[str, int] = {}
+    deferred["deferred desktop roles and sky"] = sum(
+        size_of(public / "assets" / "desktop" / f) for f in deferred_files)
+    deferred["ground layers desktop-v2"] = sum(
+        size_of(public / "assets" / "desktop-v2" / f)
+        for f in GROUND_LAYERS)
+    deferred["waves2-4 authored glb"] = sum(
+        size_of(models / f) for f in WAVE2 + WAVE3 + WAVE4)
+    deferred["waves2-4 external textures"] = sum(
+        size_of(Path(f)) for f in later_textures)
+    deferred["branch vegetation pack"] = sum(
+        size_of(p) for p in
+        (public / "assets" / "desktop-v3" / "vegetation").glob("*.webp"))
+    deferred["road relief pack"] = sum(
+        size_of(p) for p in
+        (public / "assets" / "desktop-v3" / "road").glob("*.webp"))
+    report["deferred_stream"] = {
+        "parts": deferred,
+        "bytes": sum(deferred.values()),
+        "note": "Streams after the garage opens, authored waves "
+                "and deferred texture queue alike. Branch and "
+                "road packs count whole; their loaders fetch "
+                "most files in each pack.",
+    }
+
+    # Texture residency ceiling per pack, if every shipped
+    # image were resident at once. KTX2 rows use the BC1
+    # class rate; a GPU without compressed formats transcodes
+    # back to RGBA32 and the ceiling returns for that pack.
+    residency: dict[str, dict] = {}
+    for path in sorted(public.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in (
+                ".webp", ".png", ".jpg", ".jpeg", ".ktx2", ".hdr"):
+            continue
+        rel = path.relative_to(public).as_posix()
+        pack = "/".join(rel.split("/")[:-1]) or "root"
+        width, height, kind = image_size(path)
+        entry = residency.setdefault(
+            pack, {"files": 0, "bytes": 0, "residencyBytes": 0})
+        entry["files"] += 1
+        entry["bytes"] += path.stat().st_size
+        entry["residencyBytes"] += residency_bytes(width, height, kind)
+    report["texture_residency"] = {
+        "packs": residency,
+        "bytes": sum(e["bytes"] for e in residency.values()),
+        "residencyBytes": sum(
+            e["residencyBytes"] for e in residency.values()),
+        "note": "RGBA8 plus mips for webp, png and jpeg; half "
+                "byte per pixel plus mips for ETC1S ktx2; half "
+                "float plus mips for hdr. Canvas fallbacks, "
+                "render targets, shadow maps and PMREM are not "
+                "counted. Duplicate roles sharing one Source "
+                "count once per file here, matching GPU dedupe.",
     }
     report["waves"] = {
         name: {"files": len(lst),
@@ -243,6 +400,16 @@ def main() -> int:
     print(f"first load critical {report['first_load_critical']['bytes']} bytes")
     for name, value in first.items():
         print(f"  {name}: {value}")
+    print(f"deferred stream {report['deferred_stream']['bytes']} bytes")
+    for name, value in deferred.items():
+        print(f"  {name}: {value}")
+    print(f"texture residency ceiling "
+          f"{report['texture_residency']['residencyBytes']} bytes "
+          f"from {report['texture_residency']['bytes']} image bytes")
+    for pack, entry in sorted(
+            residency.items(), key=lambda kv: -kv[1]["residencyBytes"]):
+        print(f"  {pack}: {entry['residencyBytes']} residency, "
+              f"{entry['bytes']} bytes, {entry['files']} files")
     for name, wave in report["waves"].items():
         print(f"  {name}: {wave['bytes']} bytes, {wave['files']} files")
     print(f"glb embedded images {report['glb']['embedded_image_bytes']} bytes, "

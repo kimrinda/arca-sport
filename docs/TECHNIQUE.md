@@ -1,6 +1,6 @@
 # Technique notes
 
-How Arca Sport 0.6.0 Desktop Alpha is built, and which general techniques
+How Arca Sport 0.8.0 Desktop Alpha is built, and which general techniques
 it uses. Code, car and circuit designs, authored models, signs, and audio
 synthesis are original to this project. Photographic surface textures and
 the sky HDRI are CC0 1.0, recorded per file in
@@ -10,11 +10,11 @@ layout, or brand identity is used.
 ## Scope discipline
 
 One circuit, one sun direction, one lighting condition, four cars, desktop
-browser first. Version 0.6.0 spends the asset budget on authored models
+browser first. Version 0.8.0 spends the asset budget on authored models
 and photographic ground in the harbor, coffee highland, spawn, and
 lighthouse hairpin sectors instead of spreading a thin upgrade over the
 whole circuit. Cost is moved into offline authoring, precomputation,
-instancing, and batching. The production dist is about 86 MB,
+instancing, and batching. The production dist is about 93 MB,
 streamed progressively over fallbacks.
 
 ## Spline as source of truth
@@ -69,7 +69,7 @@ The Kaze GT is the authored hero model: resurface body sections with door
 valley and haunch curvature, layered intake and splitter, projector
 headlights, dark grille, quad ring taillights, diffuser, quad exhausts,
 wing, mirrors, glass seals, and a cockpit with dash, cluster, screen,
-door cards, and mirrors. Level of detail 0 is about 183k triangles.
+door cards, and mirrors. Level of detail 0 is about 214k triangles.
 Alpen RS, Sakura RZ, and Vulcano V10 keep the earlier procedural loft
 construction with merged detail parts and the same clearcoat paint,
 carbon, leather, glass, rubber, and lamp materials. Wheels steer with
@@ -127,10 +127,12 @@ Staging in software rendering measures about 425 draw calls and 1.9
 million triangles in the garage on High, under the 550 draw and 2.2
 million triangle budget. Coffee, harbor, and hairpin frames measure in
 the same band after cell merging. These are budget measurements, not
-device frame rate claims. Startup world construction is synchronous after
-the loading card paints; texture and authored placement progress then
-report real counts, and the card lifts on readiness or a grace timeout so
-a slow wave never locks the garage.
+device frame rate claims. Startup is staged: a small critical texture set gates the loading
+card, heavy dressing, merges, texture uploads, and shader compiles run
+under a frame budget behind a usable garage, and deferred textures
+stream in route order. Building color and ORM maps ship as KTX2 ETC1S
+with a lazily loaded Basis transcoder, which cuts texture residency
+ceiling by about 38 percent at a small download cost.
 
 ## Asset pipeline
 
@@ -142,6 +144,9 @@ a slow wave never locks the garage.
   six ground layers with grades, ambient occlusion bake, and height
   fields. `tools/generate_slice_textures.py` paints the original sign
   atlas and the retired slice set.
+- `tools/encode_ktx2.mjs` encodes building color and ORM maps to KTX2
+  ETC1S and rewrites building GLBs to reference them.
+  `tools/texture_tier.py` records texture tier resizing and re-encoding.
 - Manifests beside each pack record files, roles, dimensions, and hashes.
   [LICENSES.md](LICENSES.md) is the per file licence ledger, backed by
   `desktop-sources.json` for photographic source provenance.

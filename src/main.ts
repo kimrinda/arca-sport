@@ -43,7 +43,7 @@ import {
 import { setAuthoredStartupRenderer } from "./render/authoredAssets.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 
-const VERSION = "0.7.0";
+const VERSION = "0.8.0";
 const params = new URLSearchParams(window.location.search);
 if (params.get("shot") === "1") document.body.classList.add("shot-mode");
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -1227,18 +1227,24 @@ function updateCamera(dt: number): void {
     );
     camera.fov = THREE.MathUtils.lerp(camera.fov, 38, 1 - Math.exp(-dt * 2.5));
   } else if (cameraMode === 2 || cameraMode === 3 || cameraMode === 4) {
-    // Kaze eye sits 0.56 m behind the authored wheel center (x 0.40,
-    // y 0.92, radius 0.206) and just above the rim top, the way a
-    // driver eye relates to the wheel. The old eye at x 0.05 was only
-    // 0.35 m behind the wheel, so the rim subtended about 61 degrees
-    // of a 66 degree frame and filled it. From x -0.16 the rim is
-    // about 39 degrees, the dash top near y 1.00 falls lower in frame,
-    // and the road reads over the wheel. The roof header band that a
-    // rearward eye would otherwise reveal is hidden by the cockpit
-    // roof material split in carView, so the eye no longer has to
-    // crowd the windshield to see under the header.
+    // Kaze eye sits where the authored seat puts a driver: cushion
+    // center near x -0.10, backrest top near x -0.68, wheel center
+    // x 0.33 y 0.88 rim radius 0.18. Feel batch 4 measured the old
+    // eye at x -0.16 as the root of the frame edge artifacts: it sat
+    // over the cushion front edge, only 0.39 m behind the rear view
+    // mirror and 0.37 m left of it, so the mirror hung 43 degrees
+    // right at the frame edge subtending about 24 degrees, and the
+    // left side mirror sat 40 degrees left. From x -0.38 y 1.12 the
+    // mirror is 0.63 m ahead at 30 degrees right and about 19
+    // degrees wide, the side mirror 32 degrees left, the rim about
+    // 29 degrees across with its top 5 degrees under center, and the
+    // dash brow and screen top about 10 degrees under center, so the
+    // road reads over the wheel with dash, wheel and mirrors inside
+    // the frame instead of crowding its edges. The roof header band
+    // a rearward eye would otherwise reveal is hidden by the cockpit
+    // roof material split in carView.
     const cockpitEye: Record<string, [number, number]> = {
-      "kaze-gt": [-0.16, 1.14], "alpen-rs": [-0.50, 1.13],
+      "kaze-gt": [-0.38, 1.12], "alpen-rs": [-0.50, 1.13],
       "sakura-rz": [-0.64, 1.05], "vulcano-v10": [-0.06, 1.01]
     };
     const eye = cockpitEye[selectedSpec.id] ?? [-0.45, 1.10];
@@ -1266,11 +1272,14 @@ function updateCamera(dt: number): void {
       renderCar.z + Math.sin(eyeAngle) * 42 + rz * lookSide * (1 - Math.min(1, Math.abs(eyeLook.yawOffset)))
     );
     snap = true;
-    // Cockpit base FOV 68: wide enough that the wheel and A pillars
-    // stop crowding the edges, narrow enough to avoid dash distortion.
-    // Speed adds less than before so the interior does not swim.
+    // Cockpit base FOV 65 with the seat eye: at 68 the dash corners
+    // and door tops stretched at the edges and the mirror still rode
+    // the right border. 65 keeps wheel, mirrors and A pillars in
+    // frame at 16:9 (about 96 degrees horizontal) with less dash
+    // distortion. Speed adds less than before so the interior does
+    // not swim.
     const targetFov = cameraMode === 3
-      ? 68 + Math.min(7, speed * 0.14) + (renderCar.nitroActive ? 2 : 0)
+      ? 65 + Math.min(6, speed * 0.12) + (renderCar.nitroActive ? 2 : 0)
       : 68 + Math.min(9, speed * 0.17) + (renderCar.nitroActive ? 3 : 0);
     camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 4));
   } else {

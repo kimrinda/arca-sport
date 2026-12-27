@@ -2,6 +2,38 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.8.0] - 2026-12-27
+
+Residual feel fixes after the 0.7.0 drift smoothness rework.
+
+### Changed
+
+- Drift catch settles in one motion: yaw damping and catch assistance
+  are gated to the unwind, guardrail contact scrapes and deflects
+  instead of sticking, and the shipped keyboard ramp is modelled in
+  the drift metrics so tap jerk is measured as played. Held slip rises
+  on the AWD and mid engine cars without spins in scripted traces.
+- The cockpit eye sits at the authored seat, the roof spare zone keeps
+  only the mirror and A pillar trim, and cockpit field of view growth
+  is calmer. The Kaze GT rear gains haunch and bumper shelf volume, a
+  continuous tail reflector band, and a grille with fewer, deeper fins
+  so it reads less like a cage in the garage.
+- Building color and ORM textures ship as KTX2 ETC1S with a lazily
+  loaded transcoder, texture streaming gates the loading card on a
+  small critical set and defers the rest behind a usable garage, and
+  duplicate texture sources share one GPU upload. Texture residency
+  ceiling falls by about 38 percent; the download grows slightly.
+- Audio staging is rebalanced: simulated engine load is no longer
+  shaped twice, shift dip is shallower, tire scrub and squeal sit
+  under the engine in drift and on gravel, and the mix keeps about
+  4 dB of true peak headroom with no clipping in the preview render.
+
+### Known limits
+
+- Drift feel, cockpit framing, startup, audio balance, and frame rate
+  still need desktop playtest on real hardware. Headless metrics and
+  staging captures are not a claim of matching any reference game.
+
 ## [0.7.0] - 2026-12-27
 
 Drift smoothness audit and rework, from desktop playtest feedback that

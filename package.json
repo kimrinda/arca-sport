@@ -6,6 +6,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
+    "ktx2-encoder": "^0.6.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.6"
   },
@@ -18,5 +19,5 @@
     "test": "tsc -p tsconfig.test.json && node --test .test-dist/tests/sim.test.js"
   },
   "type": "module",
-  "version": "0.7.0"
+  "version": "0.8.0"
 }

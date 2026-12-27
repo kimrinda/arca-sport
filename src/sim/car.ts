@@ -418,12 +418,33 @@ export function stepCar(
     turnInNorm *= lerp(1, 0.84, clamp((Math.abs(vForward) - 6) / 10, 0, 1));
   }
   const lockForRate = Math.max(baseLock, 0.09);
-  const modeNorm = reversingSteer ? 19 : returning ? 22 : turnInNorm;
-  const modeRateCap = reversingSteer ? 11.5 : returning ? 12.5 : 7;
-  const modeRateFloor = reversingSteer ? 3 : returning ? 3.6 : 2.2;
-  const modeAccelNorm = reversingSteer ? 520 : returning ? 600 : 430;
-  const modeAccelCap = reversingSteer ? 400 : returning ? 440 : 340;
-  const modeAccelFloor = reversingSteer ? 105 : returning ? 115 : 80;
+  // Rack mode parameters blend instead of switching. The binary
+  // turn in, return, and reversal modes stepped rack rate and
+  // acceleration the step the target crossed the current angle,
+  // which is a yaw jerk spike on every keyboard tap release and
+  // lane change settle. Weights fade by how far the target is
+  // into reversal or return territory, so the profile morphs.
+  // Acceleration floors are lower than before: at top speed the
+  // lock is about 0.09 rad and the old floor let rack velocity
+  // reach full rate in about 11 ms, a near step to the front
+  // tyres. Low speed keeps the high caps, so hairpin lock still
+  // arrives inside 0.10 s.
+  const reverseWeight = reversingSteer
+    ? smoothstep(0.005, 0.05, Math.abs(targetSteer)) *
+      smoothstep(0.005, 0.05, Math.abs(state.steerAngle))
+    : 0;
+  const returnWeight =
+    (1 - reverseWeight) *
+    smoothstep(0, 0.045, Math.abs(state.steerAngle) - Math.abs(targetSteer));
+  const turnWeight = 1 - reverseWeight - returnWeight;
+  const blendMode = (turn: number, ret: number, rev: number) =>
+    turnWeight * turn + returnWeight * ret + reverseWeight * rev;
+  const modeNorm = blendMode(turnInNorm, 22, 19);
+  const modeRateCap = blendMode(7, 12.5, 11.5);
+  const modeRateFloor = blendMode(2.2, 3.6, 3);
+  const modeAccelNorm = blendMode(430, 600, 520);
+  const modeAccelCap = blendMode(340, 440, 400);
+  const modeAccelFloor = blendMode(34, 72, 84);
   const counterRate = clamp(21 * Math.max(lock, 0.09), 6, 10);
   const counterAccel = clamp(640 * Math.max(lock, 0.09), 280, 430);
   const rackRate =
@@ -435,13 +456,15 @@ export function stepCar(
   const steerError = targetSteer - state.steerAngle;
   // Braking curve: the fastest rack velocity that can still stop on
   // the target, so arrival is a settle, not a slam and rebound.
+  // Smooth saturation into the rate cap instead of a hard min,
+  // so desired rack velocity has no corner for jerk to feed on
+  // when the braking curve crosses the rate limit.
+  const brakingVelocity = Math.min(
+    Math.sqrt(2 * rackAccel * Math.abs(steerError)),
+    Math.abs(steerError) * 55 + 0.12
+  );
   const desiredSteerVelocity =
-    Math.sign(steerError) *
-    Math.min(
-      rackRate,
-      Math.sqrt(2 * rackAccel * Math.abs(steerError)),
-      Math.abs(steerError) * 55 + 0.12
-    );
+    Math.sign(steerError) * rackRate * Math.tanh(brakingVelocity / Math.max(0.01, rackRate));
   state.steerVelocity += clamp(
     desiredSteerVelocity - state.steerVelocity,
     -rackAccel * stepDt,
@@ -667,7 +690,13 @@ export function stepCar(
   // car shifts torque rearward as it starts to slide. Braking is front biased.
   let frontShare = 0;
   if (driveDemand > 0.01 && spec.driveFrontShare > 0) {
-    frontShare = clamp(spec.driveFrontShare - state.skid * 0.14, 0.2, 0.45);
+    // Deep in a slide the all-wheel-drive car goes properly rear
+    // biased. Front drive thrust acts along the nose, so a large
+    // front share rotates the velocity vector back onto the heading
+    // and straightens the car out of a held drift no matter what the
+    // rear tyres do. Launch and normal cornering keep the full
+    // front share because skid is still near zero there.
+    frontShare = clamp(spec.driveFrontShare - state.skid * 0.24, 0.12, 0.45);
   }
   state.frontDriveShare = frontShare;
   // Brake bias follows load transfer: as the nose dives the front axle
@@ -715,14 +744,39 @@ export function stepCar(
   const frontCapacity =
     axleCapacity(frontLoad, spec.frontGripScale, driveFront) *
     (1 - 0.012 * lateralSaturation * lateralSaturation);
-  // In a held slide the rear axle loosens by the car drift character,
-  // so throttle and countersteer can hold angle instead of the rear
-  // regaining grip and gluing velocity back to the nose. Grip at
-  // skid zero is untouched, so normal cornering does not change.
+  // Catch gate: wheels pointed at or past the velocity vector
+  // with the pedal modulated is a catch, not a held slide. It
+  // boosts front force below, restores the rear grip that the
+  // sustain loosening removed, and speeds skid release, while
+  // settle damping near zero slip stops the same authority
+  // carrying the nose through zero into a hunt.
+  const catchGate =
+    counterGate *
+    smoothstep(0.55, 0.95, Math.abs(state.steerAngle) / Math.max(0.05, Math.abs(state.slipAngle))) *
+    (1 - smoothstep(0.55, 0.8, pedal)) *
+    (1 - state.handbrakeLock);
+  // In a held slide the rear axle loosens so throttle and
+  // countersteer can hold angle instead of the rear regaining grip
+  // and gluing velocity back to the nose. The loosening is larger
+  // on the low drift rating cars, not smaller: their rear grip and
+  // geometry unwind a slide fastest, so they need the most help to
+  // sustain at all, while the drift car already holds angle on its
+  // own balance and only needs a trim. Drift rating still decides
+  // how easily a slide starts and how much angle it carries. Grip
+  // at skid zero is untouched, so normal cornering does not change.
+  // Loose surfaces are already loose. The full loosening there
+  // turned a gravel slide into a wide excursion, so it scales
+  // down with surface grip and stays a paved drift aid.
+  const surfaceLoosen =
+    state.surface === "asphalt" ? 1 :
+    state.surface === "concrete" ? 0.9 :
+    state.surface === "gravel" ? 0.65 :
+    state.surface === "dirt" ? 0.55 : 0.45;
+  const rearLoosen = (0.06 + Math.max(0, 10 - spec.drift) * 0.018) * surfaceLoosen;
   const rearCapacity =
     axleCapacity(rearLoad, spec.rearGripScale, driveRear) *
     (1 - 0.006 * lateralSaturation * lateralSaturation) *
-    (1 - state.skid * (0.025 + (spec.drift / 10) * 0.045));
+    (1 - state.skid * rearLoosen * (1 - catchGate));
   const stiffness =
     surface.stiffness *
     (state.surface === "gravel" || state.surface === "dirt" ? 1 - state.skid * 0.18 : 1);
@@ -747,19 +801,48 @@ export function stepCar(
   let forceRear =
     -rearCapacity * Math.tanh(rearStiffness * alphaRear) * falloff(alphaRear, 0.12);
   forceFront *= 1 + state.liftOff * 0.03;
+  forceFront *= 1 + catchGate * (0.34 + 0.3 * smoothstep(0.25, 0.45, Math.abs(state.slipAngle)));
   forceRear *= (1 - state.liftOff * 0.045) *
     (1 - Math.pow(state.handbrakeLock, 1.15) * 0.85);
   if (spec.driveFrontShare === 0) {
     forceRear *= 1 - state.wheelSlip * pedal * 0.16;
   }
   // Power holds the slide: throttle in a skid trims rear lateral
-  // force a little on every drivetrain, so the pedal can adjust
-  // drift angle instead of only adding speed.
-  forceRear *= 1 - pedal * state.skid * 0.04;
+  // force on every drivetrain, so the pedal can adjust drift angle
+  // instead of only adding speed. Same inverse character scaling
+  // as the rear capacity loosening above, for the same reason.
+  forceRear *= 1 - pedal * state.skid * (0.06 + Math.max(0, 10 - spec.drift) * 0.016) * surfaceLoosen * (1 - catchGate * 0.8);
 
   const lateralAccel = forceFront + forceRear + bankAccel;
   const inertiaFactor = clamp(spec.inertia / spec.massKg, 0.9, 1.9) * 0.84;
-  const yawAccel = (frontAxle * forceFront - rearAxle * forceRear) / inertiaFactor;
+  // Soft cap on yaw acceleration. When both axles saturate in
+  // opposite directions during a catch, the raw bicycle moment
+  // reaches about 13 rad/s^2, which spikes yaw rate past
+  // 1.4 rad/s in a tenth of a second and stores the overshoot
+  // that hunts through zero afterwards. A tanh cap keeps small
+  // yaw response exact, bounds the spike smoothly with no step
+  // for jerk to feed on, and reads as yaw inertia the simple
+  // model otherwise lacks.
+  const yawAccelRaw = (frontAxle * forceFront - rearAxle * forceRear) / inertiaFactor;
+  // The cap is asymmetric in a slide. Winding into a drift needs
+  // the large yaw acceleration to build angle at all, and a flat
+  // low cap collapsed handbrake sustain in testing. Unwinding on
+  // a catch gets the low cap, because that spike is overshoot.
+  // Normal driving sits between the two, which also cuts the
+  // step steer and keyboard tap jerk that came from unbounded
+  // yaw acceleration at small slip angles.
+  const slideGate = smoothstep(0.05, 0.15, Math.abs(state.slipAngle)) * clamp(state.skid * 1.4, 0, 1);
+  const unwindingAccel = smoothstep(-0.5, 0.5, yawAccelRaw * Math.sign(state.slipAngle));
+  const yawAccelCap = lerp(
+    lerp(8.2 + spec.stability * 0.9, 18, state.handbrakeLock),
+    lerp(
+      18,
+      lerp(11, 7.0 + spec.stability * 0.7, smoothstep(0.4, 0.8, Math.abs(state.yawRate))),
+      unwindingAccel
+    ),
+    slideGate
+  );
+  const yawAccel = yawAccelCap * Math.tanh(yawAccelRaw / yawAccelCap);
 
   // Body frame integration. The rotational terms are what let velocity lag
   // behind the nose in a drift instead of gluing the car to its heading.
@@ -783,13 +866,73 @@ export function stepCar(
   // eases while holding a slide on power, where the same damping
   // would straighten the car out of a held drift.
   yawDamping +=
-    0.9 * counterGate * (input.handbrake ? 0.25 : 1) * (1 - 0.5 * pedal * state.skid);
-  if (Math.abs(shapedSteer) < 0.15 && Math.abs(vForward) > 15) {
-    yawDamping += 0.12 * smoothstep(15, 35, Math.abs(vForward)) * (1 - state.skid);
-  }
+    0.6 * counterGate * (1 - 0.75 * state.handbrakeLock) * (1 - 0.5 * pedal * state.skid);
+  // Centred wheel settle, faded by steer size instead of switched
+  // at a threshold, so damping itself never steps mid correction.
+  yawDamping +=
+    0.12 *
+    smoothstep(15, 35, Math.abs(vForward)) *
+    (1 - state.skid) *
+    (1 - smoothstep(0.08, 0.22, Math.abs(shapedSteer)));
   const excessSlip = Math.max(0, Math.abs(state.slipAngle) - 0.45);
-  if (excessSlip > 0 && !input.handbrake) yawDamping += excessSlip * 2.2;
-  yawDamping += 0.08 * Math.max(0, Math.abs(state.yawRate) - 0.7);
+  if (excessSlip > 0) yawDamping += excessSlip * 2.2 * (1 - state.handbrakeLock);
+  // Excess yaw rate damps quadratically and much harder than
+  // before. Initiation and catch both spike yaw rate past
+  // 1.3 rad/s, which overshoots the heading on entry and carries
+  // slip through zero on exit. Normal cornering and a held drift
+  // live under about 0.55 rad/s and never feel this term.
+  // Excess yaw damping is asymmetric. Winding into a drift on
+  // entry needs the yaw spike to build angle, and damping it
+  // hard there collapsed sustain in testing. Unwinding on a
+  // catch is the opposite: yaw rate past about 0.7 rad/s is
+  // overshoot being stored up, and damping it hard there caps
+  // the catch spike without touching entry or a held slide,
+  // where yaw rate stays well under the threshold.
+  const excessYaw = Math.max(0, Math.abs(state.yawRate) - 0.7);
+  const unwindingYaw = smoothstep(0, 0.2, state.yawRate * Math.sign(state.slipAngle));
+  yawDamping +=
+    excessYaw * excessYaw * lerp(0.08, 2.4, unwindingYaw) +
+    excessYaw * lerp(0.04, 0.85, unwindingYaw);
+  // Settle damping near zero slip while the tyres are still in a
+  // skid state. This is the catch landing: slip falls through the
+  // small angle band with yaw rate still high, and without extra
+  // damping there the nose keeps rotating, slip goes negative,
+  // and the car hunts through two or three sign changes before it
+  // settles. The gate is skid times small slip, so it is absent in
+  // normal cornering, absent at big drift angle, and present
+  // exactly where the overshoot happens. A drift transition
+  // through zero feels it as a brief calm at the crossing, which
+  // is what a linked transition wants anyway.
+  // Unwinding only: yaw rate with the same sign as slip is the
+  // nose rotating back toward the velocity vector. On entry the
+  // signs oppose and this term must stay out of the way, or it
+  // kills the rotation that builds the drift in the first place.
+  const unwinding = smoothstep(0.02, 0.18, state.yawRate * Math.sign(state.slipAngle));
+  const settleGate =
+    state.skid *
+    unwinding *
+    (1 - state.handbrakeLock) *
+    (1 - 0.75 * smoothstep(0.6, 0.9, pedal)) *
+    (1 - smoothstep(0.05, 0.22, Math.abs(state.slipAngle))) *
+    smoothstep(7, 14, Math.abs(vForward));
+  yawDamping += 3.2 * settleGate;
+  // Second settle term for the zero crossing itself. Countersteer
+  // based damping vanishes as slip crosses zero because the sign
+  // product flips, which is exactly where yaw rate carries the
+  // nose into negative slip and the hunt starts. This term needs
+  // only a skid state, small slip, and a wheel near centre: entry
+  // has the wheel wound into the turn and full catch has it at
+  // opposite lock, so neither is dulled, but the moment the
+  // driver unwinds toward centre with yaw rate still aboard, the
+  // car settles in one motion instead of oscillating.
+  const crossingGate =
+    state.skid *
+    (1 - smoothstep(0.6, 0.85, pedal)) *
+    (1 - smoothstep(0.04, 0.18, Math.abs(state.slipAngle))) *
+    (1 - smoothstep(0.35, 0.7, Math.abs(shapedSteer))) *
+    smoothstep(7, 14, Math.abs(vForward)) *
+    (1 - state.handbrakeLock);
+  yawDamping += 5.0 * crossingGate;
   state.yawRate *= Math.exp(-stepDt * yawDamping);
   state.yawRate = clamp(state.yawRate, -3.2, 3.2);
 
@@ -815,7 +958,15 @@ export function stepCar(
     0,
     1
   );
-  const skidRate = skidTarget > state.skid ? 9 : 1.35;
+  // Grip returns faster when the driver countersteers off power,
+  // which is a catch, than on power, which is a held slide. The
+  // pedal term separates the two: sustain traces hold full
+  // throttle and keep the slow release, a catch lifts or
+  // modulates and gets the rear axle back sooner.
+  const skidRate =
+    skidTarget > state.skid
+      ? 9
+      : 1.35 + 3.4 * counterGate * (1 - pedal) * (1 - state.handbrakeLock);
   state.skid = lerp(state.skid, skidTarget, 1 - Math.exp(-stepDt * skidRate));
   const feedbackRate = skidTarget > state.feedbackSkid ? 12 : 3.5;
   state.feedbackSkid = lerp(
@@ -837,29 +988,91 @@ export function stepCar(
   const wheelLockFactor = input.handbrake ? 0.25 : 1 + state.wheelSlip * 0.9;
   state.wheelSpin += (vForward / spec.wheelRadius) * stepDt * wheelLockFactor;
 
-  // Analytic corridor collision following the spline. Runoff is allowed,
-  // barriers and cliffs are not. Contact kills outward velocity, not all speed.
+  // Analytic corridor collision following the spline. Runoff is
+  // allowed, barriers and cliffs are not. The old contact only
+  // removed outward velocity, halved yaw rate in one step, and
+  // capped skid instantly, so a car arriving nose first at the
+  // barrier stayed pinned there: thrust along the nose pushed it
+  // back out every step, position clamped at the limit, and it
+  // rode the wall for most of a second. A guardrail scrape
+  // instead deflects the car: outward velocity becomes a modest
+  // inward separation, tangential speed scrubs a little, and the
+  // nose is rotated away from the barrier toward the road
+  // tangent at a bounded rate, so the car leaves the wall in one
+  // motion instead of sticking to it. Skid and yaw rate decay
+  // smoothly rather than stepping, which also removes the jerk
+  // spike contact used to inject into the catch.
   const afterQuery = queryTrack(state.x, state.z, state.stationIndex);
   state.contact = false;
   state.contactSpeed = 0;
   let lateral = afterQuery.lateral;
   const limit = afterQuery.sample.corridorHalf;
+  const wallSign = Math.sign(lateral) || 1;
+  const outwardSpeed =
+    (state.vx * afterQuery.sample.nx + state.vz * afterQuery.sample.nz) * wallSign;
+  // Nose component pointing into the barrier, 0 parallel to the
+  // road and 1 square into the wall.
+  const headingIntoWall =
+    (nextFx * afterQuery.sample.nx + nextFz * afterQuery.sample.nz) * wallSign;
+  const scrapeYaw = (strength: number) => {
+    const targetYawRate =
+      headingIntoWall > 0.02
+        ? -wallSign * clamp(headingIntoWall * 1.5, 0.12, 0.62)
+        : 0;
+    state.yawRate = lerp(
+      state.yawRate,
+      targetYawRate,
+      1 - Math.exp(-stepDt * strength)
+    );
+  };
   if (Math.abs(lateral) > limit) {
-    const sign = Math.sign(lateral);
-    const excess = Math.abs(lateral) - limit;
-    state.x -= afterQuery.sample.nx * sign * excess;
-    state.z -= afterQuery.sample.nz * sign * excess;
-    const outward = (state.vx * afterQuery.sample.nx + state.vz * afterQuery.sample.nz) * sign;
-    if (outward > 0) {
-      state.vx -= afterQuery.sample.nx * sign * outward * 1.18;
-      state.vz -= afterQuery.sample.nz * sign * outward * 1.18;
-      state.contactSpeed = outward;
+    const excess = Math.abs(lateral) - limit + 0.04;
+    state.x -= afterQuery.sample.nx * wallSign * excess;
+    state.z -= afterQuery.sample.nz * wallSign * excess;
+    if (outwardSpeed > 0) {
+      const separation = clamp(outwardSpeed * 0.38, 0.9, 3.2);
+      state.vx -= afterQuery.sample.nx * wallSign * (outwardSpeed + separation);
+      state.vz -= afterQuery.sample.nz * wallSign * (outwardSpeed + separation);
+      // Tangential scrub proportional to impact, applied once per
+      // contact step but small enough that a scrape costs speed
+      // without stopping the car.
+      const tangentSpeed =
+        state.vx * afterQuery.sample.tx + state.vz * afterQuery.sample.tz;
+      const scrub = clamp(outwardSpeed * 0.014, 0.015, 0.11);
+      state.vx -= afterQuery.sample.tx * tangentSpeed * scrub;
+      state.vz -= afterQuery.sample.tz * tangentSpeed * scrub;
+      state.contactSpeed = outwardSpeed;
     }
     state.contact = true;
-    state.yawRate *= 0.55 * clamp(1500 / spec.massKg, 0.8, 1.05);
-    state.skid = Math.min(state.skid, 0.25);
-    state.feedbackSkid = Math.min(state.feedbackSkid, 0.25);
-    lateral = sign * limit;
+    scrapeYaw(16);
+    state.skid = Math.min(state.skid, Math.max(0.45, state.skid * Math.exp(-stepDt * 9)));
+    state.feedbackSkid = Math.min(
+      state.feedbackSkid,
+      Math.max(0.5, state.feedbackSkid * Math.exp(-stepDt * 9))
+    );
+    lateral = wallSign * (limit - 0.04);
+  } else if (
+    Math.abs(lateral) > limit - 1.05 &&
+    outwardSpeed > -2 &&
+    headingIntoWall > 0.05 &&
+    Math.abs(state.forwardSpeed) > 5
+  ) {
+    // Body contact band: the car centre is still inside the
+    // corridor, but a car width body at this offset already
+    // overlaps the barrier line. A progressive inward push and a
+    // gentle scrape alignment here deflect the car before the
+    // hard clamp, so most grazes never become a wall ride. The
+    // alignment continues while the nose still points into the
+    // barrier even after outward velocity is gone, because
+    // deflecting velocity alone leaves the nose diagonal, which
+    // re-creates a large slip angle and drives the car back in.
+    const band = clamp((Math.abs(lateral) - (limit - 1.05)) / 1.05, 0, 1);
+    if (outwardSpeed > 0.6) {
+      const push = band * band * 34 * stepDt;
+      state.vx -= afterQuery.sample.nx * wallSign * push;
+      state.vz -= afterQuery.sample.nz * wallSign * push;
+    }
+    scrapeYaw(2 + 7 * band);
   }
   state.station = afterQuery.station;
   state.stationIndex = afterQuery.index;

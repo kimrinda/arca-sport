@@ -4771,12 +4771,25 @@ function reassignKazeFascia(model: THREE.Group): void {
  * made the wheel fill the frame. Split roof triangles (centroid above
  * the beltline glass band, ahead of the rear header) into cloned
  * materials that applyViewMode hides in cockpit and hood only. The
- * mirror zone near the header center is spared so the mirror stays, and
- * the dash top near y 1.00 is well under the threshold. Thresholds are
+ * dash top near y 1.00 is well under the threshold. Thresholds are
  * in car local meters and tolerate a regenerated interior as long as the
  * roof still sits near y 1.22 to 1.35; if a future GLB splits the roof
  * into its own node, the name toggle in applyViewMode covers it and
  * this split simply finds fewer triangles.
+ *
+ * Feel batch 4 spare zones, measured on the authored GLB in car local
+ * meters. The old mirror spare (x over -0.05, |z| under 0.16) also
+ * kept the headliner center strip, the overhead console and a roof
+ * center patch, which hung in the top of the cockpit frame as dark
+ * shapes with no structure around them. The mirror housing and stalk
+ * actually span x 0.20 to 0.28, |z| under 0.11, y 1.23 to 1.32 after
+ * the interior warp, so the spare is now that box with margin. The
+ * A pillar interior trim tube (x 0.17 to 0.69, |z| 0.53 to 0.71) is
+ * spared by its own band so the pillar reads finished from the eye
+ * instead of amputated at the 1.17 threshold; the headliner edge
+ * centroid sits near |z| 0.48, under the band, so no floating
+ * headliner corners survive. Visors, console and roof rails behind
+ * the pillar band stay hidden with the roof.
  */
 function splitCockpitRoof(model: THREE.Group): THREE.Material[] {
   const roofMaterials: THREE.Material[] = [];
@@ -4797,11 +4810,15 @@ function splitCockpitRoof(model: THREE.Group): THREE.Material[] {
       const cy = (position.getY(a) + position.getY(b) + position.getY(c)) / 3;
       const cz = (position.getZ(a) + position.getZ(b) + position.getZ(c)) / 3;
       if (cy < 1.17 || cx > 0.50 || cx < -1.35) return false;
-      // Spare the rear view mirror, its stalk and the overhead console
-      // at the header center. The authored mirror housing spans about
-      // x 0.01 to 0.36 and z plus or minus 0.13; a narrower spare zone
-      // would cut the housing in half and leave it floating.
-      if (cx > -0.05 && Math.abs(cz) < 0.16) return false;
+      // Spare only the rear view mirror housing and its stalk, the
+      // measured box in the function note above. Anything wider
+      // keeps headliner and console shapes floating in frame.
+      if (cx > 0.14 && cx < 0.34 && Math.abs(cz) < 0.135 && cy < 1.33) {
+        return false;
+      }
+      // Spare the A pillar interior trim so the pillar reaches the
+      // header line instead of ending in a cut at the threshold.
+      if (cx > 0.10 && Math.abs(cz) > 0.50 && cy < 1.29) return false;
       return true;
     };
     let roofCount = 0;
@@ -5118,9 +5135,12 @@ function buildAuthoredKaze(
         } else if (material.name === "Grille") {
           // Alpha tested mesh over a deep cavity. A lower threshold
           // keeps the diamond holes open at distance instead of the
-          // mip average closing them into vertical bars.
+          // mip average closing them into vertical bars. Feel batch 4
+          // diamonds are larger with thinner strands, so the
+          // threshold drops with them or the mesh closes into a
+          // solid sheet behind the slats at garage distance.
           material.transparent = false;
-          material.alphaTest = 0.30;
+          material.alphaTest = 0.22;
           // The grille map strands peak near 12 of 255. A 2.2x HDR
           // multiplier lifts them to dark gray hardware over the
           // black cavity instead of one flat black panel, while the

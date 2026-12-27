@@ -1423,11 +1423,11 @@ def build_front_fascia(bk, P, lamp_bk=None):
     for z in (0.310, 0.410):
         add_box(bk, (2.248, 0, z), (0.034, 1.08, 0.072), "Trim",
                 color=(0.42, 0.46, 0.52))
-    for k in range(13):
-        y = lerp(-0.54, 0.54, k / 12)
+    for k in range(9):
+        y = lerp(-0.54, 0.54, k / 8)
         add_box(bk, (2.262 - 0.05 * (abs(y) / 0.67) ** 2.4, y, 0.360),
-                (0.020, 0.016, 0.205), "Trim",
-                color=(0.34, 0.38, 0.44))
+                (0.020, 0.014, 0.205), "Trim",
+                color=(0.30, 0.34, 0.40))
     # curved honeycomb mesh, recessed behind the bumper face
     rows = []
     for i in range(25):
@@ -1436,29 +1436,33 @@ def build_front_fascia(bk, P, lamp_bk=None):
         for j in range(5):
             z = lerp(0.255, 0.465, j / 4)
             row.append(((intake_x(y, z) - 0.026, y, z),
-                        ((y + 0.665) * 3.6, (z - 0.255) * 3.6), (1, 1, 1)))
+                        ((y + 0.665) * 3.0, (z - 0.255) * 3.0), (1, 1, 1)))
         rows.append(row)
     bk.grid(rows, "Grille")
     bk.grid(rows, "Grille", flip=True)
     # segmented louver blades in front of the mesh, angled down so
-    # their top faces sit in shadow; five segments per blade follow
-    # the plan wrap, so no blade is one specular sheet
-    # two slim blades only, seven segments each, recessed deeper and
-    # raked harder: three wide bars read as a slatted slab in game
+    # their top faces sit in shadow; five wide segments per blade
+    # follow the plan wrap, so no blade is one specular sheet.
+    # Feel batch 4 cage fix: three slat rows, twelve vertical fins
+    # and the diamond mesh stacked into a grille that read as a cage
+    # in the garage frame. Slats go thinner and deeper, vertical
+    # structure drops to four recessed fins behind the slat plane,
+    # and the mesh diamonds grow with lower strand contrast, so the
+    # mouth reads as one dark intake with depth registers instead of
+    # a grid of bars.
     for z in (0.432, 0.360, 0.288):
-        for k in range(7):
-            y = lerp(-0.56, 0.56, k / 6)
+        for k in range(5):
+            y = lerp(-0.52, 0.52, k / 4)
             yaw = -0.42 * (y / 0.67)
-            add_box(bk, (intake_x(y, z) - 0.014, y, z),
-                    (0.034, 0.152, 0.007), "GrilleFrame",
-                    euler=(0, 0.52, yaw), color=(1.0, 1.0, 1.0))
-    # vertical fins between mesh and slats, thick enough to read as
-    # structure at garage distance, graphite not black
-    for y in (-0.605, -0.495, -0.385, -0.275, -0.165, -0.055,
-              0.055, 0.165, 0.275, 0.385, 0.495, 0.605):
-        add_box(bk, (intake_x(y, 0.360) - 0.034, y, 0.360),
-                (0.036, 0.013, 0.205), "GrilleFrame",
-                color=(0.82, 0.86, 0.92))
+            add_box(bk, (intake_x(y, z) - 0.021, y, z),
+                    (0.026, 0.240, 0.005), "GrilleFrame",
+                    euler=(0, 0.52, yaw), color=(0.92, 0.94, 0.98))
+    # four recessed vertical fins behind the slats, graphite not
+    # black, structure only where the mouth needs a divider
+    for y in (-0.495, -0.165, 0.165, 0.495):
+        add_box(bk, (intake_x(y, 0.360) - 0.042, y, 0.360),
+                (0.030, 0.010, 0.205), "GrilleFrame",
+                color=(0.52, 0.56, 0.62))
     # intake frame lip: tube following the curved opening outline,
     # carbon brow on top, painted sill below is the bumper shell
     outline = []
@@ -1469,8 +1473,8 @@ def build_front_fascia(bk, P, lamp_bk=None):
         y = lerp(-0.680, 0.680, i / 12)
         outline.append((intake_x(y, 0.245) + 0.004, y, 0.245))
     add_tube(bk, outline + [outline[0]],
-             [(0.019, 0.011)] * (len(outline) + 1), "GrilleFrame",
-             seg=8, normal_hint=(1, 0, 0), color=(1.0, 1.0, 1.0))
+             [(0.016, 0.009)] * (len(outline) + 1), "GrilleFrame",
+             seg=8, normal_hint=(1, 0, 0), color=(0.95, 0.96, 0.99))
     # painted brow roll over the mouth and sill roll under it: the
     # bumper volume wraps the opening top and bottom
     for (z_roll, r_roll) in ((0.500, 0.013), (0.222, 0.011)):
@@ -1529,10 +1533,10 @@ def build_front_fascia(bk, P, lamp_bk=None):
             backing = [(x - 0.045, y, z) for (x, y, z) in corners]
             add_quad(bk, backing, "Trim", color=(0.16, 0.18, 0.22))
             add_quad(bk, corners, "Grille", uv_repeat=(1.4, 2.2))
-        for fz in (0.415, 0.330):
-            add_box(bk, (2.246, s * 0.744, fz), (0.060, 0.230, 0.007),
+        for fz in (0.372,):
+            add_box(bk, (2.246, s * 0.744, fz), (0.060, 0.230, 0.006),
                     "GrilleFrame", euler=(0, 0.52, -s * 0.27),
-                    color=(1.0, 1.0, 1.0))
+                    color=(0.92, 0.94, 0.98))
         add_box(bk, (2.228, s * 0.848, 0.302), (0.17, 0.085, 0.006),
                 "AeroCarbon", euler=(s * 0.14, 0, -s * 0.20),
                 color=(0.9, 0.92, 0.97))
@@ -1591,12 +1595,20 @@ def build_front_fascia(bk, P, lamp_bk=None):
               axis=(1, 0, 0), seg=20, tube_seg=6, color=(0.5, 0.5, 0.53))
 
 def rear_face_x(y, z):
-    """Plan curved, raked rear face. Centre sits near x -2.395, corners
-    wrap 17 cm forward, the valance tucks forward below the lamp band
-    and the deck edge rolls forward above it. The old rear was one
-    flat fan cap at x -2.36 with lamps and plate pasted on that plane,
-    which is why it read as a box with stickers from chase view."""
-    wrap = 0.130 * (abs(y) / 0.88) ** 3.0
+    """Plan curved, raked rear face with real volume registers.
+
+    Centre sits near x -2.395 at the plate, corners wrap forward, the
+    valance tucks forward below the lamp band and the deck edge rolls
+    forward above it. Feel batch 4 adds the two volumes the close
+    chase frame was missing: a haunch swell proud at the corners
+    around lamp and bumper height, and a mid bumper shelf band that
+    stands proud between the lamp band and the valance. The shelf
+    fades out across the plate zone so the plate recess depth and
+    glyph shadow stay as measured. Without these the rear was one
+    smooth sheet whose only relief was crease tubes a few millimetres
+    tall, which is why it still read flat at close range."""
+    ay = abs(y)
+    wrap = 0.165 * (ay / 0.88) ** 2.6
     # tuck 0.07, not 0.20: at 0.20 the valance panel sat at x -2.31,
     # inside the shell end at -2.36, so the dark lower register and
     # exhaust surrounds vanished and the plate stood proud of its
@@ -1604,7 +1616,13 @@ def rear_face_x(y, z):
     tuck = 0.07 * max(0.0, 0.80 - z)
     roll = 0.42 * max(0.0, z - 0.905)
     crown = -0.020 * math.cos(math.pi * clamp(y / 0.88, -1, 1))
-    return -2.375 + wrap + tuck + roll + crown
+    crown -= 0.010 * math.sin(math.pi * clamp(ay / 0.88, 0, 1)) ** 2
+    haunch = -0.020 * math.exp(-(((ay - 0.72) / 0.17) ** 2)) \
+        * math.exp(-(((z - 0.64) / 0.24) ** 2))
+    shelf = -0.014 * math.exp(-(((z - 0.525) / 0.075) ** 2)) \
+        * smoothstep((ay - 0.30) / 0.25) \
+        * (1.0 - 0.55 * (ay / 0.88) ** 2)
+    return -2.375 + wrap + tuck + roll + crown + haunch + shelf
 
 def build_rear_fascia(bk, B, P):
     # lofted painted rear panel over the shell end cap, three registers:
@@ -1627,8 +1645,13 @@ def build_rear_fascia(bk, B, P):
         bk.grid(rows, mat)
         bk.grid(rows, mat, flip=True)
     panel(0.680, 0.945, "Paint", 7, 0.86, 1.0, y_ext=0.878)
-    panel(0.480, 0.685, "Paint", 6, 0.80, 0.95, y_ext=0.878)
+    panel(0.480, 0.685, "Paint", 8, 0.80, 0.95, y_ext=0.878)
     panel(0.285, 0.485, "Trim", 5, 0.52, 0.70, x_off=-0.012, y_ext=0.878)
+    # carbon valance step proud of both registers it separates, so the
+    # paint to valance transition is a shadowed ledge with thickness
+    # instead of two sheets meeting on one plane
+    panel(0.452, 0.488, "Carbon", 3, 0.62, 0.78, x_off=-0.024,
+          y_ext=0.862)
     # dark lamp band surround behind the blade lamps, full width, so
     # the tail reads as one designed register instead of red dots on
     # a painted slab. The blade lamps sit proud of it.
@@ -1650,6 +1673,16 @@ def build_rear_fascia(bk, B, P):
         crease2.append((rear_face_x(y, z) - 0.003, y, z))
     add_tube(bk, crease2, [(0.0038, 0.0018)] * len(crease2), "Paint",
              seg=6, normal_hint=(-1, 0, 0.2), color=(0.88, 0.88, 0.88))
+    # bumper shelf highlight roll along the proud band in rear_face_x,
+    # sized to catch one travelling highlight across the tail instead
+    # of the 4 mm crease that vanished beyond arm length
+    shelf = []
+    for i in range(29):
+        y = lerp(-0.80, 0.80, i / 28)
+        z = 0.545 - 0.018 * (abs(y) / 0.80) ** 2
+        shelf.append((rear_face_x(y, z) - 0.004, y, z))
+    add_tube(bk, shelf, [(0.0095, 0.0048)] * len(shelf), "Paint",
+             seg=6, normal_hint=(-1, 0, 0.35), color=(0.96, 0.96, 0.96))
     # sculpt crease tube following the curved face, not a straight bar
     crease = []
     for i in range(25):
@@ -1666,9 +1699,9 @@ def build_rear_fascia(bk, B, P):
         tip = (abs(y) / 0.765) ** 2.4
         row = []
         for (fx, fz) in ((0.0, 0.0), (0.45, 0.55), (0.8, 0.9), (1.0, 1.0)):
-            x = lerp(-2.140 - 0.05 * tip, -2.405 + 0.080 * tip, fx)
-            z = lerp(0.938 - 0.018 * tip, 0.974 - 0.032 * tip, fz)
-            z += 0.008 * math.sin(math.pi * fx) * (1.0 - tip)
+            x = lerp(-2.140 - 0.05 * tip, -2.412 + 0.080 * tip, fx)
+            z = lerp(0.938 - 0.018 * tip, 0.986 - 0.036 * tip, fz)
+            z += 0.011 * math.sin(math.pi * fx) * (1.0 - tip)
             row.append(((x, y, z), (y * 2.5, fx), (0.95, 0.95, 0.97)))
         rows.append(row)
     bk.grid(rows, "Carbon")
@@ -1721,13 +1754,13 @@ def build_rear_fascia(bk, B, P):
                     (0.018, ln, 0.034), "TailLens",
                     euler=(0, 0, -s * 0.30))
         vy = s * 0.825
-        add_rounded_box(bk, (rear_face_x(vy, 0.545) + 0.010, vy, 0.545),
-                        (0.05, 0.055, 0.17), 0.016, "Trim",
+        add_rounded_box(bk, (rear_face_x(vy, 0.545) + 0.014, vy, 0.545),
+                        (0.07, 0.070, 0.205), 0.018, "Trim",
                         euler=(0, 0, s * 0.22), seg=2,
-                        color=(0.24, 0.24, 0.27))
-        for vz in (0.498, 0.545, 0.592):
-            add_box(bk, (rear_face_x(vy, vz) - 0.008, vy, vz),
-                    (0.024, 0.042, 0.010), "Carbon",
+                        color=(0.20, 0.21, 0.24))
+        for vz in (0.482, 0.524, 0.566, 0.608):
+            add_box(bk, (rear_face_x(vy, vz) - 0.010, vy, vz),
+                    (0.028, 0.050, 0.011), "Carbon",
                     euler=(0, 0.25, s * 0.22), color=(0.55, 0.55, 0.59))
     # diffuser: plan curved angled panel, seven shaped fins whose height
     # grows toward the centre, metal trailing edge following the curve
@@ -1743,8 +1776,8 @@ def build_rear_fascia(bk, B, P):
         rows.append(row)
     bk.grid(rows, "Carbon")
     bk.grid(rows, "Carbon", flip=True)
-    for y in (-0.60, -0.40, -0.20, 0.0, 0.20, 0.40, 0.60):
-        hgt = 0.092 - 0.032 * (abs(y) / 0.60) ** 2
+    for y in (-0.71, -0.60, -0.40, -0.20, 0.0, 0.20, 0.40, 0.60, 0.71):
+        hgt = 0.100 - 0.040 * (abs(y) / 0.71) ** 2
         wrap = 0.085 * (abs(y) / 0.74) ** 2.6
         fin = [(-1.98, 0.126), (-2.408 + wrap, 0.310 - hgt),
                (-2.412 + wrap, 0.314 - 0.028 * (abs(y) / 0.74) ** 2),
@@ -1759,17 +1792,25 @@ def build_rear_fascia(bk, B, P):
                      0.312 - 0.028 * (abs(y) / 0.74) ** 2))
     add_tube(bk, edge, [(0.0075, 0.0045)] * len(edge), "Metal", seg=6,
              normal_hint=(-1, 0, 0.3), color=(0.65, 0.65, 0.68))
-    # quad exhaust tips in dark surrounds, rolled lip, inner bore
+    # quad exhaust tips in dark surrounds with a carbon bezel ring,
+    # rolled lip and a bore wide enough to read as a tube at chase
+    # distance, not a silver dot. Tips sit 10 mm further forward than
+    # before so the diffuser trailing edge, not the pipe, is the
+    # rearmost register.
     for y in (0.515, 0.668, -0.515, -0.668):
-        add_disc(bk, (rear_face_x(y, 0.360) + 0.006, y, 0.360), 0.090,
-                 "Trim", axis=(-1, 0, 0), seg=24, color=(0.14, 0.15, 0.17))
-        profile = [(0.0625, 0.075), (0.0625, -0.045), (0.0690, -0.068),
-                   (0.0675, -0.084), (0.0575, -0.086), (0.0545, -0.035),
+        face_x = rear_face_x(y, 0.360)
+        add_disc(bk, (face_x + 0.006, y, 0.360), 0.096,
+                 "Trim", axis=(-1, 0, 0), seg=24, color=(0.12, 0.13, 0.15))
+        add_torus(bk, (face_x - 0.004, y, 0.360), 0.089, 0.0085,
+                  "Carbon", axis=(1, 0, 0), seg=20, tube_seg=6,
+                  color=(0.85, 0.87, 0.92))
+        profile = [(0.0645, 0.075), (0.0645, -0.045), (0.0715, -0.068),
+                   (0.0700, -0.084), (0.0600, -0.086), (0.0570, -0.035),
                    (0.015, -0.030)]
         add_lathe_x(bk, profile, "Metal", seg=P["lamp_seg"],
-                    center=(-2.328, y, 0.360), color=(0.78, 0.76, 0.78))
-        add_disc(bk, (-2.368, y, 0.360), 0.054, "Trim", axis=(-1, 0, 0),
-                 seg=20, color=(0.07, 0.07, 0.07))
+                    center=(-2.318, y, 0.360), color=(0.78, 0.76, 0.78))
+        add_disc(bk, (-2.360, y, 0.360), 0.057, "Trim", axis=(-1, 0, 0),
+                 seg=20, color=(0.06, 0.06, 0.06))
 
 def build_wing(bk, P, body_bk=None):
     """Two element wing: thinner main airfoil with spanwise twist,
@@ -2014,10 +2055,14 @@ def build_taillights(B, P):
         bk = B[key]
         s = float(side)
         # stations: y, top z, bottom z. Height tapers toward the corner
-        # and the whole lamp drops slightly as it wraps.
-        stations = [(0.140, 0.848, 0.728), (0.340, 0.846, 0.726),
-                    (0.530, 0.840, 0.720), (0.690, 0.830, 0.712),
-                    (0.805, 0.812, 0.702), (0.878, 0.786, 0.688)]
+        # and the whole lamp drops slightly as it wraps. Nine stations
+        # so the housing and reflector follow the stronger corner wrap
+        # in rear_face_x without facet steps at close range.
+        stations = [(0.140, 0.848, 0.728), (0.260, 0.847, 0.727),
+                    (0.390, 0.845, 0.725), (0.510, 0.841, 0.721),
+                    (0.620, 0.836, 0.716), (0.720, 0.828, 0.710),
+                    (0.800, 0.816, 0.702), (0.852, 0.800, 0.694),
+                    (0.882, 0.782, 0.686)]
         def lamp_rows(x_off, shrink=0.0):
             rows = []
             for (y, zt, zb) in stations:
@@ -2038,22 +2083,35 @@ def build_taillights(B, P):
                 flip=(side < 0))
         bk.grid(lamp_rows(-0.004, shrink=-0.012), "Trim",
                 flip=(side >= 0))
-        # segmented reflector cells: angled facets stepping around the
-        # wrap so the lamp interior shades in bands, not one flat red
-        for k in range(6):
-            y = lerp(0.215, 0.800, k / 5)
-            z = lerp(0.788, 0.748, k / 5)
-            # full vertex value: at 0.48 the cells multiplied the
-            # dark TailLens base down to near black and only the
-            # emissive tube survived as a small dot in chase view
-            add_box(bk, (rear_face_x(s * y, z) + 0.001, s * y, z),
-                    (0.020, 0.106, 0.072), "TailLens",
-                    euler=(0, 0.10, -s * (0.08 + 0.34 * (k / 5) ** 2)),
-                    color=(0.60, 0.60, 0.60))
-            add_box(bk, (rear_face_x(s * y, z) - 0.014, s * y, z + 0.048),
-                    (0.009, 0.080, 0.007), "Trim",
-                    euler=(0, 0, -s * (0.08 + 0.34 * (k / 5) ** 2)),
-                    color=(0.30, 0.30, 0.32))
+        # continuous reflector band lofted through the lamp stations,
+        # bowed proud at mid height. The old six discrete cell boxes
+        # left dark gaps and hard vertical steps that read as
+        # segmentation at close range; one band with three slim
+        # divider fins keeps the internal structure without the gaps.
+        # Vertex value 0.72: at 0.48 the cells multiplied the dark
+        # TailLens base down to near black and only the emissive tube
+        # survived as a small dot in chase view.
+        band_rows = []
+        for (y, zt, zb) in stations:
+            row = []
+            for j in range(5):
+                f = j / 4
+                z = lerp(zb + 0.016, zt - 0.016, f)
+                bow = -0.010 * math.sin(math.pi * f)
+                shade = 0.62 + 0.18 * math.sin(math.pi * f)
+                row.append(((rear_face_x(s * y, z) - 0.002 + bow,
+                             s * y, z), (y * 3, f),
+                            (shade, shade, shade)))
+            band_rows.append(row)
+        bk.grid(band_rows, "TailLens", flip=(side < 0))
+        bk.grid(band_rows, "TailLens", flip=(side >= 0))
+        for k in range(3):
+            y = lerp(0.350, 0.730, k / 2)
+            z = lerp(0.786, 0.758, k / 2)
+            add_box(bk, (rear_face_x(s * y, z) - 0.012, s * y, z),
+                    (0.010, 0.009, 0.082), "Trim",
+                    euler=(0, 0.06, -s * (0.10 + 0.22 * (k / 2) ** 2)),
+                    color=(0.26, 0.26, 0.29))
         # main LED blade along the upper third, thinner blade below
         for (dz, r_out, r_in, col) in ((0.016, 0.0095, 0.0042, (1, 1, 1)),
                                        (-0.034, 0.0060, 0.0026, (0.85, 0.85, 0.85))):
@@ -2445,10 +2503,10 @@ def build_interior(bk, P):
     for side in (1, -1):
         s = float(side)
         path = catmull_points([
-            (0.82, s * 0.735, 0.915), (0.65, s * 0.672, 1.045),
-            (0.46, s * 0.605, 1.165), (0.29, s * 0.548, 1.275)],
+            (0.82, s * 0.750, 0.915), (0.65, s * 0.687, 1.045),
+            (0.46, s * 0.620, 1.165), (0.29, s * 0.563, 1.275)],
             samples_per_seg=6)
-        add_tube(bk, path, [(0.024, 0.015)] * len(path), "Interior",
+        add_tube(bk, path, [(0.019, 0.012)] * len(path), "Interior",
                  seg=8, normal_hint=(0, s, 0.3), color=(0.78, 0.78, 0.82))
         add_ellipsoid(bk, (0.74, s * 0.720, 0.945), (0.035, 0.030, 0.045),
                       "Trim", seg=14, rings=10, color=(0.35, 0.35, 0.38))
@@ -2467,25 +2525,30 @@ def build_interior(bk, P):
             row.append(((x, y, z), (x * 1.2, f * 0.5), (0.92, 0.92, 0.95)))
         rows.append(row)
     bk.grid(rows, "Interior", flip=True)
-    add_rounded_box(bk, (0.16, 0, 1.296), (0.30, 0.17, 0.028), 0.012,
+    add_rounded_box(bk, (0.12, 0, 1.302), (0.26, 0.16, 0.024), 0.012,
                     "Trim", euler=(0, 0.06, 0), seg=2,
                     color=(0.7, 0.7, 0.74))
-    add_box(bk, (0.10, 0, 1.280), (0.14, 0.085, 0.010), "Screen",
+    add_box(bk, (0.07, 0, 1.287), (0.12, 0.080, 0.010), "Screen",
             euler=(0, 0.06, 0))
     # visors stowed flat against the headliner, clear of the eye line
     for side in (1, -1):
-        add_rounded_box(bk, (0.24, side * 0.34, 1.290), (0.15, 0.30, 0.014),
-                        0.007, "Interior", euler=(0, 0.22, 0), seg=2,
+        add_rounded_box(bk, (0.20, side * 0.34, 1.298), (0.14, 0.29, 0.012),
+                        0.006, "Interior", euler=(0, 0.22, 0), seg=2,
                         color=(0.9, 0.9, 0.92))
     # rear view mirror: smaller, further forward and higher than the
     # old blank grey rectangle, face on the dark reflective
-    # MirrorGlass material instead of a bright tinted Trim panel
-    add_cylinder(bk, (0.34, 0, 1.312), (0.345, 0, 1.272), 0.008, 0.008,
+    # MirrorGlass material instead of a bright tinted Trim panel.
+    # Feel batch 4: from the runtime eye the 240 mm housing 0.39 m
+    # ahead and 0.37 m to the right subtended about 24 degrees at the
+    # right frame edge, a dark slab instead of a mirror. Housing
+    # 215 by 58 mm, 20 mm further forward and 7 mm higher, paired
+    # with the eye moving back to the seat in main.ts.
+    add_cylinder(bk, (0.36, 0, 1.315), (0.365, 0, 1.278), 0.007, 0.007,
                  "Trim", seg=8, color=(0.35, 0.35, 0.38))
-    add_rounded_box(bk, (0.352, 0, 1.255), (0.020, 0.240, 0.066), 0.010,
+    add_rounded_box(bk, (0.372, 0, 1.262), (0.018, 0.215, 0.058), 0.009,
                     "Trim", euler=(0, -0.12, 0), seg=2,
                     color=(0.24, 0.24, 0.27))
-    add_panel(bk, (0.340, 0, 1.255), 0.218, 0.052, "MirrorGlass",
+    add_panel(bk, (0.361, 0, 1.262), 0.195, 0.046, "MirrorGlass",
               euler=(0, -0.12, math.pi))
     # pedals and steering column (wheel itself is its own node)
     if detail >= 1:
@@ -2868,14 +2931,19 @@ def build_textures():
         # read as a black void. Larger diamonds (period 34), thicker
         # bars and a brighter cool strand gradient so the mesh
         # separates from the radiator core behind it at distance.
+        # Feel batch 4: with slats and fins in front, that contrast
+        # stacked into a cage read in the garage. Period 42, thinner
+        # bars and a lower strand peak keep the mesh as texture
+        # behind the slats instead of a third grid competing with
+        # them. Cool tint kept, zero warm channel lead.
         for y in range(h):
             for x in range(w):
-                d1 = (x + y) % 34
-                d2 = (x - y) % 34
-                bar = min(d1, 34 - d1, d2, 34 - d2)
+                d1 = (x + y) % 42
+                d2 = (x - y) % 42
+                bar = min(d1, 42 - d1, d2, 42 - d2)
                 i = (y * w + x) * 4
-                if bar < 7.0:
-                    v = 0.030 + 0.082 * (bar / 7.0)
+                if bar < 6.0:
+                    v = 0.024 + 0.058 * (bar / 6.0)
                     px[i:i + 4] = [v * 0.92, v * 0.98, v * 1.10, 1.0]
                 else:
                     px[i:i + 4] = [0.006, 0.006, 0.007, 0.0]
@@ -3567,9 +3635,13 @@ RENDER_VIEWS = [
     ("rear_chase", (-6.9, 1.35, 2.10), (0.55, 0, 0.52), 50),
     ("front_close", (3.75, 2.30, 1.02), (1.72, 0.62, 0.60), 62),
     ("rear_close", (-4.35, 2.55, 1.42), (-2.10, 0.15, 0.82), 62),
-    # runtime cockpit eye: local x -0.16, height 1.14, driver side
-    # offset 0.37, pitch about 0.85 degrees down, FOV 68 in game
-    ("cockpit", (-0.16, 0.37, 1.14), (6.0, 0.37, 1.05), 16),
+    # runtime cockpit eye: local x -0.38, height 1.12, driver side
+    # offset 0.37, pitch about 0.85 degrees down, FOV 65 in game.
+    # Authored proof only: roof, headliner and glass are present
+    # here, while the game hides them in cockpit view, so judge eye
+    # placement, dash, wheel and mirror scale from this frame, not
+    # the header band.
+    ("cockpit", (-0.38, 0.37, 1.12), (6.0, 0.37, 1.03), 16),
 ]
 
 def render_views(outdir, quick=False, samples=24, only=None):
@@ -3713,7 +3785,7 @@ def main(argv):
                         help="save kaze-gt.blend beside this script")
     parser.add_argument("--validate", nargs="*", default=None)
     parser.add_argument("--views", default=None,
-                        help="comma list: front34,rear34,side,rear_chase,front_close,rear_close")
+                        help="comma list: front,rear,front34,rear34,side,rear_chase,front_close,rear_close,cockpit")
     args = parser.parse_args(argv)
     if args.validate is not None:
         for path in args.validate:

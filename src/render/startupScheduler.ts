@@ -422,6 +422,7 @@ export class StartupScheduler {
     data.arcaStartupObservedLongTaskMs =
       String(Math.round(this.observedLongTaskMs));
     data.arcaStartupLabel = this.lastLabel;
+    data.arcaStartupBudgetMs = String(this.budgetMs);
   }
 }
 
@@ -468,6 +469,57 @@ export class FrameSlice {
  *  precompile compete for the same frame budget instead of
  *  each assuming the frame is theirs. */
 export const startupScheduler = new StartupScheduler({ budgetMs: 6 });
+
+// ---------------------------------------------------------------------------
+// Registered renderer for texture upload staggering
+// ---------------------------------------------------------------------------
+
+let registeredRenderer: THREE.WebGLRenderer | null = null;
+const registeredUploaded = new WeakSet<THREE.Texture>();
+
+/**
+ * Register the renderer once at startup so texture loaders
+ * that never see the renderer (textures.ts swaps images into
+ * placeholder textures) can still queue GPU upload through
+ * the shared budget instead of paying upload plus mip
+ * generation inside the first frame that samples the map.
+ * authoredAssets registers through setAuthoredStartupRenderer,
+ * which main already calls before world construction, so no
+ * extra wiring line is needed. Safe to call again with the
+ * same renderer; passing null unregisters.
+ */
+export function registerStartupRenderer(
+  renderer: THREE.WebGLRenderer | null
+): void {
+  registeredRenderer = renderer;
+}
+
+export function startupRenderer(): THREE.WebGLRenderer | null {
+  return registeredRenderer;
+}
+
+/**
+ * Queue staggered upload for textures whose image just
+ * arrived, through the registered renderer. No renderer
+ * registered yet means uploads stay on first use, exactly as
+ * before this registry existed. Textures already queued
+ * through this path are skipped, so callers may pass a
+ * growing set after every load wave.
+ */
+export function queueStartupTextureUploads(
+  textures: Iterable<THREE.Texture>,
+  options: TextureUploadOptions = {}
+): Promise<{ queued: number; skipped: number }> {
+  if (!registeredRenderer) {
+    return Promise.resolve({ queued: 0, skipped: 0 });
+  }
+  return staggerTextureUploads(registeredRenderer, textures, {
+    scheduler: options.scheduler,
+    priority: options.priority ?? "high",
+    label: options.label ?? "texture-upload",
+    uploaded: options.uploaded ?? registeredUploaded
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Texture upload staggering

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
+import { queueStartupTextureUploads } from "./startupScheduler.js";
 
 // Original procedural canvas textures for Karang Selatan. Every surface set
 // carries a color map, a roughness map and a normal map derived from a
@@ -1114,8 +1115,15 @@ export interface SliceTextures {
   /** Photographic ground layers for applyGroundBlend (desktop-v2). */
   groundLayers: GroundLayers;
   all: THREE.Texture[];
-  /** Resolves once every file has either loaded or fallen back. */
+  /** Resolves once every file has either loaded or fallen back,
+   *  critical and deferred stream alike. */
   ready: Promise<{ loaded: string[]; fallback: string[] }>;
+  /** Resolves once the critical set has loaded or fallen back.
+   *  The loading card progress event counts this set only, so
+   *  the garage can open while deferred detail still streams
+   *  over canvas fallbacks, the same contract authored waves
+   *  already use. Shot staging loads everything as critical. */
+  criticalReady: Promise<{ loaded: string[]; fallback: string[] }>;
 }
 
 // Shipped slice files. Since 0.4.0 only the sign atlas remains in
@@ -1284,6 +1292,45 @@ interface SliceLoadOptions {
   repeatScale?: [number, number];
 }
 
+// Startup priority streaming. Before this split every desktop
+// entry, the HDR sky and all ten ground layers downloaded in
+// parallel and the loading card waited for the whole 37 MB
+// before its grace clock even started, competing with the
+// authored GLB waves and the menu car for the same pipe.
+// Critical is what the garage and spawn sector read first:
+// road asphalt, ground, canopy and grass cards, facade and
+// the sign atlas. Everything else swaps in over its canvas
+// fallback in the deferred order below, sky first because
+// the HDRI pop is the most visible late swap, then ground
+// blend layers, then the remaining surfaces by how soon a
+// first drive reaches them. tools/audit_dist.py mirrors
+// these lists for the first load critical estimate; keep
+// the two in step.
+export const CRITICAL_TEXTURE_ROLES = [
+  "roadAsphaltColor", "roadAsphaltNormal", "roadAsphaltRough",
+  "groundColor", "groundNormal", "groundRough",
+  "canopyAlpha", "grassAlpha", "facadeColor"
+] as const;
+
+export const DEFERRED_TEXTURE_ORDER = [
+  "skyHdri",
+  "groundLayer:grass-color.webp", "groundLayer:forest-color.webp",
+  "groundLayer:grass-normal.webp", "groundLayer:forest-normal.webp",
+  "asphaltDetailColor", "asphaltDetailNormal", "asphaltDetailRough",
+  "roofColor", "barkColor", "barkNormal",
+  "cliffColor", "cliffNormal", "cliffRough",
+  "rockColor", "rockNormal", "rockRough",
+  "basaltColor", "basaltNormal", "basaltRough",
+  "pineAlpha", "palmAlpha", "shrubAlpha",
+  "roadConcreteColor", "roadConcreteNormal", "roadConcreteRough",
+  "roadGravelColor", "roadGravelNormal", "roadGravelRough",
+  "roadDirtColor", "roadDirtNormal", "roadDirtRough",
+  "groundLayer:dirt-color.webp", "groundLayer:scree-color.webp",
+  "groundLayer:cliff-color.webp", "groundLayer:concrete-color.webp",
+  "groundLayer:cliff-normal.webp", "groundLayer:gravel-normal.webp",
+  "atlasColor", "tirewallColor", "signAtlas"
+] as const;
+
 export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): SliceTextures {
   const loader = new THREE.TextureLoader();
   const base = import.meta.env.BASE_URL.endsWith("/")
@@ -1291,19 +1338,89 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     : `${import.meta.env.BASE_URL}/`;
   const loaded: string[] = [];
   const fellBack: string[] = [];
-  const pending: Array<Promise<void>> = [];
   const all: THREE.Texture[] = [];
-  let progressDone = 0;
-  // Expected total before the desktop manifest resolves: sign atlas,
-  // 39 desktop entries, 10 ground layers. Corrected once it lands.
-  let progressTotal = 50;
   const sliceTasks: Array<{ file: string; texture: THREE.Texture }> = [];
+
+  // Priority task queue. Critical tasks gate the loading card
+  // progress event; deferred tasks stream after them at lower
+  // concurrency and only publish dataset counters, so the bar
+  // never claims 100 percent for work still in flight and the
+  // garage opens on the critical set plus authored grace.
+  // Shot staging captures must show final textures, so shot
+  // mode promotes every task to critical.
+  const shotSync = stagingParams?.get("shot") === "1";
+  interface TextureTask {
+    key: string;
+    critical: boolean;
+    order: number;
+    run: () => Promise<void>;
+  }
+  const tasks: TextureTask[] = [];
+  const deferredRank = new Map<string, number>(
+    DEFERRED_TEXTURE_ORDER.map((key, index) => [key, index])
+  );
+  const criticalRoles = new Set<string>(CRITICAL_TEXTURE_ROLES);
+  let progressDone = 0;
+  let progressTotal = 1;
+  let deferredDone = 0;
+  let deferredTotal = 0;
+  const publishStreamDataset = (): void => {
+    if (typeof document === "undefined") return;
+    const data = document.body.dataset;
+    data.arcaTextureCriticalDone = String(progressDone);
+    data.arcaTextureCriticalTotal = String(progressTotal);
+    data.arcaTextureDeferredDone = String(deferredDone);
+    data.arcaTextureDeferredTotal = String(deferredTotal);
+    data.arcaTextureStreamDone =
+      deferredDone >= deferredTotal && progressDone >= progressTotal
+        ? "1" : "0";
+  };
   const reportProgress = (label = "circuit textures") => {
+    publishStreamDataset();
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("arca-texture-progress", {
         detail: { done: progressDone, total: progressTotal, label }
       }));
     }
+  };
+  const addTask = (
+    key: string,
+    critical: boolean,
+    run: () => Promise<void>
+  ): void => {
+    tasks.push({
+      key,
+      critical: critical || shotSync,
+      order: deferredRank.get(key) ?? DEFERRED_TEXTURE_ORDER.length,
+      run
+    });
+  };
+  const taskDone = (task: TextureTask, label: string): void => {
+    if (task.critical) {
+      progressDone++;
+      reportProgress(label);
+    } else {
+      deferredDone++;
+      publishStreamDataset();
+    }
+  };
+  // After a swap the texture still has to upload and build
+  // mips. Queue that through the shared startup budget when a
+  // renderer is registered, high priority for critical maps,
+  // normal for deferred, instead of bursting on first sample.
+  const queueUpload = (
+    textures: THREE.Texture[],
+    critical: boolean,
+    label: string
+  ): void => {
+    void queueStartupTextureUploads(textures, {
+      label: `world-texture-upload:${label}`,
+      // Deferred uploads are low priority: if the stream is
+      // still landing when driving starts, merges and
+      // critical uploads win the 2.5 ms driving budget and
+      // aging still guarantees these land within seconds.
+      priority: critical ? "high" : "low"
+    });
   };
 
   const make = (
@@ -1426,7 +1543,35 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     "tirewall-color.webp": "tirewallColor"
   };
   const desktopImageCache = new Map<string, Promise<HTMLImageElement | null>>();
-  pending.push((async () => {
+  // One GPU copy per file. Rock and basalt roles, and the two
+  // ground targets, share a decoded image but used to upload
+  // it once per Texture object, about 64 MiB of duplicate
+  // residency. Three dedupes GPU textures per Source plus
+  // sampling state, so later roles adopt the first role
+  // Source instead of minting their own.
+  const desktopSourceCache = new Map<string, THREE.Texture["source"]>();
+  const loadDesktopImage = (file: string): Promise<HTMLImageElement | null> => {
+    let imagePromise = desktopImageCache.get(file);
+    if (!imagePromise) {
+      imagePromise = new Promise<HTMLImageElement | null>((resolveImage) => {
+        loader.load(
+          `${base}assets/desktop/${file}`,
+          (image) => resolveImage(image.image as HTMLImageElement),
+          undefined,
+          () => resolveImage(null)
+        );
+      });
+      desktopImageCache.set(file, imagePromise);
+    }
+    return imagePromise;
+  };
+
+  // Build the task list once the manifest decides which slice
+  // files are overridden, then run critical tasks at higher
+  // concurrency and deferred tasks behind them. Ground layer
+  // tasks register below before the runner starts, so both
+  // sources share one priority order.
+  const buildDesktopTasks = async (): Promise<void> => {
     let entries: Array<{ role: string; file: string; srgb?: boolean; repeat?: boolean }> = [];
     try {
       const response = await fetch(`${base}assets/desktop/manifest.json`, { cache: "force-cache" });
@@ -1440,43 +1585,40 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     }
     const overridden = new Set(entries.map((entry) => entry.role));
     const sliceToLoad = sliceTasks.filter((task) => !overridden.has(sliceRoleByFile[task.file] ?? ""));
-    // Ten desktop-v2 ground layers load in parallel below and
-    // count toward the same bar, so it cannot read 100 percent
-    // while the ground is still streaming.
-    progressTotal = Math.max(1, sliceToLoad.length + entries.length + 10);
-    reportProgress("desktop textures");
-    const sliceLoads = sliceToLoad.map((task) => new Promise<void>((resolve) => {
-      loader.load(
-        `${base}assets/slice/${task.file}`,
-        (image) => {
-          task.texture.dispose();
-          task.texture.image = image.image as HTMLImageElement;
-          task.texture.needsUpdate = true;
-          loaded.push(task.file);
-          progressDone++;
-          reportProgress();
-          resolve();
-        },
-        undefined,
-        () => {
-          fellBack.push(task.file);
-          progressDone++;
-          reportProgress();
-          resolve();
-        }
-      );
-    }));
-    try {
-      await Promise.all([...sliceLoads, ...entries.map((entry) => new Promise<void>((resolve) => {
-        if (entry.role === "skyHdri" || entry.file.endsWith(".hdr")) {
+    for (const task of sliceToLoad) {
+      // The shipped sign atlas is critical: spawn signage reads
+      // it in the first frame. Any other slice file only loads
+      // when the desktop pack is absent, and then it is the
+      // surface itself, so it is critical too.
+      addTask(`slice:${task.file}`, true, () => new Promise<void>((resolve) => {
+        loader.load(
+          `${base}assets/slice/${task.file}`,
+          (image) => {
+            task.texture.dispose();
+            task.texture.image = image.image as HTMLImageElement;
+            task.texture.needsUpdate = true;
+            loaded.push(task.file);
+            queueUpload([task.texture], true, task.file);
+            resolve();
+          },
+          undefined,
+          () => {
+            fellBack.push(task.file);
+            resolve();
+          }
+        );
+      }));
+    }
+    for (const entry of entries) {
+      const critical = criticalRoles.has(entry.role);
+      if (entry.role === "skyHdri" || entry.file.endsWith(".hdr")) {
+        addTask(entry.role, critical, () => new Promise<void>((resolve) => {
           new HDRLoader().load(
             `${base}assets/desktop/${entry.file}`,
             (texture) => {
               texture.mapping = THREE.EquirectangularReflectionMapping;
               texture.colorSpace = THREE.LinearSRGBColorSpace;
               loaded.push(`desktop/${entry.file}`);
-              progressDone++;
-              reportProgress("desktop sky");
               // Find the sun texel so the sky dome and IBL can rotate
               // the photo sun onto the directional light azimuth.
               // Without this the HDRI sun sat east-southeast while
@@ -1508,53 +1650,42 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
             undefined,
             () => {
               fellBack.push(`desktop/${entry.file}`);
-              progressDone++;
-              reportProgress("desktop sky");
               resolve();
             }
           );
-          return;
-        }
+        }));
+        continue;
+      }
+      addTask(entry.role, critical, async () => {
         // Rock and basalt roles share the same rock-face files. Cache
         // the decoded image per file so duplicates neither download
         // nor decode twice; each role still gets its own texture.
-        let imagePromise = desktopImageCache.get(entry.file);
-        if (!imagePromise) {
-          imagePromise = new Promise<HTMLImageElement | null>((resolveImage) => {
-            loader.load(
-              `${base}assets/desktop/${entry.file}`,
-              (image) => resolveImage(image.image as HTMLImageElement),
-              undefined,
-              () => resolveImage(null)
-            );
-          });
-          desktopImageCache.set(entry.file, imagePromise);
-        }
-        void imagePromise.then((imageElement) => {
-          if (imageElement) {
-            for (const texture of desktopTargets[entry.role]) {
-              texture.dispose();
+        const imageElement = await loadDesktopImage(entry.file);
+        if (imageElement) {
+          for (const texture of desktopTargets[entry.role]) {
+            texture.dispose();
+            const sharedSource = desktopSourceCache.get(entry.file);
+            if (sharedSource) {
+              texture.source = sharedSource;
+            } else {
               texture.image = imageElement;
-              texture.wrapS = entry.repeat === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-              texture.wrapT = entry.repeat === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-              texture.colorSpace = entry.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-              applyTextureSampling(texture, anisotropy);
-              texture.needsUpdate = true;
-              if (!all.includes(texture)) all.push(texture);
+              desktopSourceCache.set(entry.file, texture.source);
             }
-            loaded.push(`desktop/${entry.file}`);
-          } else {
-            fellBack.push(`desktop/${entry.file}`);
+            texture.wrapS = entry.repeat === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+            texture.wrapT = entry.repeat === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+            texture.colorSpace = entry.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+            applyTextureSampling(texture, anisotropy);
+            texture.needsUpdate = true;
+            if (!all.includes(texture)) all.push(texture);
           }
-          progressDone++;
-          reportProgress("desktop textures");
-          resolve();
-        });
-      }))]);
-    } catch {
-      // Optional desktop pack absent. Slice and canvas fallbacks remain.
+          loaded.push(`desktop/${entry.file}`);
+          queueUpload(desktopTargets[entry.role], critical, entry.role);
+        } else {
+          fellBack.push(`desktop/${entry.file}`);
+        }
+      });
     }
-  })());
+  };
 
   // Ground photographic layers (desktop-v2). Each texture starts on a
   // canvas or slice fallback image and swaps in place when its file
@@ -1575,7 +1706,10 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     texture.needsUpdate = true;
     texture.name = `desktop-v2/${file}`;
     all.push(texture);
-    pending.push(new Promise<void>((resolve) => {
+    // Ground blend layers are deferred detail: the critical
+    // ground set already covers the garage read, and these
+    // 13.9 MB swap in behind it in DEFERRED_TEXTURE_ORDER.
+    addTask(`groundLayer:${file}`, false, () => new Promise<void>((resolve) => {
       loader.load(
         `${base}assets/desktop-v2/${file}`,
         (image) => {
@@ -1587,15 +1721,12 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
           applyTextureSampling(texture, anisotropy);
           texture.needsUpdate = true;
           loaded.push(`desktop-v2/${file}`);
-          progressDone++;
-          reportProgress("ground layers");
+          queueUpload([texture], false, `groundLayer:${file}`);
           resolve();
         },
         undefined,
         () => {
           fellBack.push(`desktop-v2/${file}`);
-          progressDone++;
-          reportProgress("ground layers");
           resolve();
         }
       );
@@ -1622,6 +1753,55 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     groundLayers.cliffNormal, groundLayers.gravelNormal
   ];
 
+  // Runner: manifest first (it decides the desktop task
+  // list), then critical tasks six wide, then deferred three
+  // wide in priority order. Deferred concurrency stays low so
+  // detail streaming does not starve authored GLB waves or
+  // the menu car on the same connection pool.
+  const runTasks = async (
+    list: TextureTask[],
+    concurrency: number,
+    label: string
+  ): Promise<void> => {
+    let next = 0;
+    const workers = Array.from(
+      { length: Math.min(concurrency, list.length) },
+      async () => {
+        while (next < list.length) {
+          const task = list[next++];
+          try {
+            await task.run();
+          } catch {
+            // Each task already records its own fallback; a
+            // rejected run must not stall the stream.
+          }
+          taskDone(task, label);
+        }
+      }
+    );
+    await Promise.all(workers);
+  };
+  const stream = (async () => {
+    await buildDesktopTasks();
+    const critical = tasks.filter((task) => task.critical);
+    const deferred = tasks
+      .filter((task) => !task.critical)
+      .sort((a, b) => a.order - b.order);
+    progressTotal = Math.max(1, critical.length);
+    deferredTotal = deferred.length;
+    reportProgress("desktop textures");
+    await runTasks(critical, 6, "circuit textures");
+    const criticalSnapshot = {
+      loaded: [...loaded],
+      fallback: [...fellBack]
+    };
+    await runTasks(deferred, 3, "detail textures");
+    publishStreamDataset();
+    return criticalSnapshot;
+  })();
+  const ready = stream.then(() => ({ loaded, fallback: fellBack }));
+  const criticalReady = stream.then((snapshot) => snapshot);
+
   return {
     asphalt,
     cliff,
@@ -1638,7 +1818,8 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     signAtlas,
     groundLayers,
     all,
-    ready: Promise.all(pending).then(() => ({ loaded, fallback: fellBack }))
+    ready,
+    criticalReady
   };
 }
 

@@ -14,7 +14,10 @@ import { getCarSpec, type CarSpec } from "./sim/cars.js";
 //
 // Parameter mapping from sim state (see update):
 //   firingHz   rpm / 60 * cylinders / 2 * spec.audioPitch
-//   load       throttle shaped by a mid range torque hump, plus nitro
+//   load       the sim engineLoad passed as throttle, already pedal
+//              through the torque band, dipped through the shift
+//              envelope, and lifted by nitro. Audio must not shape
+//              it a second time or every dip and hump doubles.
 //   overrun    throttle near zero while rpm and speed stay high
 //   spool      turbo state with its own attack and release rates
 //   tire       state.skid, state.wheelSlip, state.slipAngle, surface
@@ -151,11 +154,16 @@ export class SynthAudio {
       glue.attack.value = 0.01;
       glue.release.value = 0.2;
       const limiter = ctx.createDynamicsCompressor();
-      limiter.threshold.value = -4.5;
+      // A DynamicsCompressor is not a true peak limiter, its attack
+      // smoothing lets transients overshoot. Threshold sits at minus
+      // 5 dB so the worst stack, full load plus drift tire plus wind
+      // plus a collision burst, still lands below 0 dBFS, and the
+      // release is slow enough not to pump between afterfire pops.
+      limiter.threshold.value = -5;
       limiter.knee.value = 0;
       limiter.ratio.value = 20;
       limiter.attack.value = 0.0008;
-      limiter.release.value = 0.09;
+      limiter.release.value = 0.12;
       this.master.connect(glue).connect(limiter).connect(ctx.destination);
 
       // Generated coastal space: short stereo impulse, no recorded audio.
@@ -173,7 +181,7 @@ export class SynthAudio {
       const convolver = ctx.createConvolver();
       convolver.buffer = impulse;
       const spaceReturn = ctx.createGain();
-      spaceReturn.gain.value = 0.12;
+      spaceReturn.gain.value = 0.1;
       this.spaceSend = ctx.createGain();
       this.spaceSend.gain.value = 0.5;
       this.spaceSend.connect(convolver).connect(spaceReturn).connect(this.master);
@@ -490,18 +498,18 @@ export class SynthAudio {
     const amount = clamp(intensity, 0, 1);
     if (amount < 0.04 || !this.context) return;
     const now = this.context.currentTime;
-    this.burst(0.2 + amount * 0.22, 300 + amount * 520, 0.12 + amount * 0.24);
-    this.burst(0.08, 2600, 0.05 + amount * 0.1, "highpass");
-    this.thumpAt(now, 95, 0.09 + amount * 0.18, 0.24);
+    this.burst(0.2 + amount * 0.22, 300 + amount * 520, 0.1 + amount * 0.2);
+    this.burst(0.08, 2600, 0.04 + amount * 0.08, "highpass");
+    this.thumpAt(now, 95, 0.08 + amount * 0.15, 0.24);
   }
 
   // One afterfire pop: crack on top, thump underneath, random pitch so
   // a series never sounds like the same sample retriggered.
   private afterfireAt(when: number, strength: number): void {
     const s = clamp(strength, 0, 1.4);
-    this.burstAt(when, 0.055 + Math.random() * 0.04, 650 + Math.random() * 850, 0.3 * s, "bandpass", 0.9);
+    this.burstAt(when, 0.055 + Math.random() * 0.04, 650 + Math.random() * 850, 0.26 * s, "bandpass", 0.9);
     this.burstAt(when, 0.03, 2400 + Math.random() * 1600, 0.1 * s, "highpass");
-    this.thumpAt(when, 105 + Math.random() * 45, 0.24 * s, 0.13);
+    this.thumpAt(when, 105 + Math.random() * 45, 0.2 * s, 0.13);
   }
 
   private afterfireSeries(count: number, strength: number, spread: number): void {
@@ -522,7 +530,7 @@ export class SynthAudio {
     const chirps = 4 + Math.floor(Math.random() * 3);
     for (let i = 0; i < chirps; i++) {
       const when = now + i * (0.045 + Math.random() * 0.02);
-      this.burstAt(when, 0.05, 3400 - i * 380, 0.1 * strength * (1 - i * 0.13), "bandpass", 2.6);
+      this.burstAt(when, 0.05, 3400 - i * 380, 0.09 * strength * (1 - i * 0.13), "bandpass", 2.6);
     }
   }
 
@@ -589,8 +597,16 @@ export class SynthAudio {
     // rpm growls and full throttle at high rpm screams, while a closed
     // throttle at high rpm is overrun, not quiet cruise.
     const torqueShape = 0.45 + 0.55 * Math.sin(Math.PI * clamp(0.12 + 0.76 * rpmNorm, 0, 1));
-    let load = audible ? effThrottle * (0.5 + 0.5 * torqueShape) : 0;
-    if (running && state.nitroActive) load = clamp(load + 0.16, 0, 1);
+    // Running, effThrottle is sim engineLoad: pedal already weighted
+    // by the torque band, dipped by the shift envelope, and lifted by
+    // nitro, so it is the load. Shaping it again here double dipped
+    // every shift to about minus 18 dB and stacked nitro twice. Only
+    // the menu rev, which has no sim load behind it, gets shaped.
+    const load = !audible
+      ? 0
+      : running
+        ? clamp(effThrottle, 0, 1)
+        : effThrottle * (0.5 + 0.5 * torqueShape);
     const overrun =
       running && effThrottle < 0.14 && rpmNorm > 0.3 && speed > 7
         ? clamp((rpmNorm - 0.3) / 0.7, 0, 1) * clamp(speed / 26, 0, 1)
@@ -606,9 +622,9 @@ export class SynthAudio {
         case 1: return 0.5 + 0.34 * load + overrun * 0.1;
         case 1.5: return (0.05 + 0.22 * rough) * (0.35 + 0.65 * load) * (1 - 0.3 * r) + overrun * 0.16;
         case 2: return 0.16 + 0.44 * load * (0.35 + 0.65 * r) + 0.06 * r;
-        case 3: return 0.04 + 0.32 * load * r + 0.07 * r;
-        case 4: return 0.015 + 0.22 * load * Math.pow(r, 1.5);
-        default: return 0.008 + 0.11 * load * r * r;
+        case 3: return 0.04 + 0.29 * load * r + 0.07 * r;
+        case 4: return 0.015 + 0.19 * load * Math.pow(r, 1.5);
+        default: return 0.008 + 0.09 * load * r * r;
       }
     };
     if (this.lopeDepth) {
@@ -623,15 +639,15 @@ export class SynthAudio {
     this.pulseGain.gain.setTargetAtTime(1 - pulseDepth * 0.5, now, 0.05);
     this.pulseDepth.gain.setTargetAtTime(pulseDepth * 0.5, now, 0.05);
 
-    this.driveGain.gain.setTargetAtTime(0.75 + load * 0.95 + overrun * 0.25, now, 0.05);
-    const brightness = clamp(430 + r * 2000 + load * 3200 + rough * 450, 380, 7400);
+    this.driveGain.gain.setTargetAtTime(0.75 + load * 0.8 + overrun * 0.25, now, 0.05);
+    const brightness = clamp(430 + r * 2000 + load * 2800 + rough * 450, 380, 7400);
     this.exhaustFilter.frequency.setTargetAtTime(brightness, now, 0.045);
     this.exhaustFilter.Q.setTargetAtTime(0.75 + load * 0.85 + rough * 0.35, now, 0.07);
     this.exhaustPeak.frequency.setTargetAtTime(620 + load * 950 + r * 750, now, 0.06);
-    this.exhaustPeak.gain.setTargetAtTime(1.2 + load * 3.6 + overrun * 1.6, now, 0.06);
+    this.exhaustPeak.gain.setTargetAtTime(1.1 + load * 3 + overrun * 1.6, now, 0.06);
 
     const engineLevel = audible
-      ? 0.2 + load * 0.2 + r * 0.04 + overrun * 0.07 + (state.nitroActive && running ? 0.02 : 0)
+      ? 0.2 + load * 0.16 + r * 0.035 + overrun * 0.07 + (state.nitroActive && running ? 0.01 : 0)
       : 0.0001;
     this.engineGain.gain.setTargetAtTime(engineLevel, now, 0.05);
 
@@ -640,11 +656,11 @@ export class SynthAudio {
       clamp(firingHz * (3.2 + load * 2.4), 260, 3400), now, 0.05
     );
     this.exhaustNoiseGain.gain.setTargetAtTime(
-      audible ? 0.02 + load * (0.035 + r * 0.07) + overrun * 0.05 : 0.0001, now, 0.06
+      audible ? 0.02 + load * (0.03 + r * 0.055) + overrun * 0.05 : 0.0001, now, 0.06
     );
     this.intakeFilter.frequency.setTargetAtTime(430 + effRpm * 0.17 + load * 640, now, 0.06);
     this.intakeGain.gain.setTargetAtTime(
-      audible ? Math.pow(effThrottle, 1.4) * (0.035 + r * 0.2) : 0.0001, now, 0.055
+      audible ? Math.pow(effThrottle, 1.25) * (0.035 + r * 0.2) : 0.0001, now, 0.055
     );
 
     // Turbo spool has inertia. It lags throttle on the way up, which is
@@ -652,9 +668,9 @@ export class SynthAudio {
     const spoolTarget = spec.turbo && audible ? load * clamp(r / 0.62, 0, 1) : 0;
     const spoolRate = spoolTarget > this.spool ? 2.1 : 3.6;
     this.spool += (spoolTarget - this.spool) * (1 - Math.exp(-step * spoolRate));
-    this.turboOsc.frequency.setTargetAtTime(1500 + this.spool * 3900 + r * 550, now, 0.07);
+    this.turboOsc.frequency.setTargetAtTime(1500 + this.spool * 3400 + r * 450, now, 0.07);
     this.turboGain.gain.setTargetAtTime(
-      spec.turbo ? 0.0001 + Math.pow(this.spool, 1.5) * 0.05 : 0.0001, now, 0.07
+      spec.turbo ? 0.0001 + Math.pow(this.spool, 1.5) * 0.038 : 0.0001, now, 0.07
     );
 
     // Lift off event: throttle was recently high, now it is shut while
@@ -662,7 +678,7 @@ export class SynthAudio {
     this.peakThrottle = Math.max(effThrottle, this.peakThrottle - step * 1.7);
     this.liftCooldown = Math.max(0, this.liftCooldown - step);
     if (
-      running && this.liftCooldown <= 0 && this.peakThrottle > 0.62 &&
+      running && this.liftCooldown <= 0 && this.peakThrottle > 0.5 &&
       effThrottle < 0.18 && rpmNorm > 0.38 && speed > 8
     ) {
       this.liftCooldown = 0.7;
@@ -694,9 +710,13 @@ export class SynthAudio {
     if (running && state.gear !== this.lastGear && state.gear > 0 && this.lastGear > 0) {
       const upshift = state.gear > this.lastGear;
       const cutSeconds = clamp(Math.max(spec.shiftSeconds, state.shiftTimer), 0.07, 0.3);
+      // The sim engineLoad already dips through the shift envelope,
+      // so this bus cut is punctuation on top, not the whole dip.
+      // Floor 0.2 stacked both to about minus 18 dB and the engine
+      // vanished; 0.42 keeps the cut readable at about minus 11 dB.
       this.shiftGain.gain.cancelScheduledValues(now);
-      this.shiftGain.gain.setTargetAtTime(upshift ? 0.2 : 0.3, now, 0.008);
-      this.shiftGain.gain.setTargetAtTime(1, now + cutSeconds, 0.028);
+      this.shiftGain.gain.setTargetAtTime(upshift ? 0.42 : 0.52, now, 0.01);
+      this.shiftGain.gain.setTargetAtTime(1, now + cutSeconds, 0.024);
       this.shiftClunk(upshift ? 0.8 : 1);
       if (upshift && load > 0.55 && rpmNorm > 0.55) {
         this.afterfireSeries(1 + Math.floor(Math.random() * 2), 0.65, 0.16);
@@ -711,7 +731,7 @@ export class SynthAudio {
     if (running && rpmNorm > 0.985 && effThrottle > 0.65) {
       this.limiterPhase += step * 15;
       const on = this.limiterPhase % 1 < 0.55;
-      this.limiterGain.gain.setTargetAtTime(on ? 0.32 : 1, now, 0.006);
+      this.limiterGain.gain.setTargetAtTime(on ? 0.45 : 1, now, 0.006);
     } else {
       this.limiterGain.gain.setTargetAtTime(1, now, 0.03);
     }
@@ -723,7 +743,7 @@ export class SynthAudio {
     const speedFactor = running ? clamp(speed / 15, 0, 1) : 0;
     const skidAmount = clamp((state.feedbackSkid - 0.07) / 0.93, 0, 1);
     const squealFactor = surf ? surf.squeal : loose ? 0.22 : 1;
-    const squeal = Math.pow(skidAmount, 1.55) * speedFactor * squealFactor * 1.15;
+    const squeal = Math.pow(skidAmount, 1.55) * speedFactor * squealFactor * 0.95;
     this.tireSquealGain.gain.setTargetAtTime(Math.max(0.0001, squeal), now, 0.045);
     this.tireSquealFilter.frequency.setTargetAtTime(
       740 + skidAmount * 560 + Math.abs(state.slipAngle) * 320, now, 0.06
@@ -733,12 +753,19 @@ export class SynthAudio {
     // It only speaks while the spray system is actually throwing.
     const patter = surf
       ? surf.patter * (surf.sprayIntensity ?? 0) * speedFactor *
-        (0.55 + 0.45 * Math.sin(now * 43) * Math.sin(now * 17.3)) * 0.30
+        (0.55 + 0.45 * Math.sin(now * 43) * Math.sin(now * 17.3)) * 0.16
       : 0;
-    const scrub =
-      (skidAmount * 0.24 + clamp(state.wheelSlip, 0, 1) * 0.22 +
-        (loose ? clamp(speed / 42, 0, 1) * 0.24 : 0)) * speedFactor *
-        (surf ? surf.scrub : 1) + Math.max(0, patter);
+    // Hard cap on the scrub bus. Skid plus wheelspin plus loose roll
+    // times the surface scrub multiplier plus patter stacked past 1.2
+    // gain on dirt, which masked the engine and ate all headroom.
+    // Asphalt drift sits near 0.2, well under the cap, so only the
+    // loose surface stack is trimmed.
+    const scrub = Math.min(
+      0.55,
+      (skidAmount * 0.2 + clamp(state.wheelSlip, 0, 1) * 0.22 +
+        (loose ? clamp(speed / 42, 0, 1) * 0.18 : 0)) * speedFactor *
+        (surf ? surf.scrub : 1) + Math.max(0, patter)
+    );
     this.tireScrubGain.gain.setTargetAtTime(Math.max(0.0001, scrub), now, 0.055);
     this.tireScrubFilter.frequency.setTargetAtTime(
       surf && surf.scrubHz > 0
@@ -750,14 +777,20 @@ export class SynthAudio {
 
     // Wind grows with speed squared, road follows surface coarseness.
     this.windGain.gain.setTargetAtTime(
-      running ? Math.min(0.24, Math.pow(speed / 56, 2) * 0.24) : 0.0001, now, 0.14
+      running ? Math.min(0.2, Math.pow(speed / 58, 2) * 0.2) : 0.0001, now, 0.14
     );
     this.windFilter.frequency.setTargetAtTime(clamp(320 + speed * 24, 320, 1700), now, 0.12);
     const roadBase = surf
       ? 0.036 * surf.rumble
       : state.surface === "asphalt" ? 0.036 : state.surface === "concrete" ? 0.055 : 0.13;
     this.roadGain.gain.setTargetAtTime(
-      running ? Math.min(0.16, roadBase * clamp(speed / 24, 0, 1) + (loose ? speed * 0.0008 : 0)) : 0.0001,
+      running
+        ? Math.min(
+            0.11,
+            roadBase * clamp(speed / 24, 0, 1) +
+              (loose && !surf ? speed * 0.0008 : 0)
+          )
+        : 0.0001,
       now, 0.1
     );
     this.roadFilter.frequency.setTargetAtTime(loose ? 260 : 150 + speed * 2.2, now, 0.1);
@@ -779,7 +812,7 @@ export class SynthAudio {
     osc.frequency.setValueAtTime(720, now);
     osc.frequency.exponentialRampToValueAtTime(460, now + 0.07);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.055, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.07, now + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
     osc.connect(gain).connect(this.master);
     osc.start(now);
