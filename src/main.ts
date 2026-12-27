@@ -43,7 +43,7 @@ import {
 import { setAuthoredStartupRenderer } from "./render/authoredAssets.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 const params = new URLSearchParams(window.location.search);
 if (params.get("shot") === "1") document.body.classList.add("shot-mode");
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -443,7 +443,7 @@ function refreshLoading(): void {
   const graceOver = texturesReadyAt > 0 && performance.now() - texturesReadyAt > 6000;
   if ((texturePct >= 100 && (authoredFinal || graceOver)) || loadingFallback) {
     loadingDone = true;
-    startupScheduler.setBudgetMs(6);
+    startupScheduler.setBudgetMs(2.5);
     void precompileStaged(renderer, scene, camera,
       { batchSize: 6, label: "shader-precompile-menu" });
     // Honest bar: only a truly final load shows 100 percent. A grace
@@ -909,7 +909,12 @@ function readInput(dt: number): CarInput {
   const reversingInput =
     keyboardTarget !== 0 && keyboardSteer !== 0 &&
     Math.sign(keyboardTarget) !== Math.sign(keyboardSteer);
-  const steerRate = keyboardTarget === 0 || reversingInput ? 16 : 8.5;
+  const counterInput =
+    keyboardTarget !== 0 &&
+    Math.sign(keyboardTarget) === Math.sign(car.slipAngle) &&
+    Math.abs(car.slipAngle) > 0.12 &&
+    Math.abs(car.forwardSpeed) > 8;
+  const steerRate = counterInput ? 26 : keyboardTarget === 0 ? 20 : reversingInput ? 26 : 12.5;
   keyboardSteer += THREE.MathUtils.clamp(keyboardTarget - keyboardSteer, -steerRate * dt, steerRate * dt);
 
   // Sim now shapes centre demand, so the keyboard curve no longer
@@ -1174,6 +1179,7 @@ const desiredTarget = new THREE.Vector3();
 // about 5.6 m at 30 m/s, which is why throttle used to pull the camera
 // away and shrink the car.
 let chaseAngle = 0;
+let chaseAngularVelocity = 0;
 let chaseDistance = 5.85;
 let chaseHeight = 1.78;
 let chaseAnchored = false;
@@ -1183,6 +1189,7 @@ function snapCameraBehindCar(): void {
   const fx = Math.cos(renderCar.yaw);
   const fz = Math.sin(renderCar.yaw);
   chaseAngle = renderCar.yaw;
+  chaseAngularVelocity = 0;
   chaseDistance = 5.85;
   chaseHeight = 1.78;
   cameraPosition.set(renderCar.x - fx * 5.85, renderCar.y + 1.78, renderCar.z - fz * 5.85);
@@ -1275,7 +1282,7 @@ function updateCamera(dt: number): void {
     // 6.40 m back at FOV 62, against an effective 18.4 m at FOV 66 for
     // the old lagging rig.
     chaseAnchored = true;
-    const velocityAngle = speed > 4 ? Math.atan2(car.vz, car.vx) : renderCar.yaw;
+    const velocityAngle = speed > 4 ? Math.atan2(renderCar.vz, renderCar.vx) : renderCar.yaw;
     let angleDelta = velocityAngle - renderCar.yaw;
     while (angleDelta > Math.PI) angleDelta -= Math.PI * 2;
     while (angleDelta < -Math.PI) angleDelta += Math.PI * 2;
@@ -1284,25 +1291,31 @@ function updateCamera(dt: number): void {
     // parking and reversing keep the camera behind the nose.
     const travelFade = THREE.MathUtils.clamp((renderCar.forwardSpeed - 2) / 7, 0, 1);
     const driftAngle = THREE.MathUtils.clamp(angleDelta, -0.85, 0.85);
-    const desiredAngle = renderCar.yaw + driftAngle * 0.68 * travelFade;
+    const slipDepth = THREE.MathUtils.clamp((Math.abs(driftAngle) - 0.12) / 0.45, 0, 1);
+    const followFactor = 0.6 + 0.3 * slipDepth;
+    const desiredAngle = renderCar.yaw + driftAngle * followFactor * travelFade;
     let chaseDelta = desiredAngle - chaseAngle;
     while (chaseDelta > Math.PI) chaseDelta -= Math.PI * 2;
     while (chaseDelta < -Math.PI) chaseDelta += Math.PI * 2;
-    if (snap || Math.abs(chaseDelta) > 1.2) {
+    if (snap || Math.abs(chaseDelta) > 2.2) {
       chaseAngle = desiredAngle;
+      chaseAngularVelocity = 0;
     } else {
-      chaseAngle += chaseDelta * (1 - Math.exp(-dt * 6.5));
+      const omega = 7.5;
+      const accel = omega * omega * chaseDelta - 2 * omega * chaseAngularVelocity;
+      chaseAngularVelocity += accel * dt;
+      chaseAngle += chaseAngularVelocity * dt;
     }
     const targetDistance = cameraMode === 1
       ? 9.8 + Math.min(0.7, speed * 0.014)
-      : 5.85 + Math.min(0.55, speed * 0.011);
+      : 5.85 + Math.min(0.28, speed * 0.006);
     const targetHeight = cameraMode === 1
       ? 3.6 + Math.min(0.3, speed * 0.006)
       : 1.78 + Math.min(0.2, speed * 0.004);
     const scalarBlend = snap ? 1 : 1 - Math.exp(-dt * 2.2);
     chaseDistance += (targetDistance - chaseDistance) * scalarBlend;
     chaseHeight += (targetHeight - chaseHeight) * scalarBlend;
-    const lookAheadBase = 6.2 + Math.min(7.5, speed * 0.17);
+    const lookAheadBase = 6.2 + Math.min(4.5, speed * 0.11);
     const look = mouseLook.update(mode === "playing" ? dt : 0, {
       baseYaw: chaseAngle, speedMps: speed
     });
@@ -1316,14 +1329,14 @@ function updateCamera(dt: number): void {
     // Look a little further toward the velocity vector than the camera
     // axis, with modest speed lookahead, so the car stays a large
     // subject low in frame instead of being pushed down by a far target.
-    const lookAngle = chaseAngle + driftAngle * 0.18 * travelFade + lookOff.lookYawOffset;
+    const lookAngle = chaseAngle + driftAngle * 0.12 * travelFade + lookOff.lookYawOffset;
     const lookAhead = lookAheadBase;
     desiredTarget.set(
       renderCar.x + Math.cos(lookAngle) * lookAhead,
       renderCar.y + 0.92 + lookOff.targetHeightOffset,
       renderCar.z + Math.sin(lookAngle) * lookAhead
     );
-    const targetFov = 57 + Math.min(5, speed * 0.09) + (renderCar.nitroActive ? 1.5 : 0);
+    const targetFov = 57 + Math.min(2.5, speed * 0.05) + (renderCar.nitroActive ? 1.5 : 0);
     camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 2.4));
   }
 
@@ -1442,6 +1455,7 @@ function placeStagingView(): void {
     car.forwardSpeed = 20;
     car.sideSpeed = -11;
     car.skid = 0.85;
+    car.feedbackSkid = 0.85;
     car.steerAngle = -0.44;
     driftTracker.state.score = 18450;
     driftTracker.state.combo = 2.5;
@@ -1490,7 +1504,7 @@ refreshGarage();
     const sim = cloneCarState(renderCar);
     const sample = sampleAtDistance(sim.station);
     sim.surface = fx === "mud" ? "dirt" : "asphalt";
-    sim.skid = 0.9; sim.wheelSlip = 0.7; sim.handbrakeLock = 0.6;
+    sim.skid = 0.9; sim.feedbackSkid = 0.9; sim.wheelSlip = 0.7; sim.handbrakeLock = 0.6;
     sim.throttlePedal = 0.8; sim.slipAngle = 0.42;
     for (let i = 0; i < 300; i++) {
       const back = (300 - i) * 0.11;

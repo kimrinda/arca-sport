@@ -81,8 +81,9 @@ Pure TypeScript, no Three.js imports, fixed 120 Hz with render
 interpolation. Single track bicycle model: front and rear axle slip
 angles, tanh tire curve with falloff, friction circle coupling
 longitudinal and lateral force, steering rack rate with speed sensitive
-lock and a countersteer bonus, skid state feeding drive split and surface
-stiffness, longitudinal load transfer, per car torque curve, gearing with
+lock and a countersteer bonus, a saturating skid state with slow
+release feeding traction, stiffness, drive split, and a faster
+feedback skid for marks, smoke, spray, and tire audio, longitudinal load transfer, per car torque curve, gearing with
 hysteresis, shift cut, rev limiter, aero drag and downforce, handbrake
 rear lateral cut, boost with duration and cooldown, slope and banking
 projected onto the car axes, and analytic corridor collision that kills
@@ -103,7 +104,8 @@ procedural specular shaders. ACES tone mapping throughout.
 
 ## Camera, audio, records
 
-The chase camera follows velocity and drift exit, not chassis yaw, with
+The chase camera follows velocity and drift exit, not chassis yaw, on a
+critically damped spring whose follow factor grows with slip depth, with
 speed based distance, height, field of view kick, look ahead, ground
 clamping, and impact shake. Hood, cockpit, bumper, and far chase complete
 the set. Audio is WebAudio synthesis driven by state: firing rate from

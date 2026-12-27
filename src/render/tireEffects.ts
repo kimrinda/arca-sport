@@ -198,6 +198,8 @@ export interface TireCarStateLike {
   slipAngle: number;
   /** 0 to 1 rear slip state from the sim. */
   skid: number;
+  /** Fast feedback skid for marks and spray onset and release. */
+  feedbackSkid: number;
   /** 0 to 1 driven wheel slip under power from the sim. */
   wheelSlip: number;
   surface: SurfaceKind;
@@ -290,7 +292,7 @@ export function fillWheelSamples(
 // scrub even at modest slip angle.
 function wheelSlipAmount(state: TireCarStateLike, wheel: TireWheelSample): number {
   if (wheel.slip >= 0) return clamp01(wheel.slip);
-  let slip = wheel.front ? state.skid * 0.55 : state.skid;
+  let slip = wheel.front ? state.feedbackSkid * 0.7 : state.feedbackSkid;
   if (wheel.driven) slip = Math.max(slip, state.wheelSlip * (wheel.front ? 0.7 : 1));
   const lock = state.handbrakeLock ?? 0;
   if (!wheel.front && lock > 0) slip = Math.max(slip, lock * 0.85);
@@ -1050,7 +1052,7 @@ export class BodySplatter {
     }
     const speed = Math.hypot(state.forwardSpeed, state.sideSpeed);
     const throwAmount = clamp01(
-      Math.max(state.skid, state.wheelSlip * 0.9) * 0.75 +
+      Math.max(state.feedbackSkid, state.wheelSlip * 0.9) * 0.75 +
       clamp01((speed - 6) / 30) * 0.45
     );
     if (grammar.splatterRate > 0 && throwAmount > 0.04) {

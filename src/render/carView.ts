@@ -6135,14 +6135,14 @@ export class Effects {
 
     // Tire smoke from slip, handbrake and burnouts.
     let smokeRate = 0;
-    if (speed > 6 && state.skid > 0.18) smokeRate = state.skid * 68;
+    if (speed > 6 && state.feedbackSkid > 0.12) smokeRate = state.feedbackSkid * 68;
     if (handbrake && speed > 4) smokeRate = Math.max(smokeRate, 75);
     if (handbrake && speed <= 6 && Math.abs(state.forwardSpeed) > 1) smokeRate = Math.max(smokeRate, 50);
     this.smokeAcc += smokeRate * step * this.particleScale;
     while (this.smokeAcc >= 1) {
       this.smokeAcc -= 1;
       this.spawnSide = -this.spawnSide;
-      const front = state.skid > 0.55 && Math.random() < 0.30;
+      const front = state.feedbackSkid > 0.55 && Math.random() < 0.30;
       const [x, z] = world(front ? d.frontX : d.rearX,
         this.spawnSide * d.track / 2 + (Math.random() - 0.5) * 0.16);
       const shade = 0.60 + Math.random() * 0.13;

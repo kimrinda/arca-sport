@@ -214,6 +214,9 @@ function driftRun(carId: CarId, holdGain: number, holdThrottle: number, seconds:
   car.yaw = sample.heading;
   car.stationIndex = sampleIndexAtDistance(TRACK_LENGTH * 0.06);
   let peakSlip = 0;
+  let sustainSlipSum = 0;
+  let sustainSteps = 0;
+  let peakSkid = 0;
   const steps = Math.round(seconds * 120);
   for (let i = 0; i < steps; i++) {
     const t = i / 120;
@@ -229,8 +232,13 @@ function driftRun(carId: CarId, holdGain: number, holdThrottle: number, seconds:
     }
     stepCar(car, input, 1 / 120, spec);
     if (t >= 1.6) peakSlip = Math.max(peakSlip, Math.abs(car.slipAngle));
+    if (t >= 2.0 && t < 2.6) {
+      sustainSlipSum += Math.abs(car.slipAngle);
+      sustainSteps++;
+    }
+    peakSkid = Math.max(peakSkid, car.skid);
   }
-  return { car, peakSlip };
+  return { car, peakSlip, sustainMeanSlip: sustainSteps ? sustainSlipSum / sustainSteps : 0, peakSkid };
 }
 
 test("handbrake initiates a drift every car can catch", () => {
@@ -250,6 +258,20 @@ test("the drift car can hold a slide on balanced countersteer", () => {
   assert.ok(peakSlip > 0.3, `peak slip ${peakSlip}`);
   assert.ok(Math.abs(car.slipAngle) > 0.25, `held slip ${car.slipAngle}`);
   assert.ok(car.forwardSpeed > 8, `held speed ${car.forwardSpeed}`);
+});
+
+test("skid saturates in a held drift and feedback skid releases faster", () => {
+  for (const spec of CAR_SPECS) {
+    const throttle = spec.driveFrontShare > 0 ? 0.65 : 0.38;
+    const { peakSkid, sustainMeanSlip } = driftRun(spec.id, 2.0, throttle, 2.7);
+    assert.ok(peakSkid > 0.55, `${spec.id} peak skid ${peakSkid} never saturates`);
+    assert.ok(sustainMeanSlip > 0.03, `${spec.id} sustain slip ${sustainMeanSlip} collapsed`);
+  }
+  const car = createCarState("sakura-rz");
+  car.skid = 1;
+  car.feedbackSkid = 1;
+  for (let i = 0; i < 60; i++) stepCar(car, { ...idle, throttle: 0.5 });
+  assert.ok(car.feedbackSkid < car.skid, `feedback ${car.feedbackSkid} physics ${car.skid}`);
 });
 
 test("grass has less grip and more drag than asphalt", () => {

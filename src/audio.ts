@@ -721,7 +721,7 @@ export class SynthAudio {
     const loose = state.surface === "gravel" || state.surface === "dirt" || state.surface === "grass";
     const surf = this.surfaceSound;
     const speedFactor = running ? clamp(speed / 15, 0, 1) : 0;
-    const skidAmount = clamp((state.skid - 0.07) / 0.93, 0, 1);
+    const skidAmount = clamp((state.feedbackSkid - 0.07) / 0.93, 0, 1);
     const squealFactor = surf ? surf.squeal : loose ? 0.22 : 1;
     const squeal = Math.pow(skidAmount, 1.55) * speedFactor * squealFactor * 1.15;
     this.tireSquealGain.gain.setTargetAtTime(Math.max(0.0001, squeal), now, 0.045);

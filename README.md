@@ -5,7 +5,7 @@ volcanic circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.6.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.7.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
 hardware and touch devices. The full game download is about 91
@@ -97,7 +97,7 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.6.0 adds pointer lock mouse look with the cursor hidden while driving, smoother steering demand and rack arrival, persistent drift marks, mud spray and body splatter, one wind field across vegetation, leaves, birds, sea, and cloud shadow, and streaming startup that defers heavy dressing until the garage is usable. It builds on the 0.5.0 anchored chase camera, pedal and brake ramps, shallow shift cuts, rebuilt Kaze GT nose and rear, and rebalanced synthesized engine. The Kaze GT,
+Version 0.7.0 reworks drift smoothness: the skid state now saturates in a held slide and releases slowly, the rear axle loosens by drift character so throttle can hold and adjust angle, the steering rack arrives slower with faster return and countersteer, keyboard countersteer demand arrives faster, the chase camera follows drift exit on a critically damped spring, and tire marks, smoke, spray, and squeal run on a faster feedback skid that stops when the car straightens. It builds on 0.6.0 pointer lock mouse look with the cursor hidden while driving, smoother steering demand and rack arrival, persistent drift marks, mud spray and body splatter, one wind field across vegetation, leaves, birds, sea, and cloud shadow, and streaming startup that defers heavy dressing until the garage is usable. It builds on the 0.5.0 anchored chase camera, pedal and brake ramps, shallow shift cuts, rebuilt Kaze GT nose and rear, and rebalanced synthesized engine. The Kaze GT,
 vegetation species, and building kit are authored models made for this
 project in Blender and shipped as GLB levels of detail with impostors.
 The harbor, coffee highland, spawn, and lighthouse hairpin sectors carry
@@ -168,7 +168,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.6.0 is a desktop alpha, not a clean alpha. Known limits: the
+Version 0.7.0 is a desktop alpha, not a clean alpha. Known limits: the
 download is large for a browser game, first load streams tens of megabytes
 of textures and models, texture residency is still high without GPU
 compressed textures, the authored presentation covers the harbor, coffee,

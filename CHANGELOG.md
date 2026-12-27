@@ -2,6 +2,37 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.7.0] - 2026-12-27
+
+Drift smoothness audit and rework, from desktop playtest feedback that
+the reference drift feels far smoother.
+
+### Changed
+
+- The skid state now saturates through a smoothstep band of rear slip
+  and releases slowly, so a held drift stays loose through reversals
+  instead of the rear axle regaining grip and collapsing the slide.
+  Traction, stiffness, and drive split blend through the same state,
+  and the rear axle loosens by each car drift character while sliding.
+- Throttle in a skid trims rear lateral force, so the pedal adjusts
+  drift angle. The handbrake leaves a consistent share of rear bite.
+- The steering rack arrives slower with faster return, reversal, and
+  countersteer profiles, centre demand is calmer at speed, and
+  keyboard countersteer demand arrives faster so catches are not late.
+- The chase camera follows drift exit on a critically damped spring
+  with a follow factor that grows with slip depth, and speed shrink
+  from distance, field of view, and lookahead is halved.
+- Tire marks, smoke, spray, and squeal run on a faster feedback skid
+  that stops when the car straightens, while physics grip returns
+  gently. Startup streaming work runs under a smaller frame budget
+  while driving.
+
+### Known limits
+
+- Drift feel, frame rate, and startup still need desktop playtest on
+  real hardware. Headless drift metrics improved, but that is not a
+  claim of matching any reference game.
+
 ## [0.6.0] - 2026-12-27
 
 Mouse look, smooth startup, smoother steering, mud and drift marks,
