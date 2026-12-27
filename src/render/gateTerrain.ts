@@ -134,24 +134,24 @@ interface Pal {
 // saturation into flat canopy green. They now stay within about
 // 0.75 to 1.05 per channel; luminance still carries the register.
 const PAL = {
-  strataLight: { t: [0.92, 0.90, 0.84], h: 0x8a7f68 },
-  strataMid: { t: [0.96, 0.96, 0.90], h: 0x71685a },
+  strataLight: { t: [0.86, 0.85, 0.80], h: 0x8a7f68 },
+  strataMid: { t: [0.89, 0.89, 0.84], h: 0x71685a },
   strataDark: { t: [0.78, 0.77, 0.74], h: 0x5d554b },
-  moss: { t: [0.72, 0.92, 0.66], h: 0x4d6b3a },
-  benchGrass: { t: [0.82, 0.94, 0.72], h: 0x55763c },
-  coffeeRow: { t: [0.68, 0.90, 0.68], h: 0x33582f },
+  moss: { t: [0.70, 0.88, 0.66], h: 0x4d6b3a },
+  benchGrass: { t: [0.78, 0.90, 0.70], h: 0x55763c },
+  coffeeRow: { t: [0.66, 0.86, 0.66], h: 0x33582f },
   soil: { t: [0.76, 0.70, 0.60], h: 0x5f4f3a },
   talus: { t: [0.82, 0.79, 0.72], h: 0x857763 },
   groveDark: { t: [0.66, 0.86, 0.66], h: 0x2f5230 },
-  groveOlive: { t: [0.82, 0.97, 0.74], h: 0x4f7038 },
-  scrub: { t: [0.86, 0.90, 0.72], h: 0x71804a },
+  groveOlive: { t: [0.80, 0.93, 0.72], h: 0x4f7038 },
+  scrub: { t: [0.82, 0.87, 0.70], h: 0x71804a },
   rockOutcrop: { t: [0.86, 0.84, 0.78], h: 0x6f6a5e },
-  concrete: { t: [0.88, 0.87, 0.83], h: 0x8f8b7f },
+  concrete: { t: [0.82, 0.81, 0.78], h: 0x8f8b7f },
   concreteDark: { t: [0.72, 0.72, 0.70], h: 0x6d6a61 },
-  gravel: { t: [0.82, 0.79, 0.72], h: 0x7a7060 },
-  dirtPatch: { t: [0.72, 0.66, 0.55], h: 0x655741 },
-  grassPatch: { t: [0.84, 0.96, 0.76], h: 0x5c7f3e },
-  dryGrass: { t: [0.90, 0.92, 0.72], h: 0x7d8448 },
+  gravel: { t: [0.78, 0.75, 0.68], h: 0x7a7060 },
+  dirtPatch: { t: [0.70, 0.64, 0.54], h: 0x655741 },
+  grassPatch: { t: [0.78, 0.90, 0.70], h: 0x5c7f3e },
+  dryGrass: { t: [0.86, 0.88, 0.70], h: 0x7d8448 },
   basalt: { t: [0.98, 0.98, 0.98], h: 0x55504a },
   darkWet: { t: [0.34, 0.38, 0.32], h: 0x2c2f26 },
   sediment: { t: [0.88, 0.80, 0.64], h: 0x8a7558 }
@@ -425,7 +425,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
       envMapIntensity: 0.22,
       side: THREE.DoubleSide
     });
-    if (grassAlpha) material.color.setRGB(0.82, 0.96, 0.72);
+    if (grassAlpha) material.color.setRGB(0.74, 0.86, 0.66);
     return { material, textured: Boolean(grassAlpha) };
   })();
 
@@ -518,8 +518,8 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   const tuftColor = (): RGB => {
     const dry = rng();
     if (grassMat.textured) {
-      const k = 0.76 + rng() * 0.26;
-      return [k * lerp(0.80, 1.02, dry), k, k * lerp(0.64, 0.76, dry)];
+      const k = 0.70 + rng() * 0.22;
+      return [k * lerp(0.88, 1.04, dry), k, k * lerp(0.72, 0.82, dry)];
     }
     return mixRgb(hexRgb(0x44682f), hexRgb(0x7d8a42), dry);
   };
@@ -887,7 +887,9 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
       // one ruled stripe down the slope. 0 coffee, 1 dry fallow,
       // 2 scrub, 3 worked soil. Feathered in the color code below.
       const parcelAt = (band: number): number =>
-        fbm2(st.s * 0.016 + band * 7.31, band * 3.17 + side * 5.0, 2);
+        clamp((fbm2(st.s * 0.016 + band * 7.31, band * 3.17 + side * 5.0, 2) * 0.55
+          + fbm2(st.s * 0.045 + band * 3.9, band * 8.3 + side * 2.0, 2) * 0.45)
+          / 0.825, 0, 1);
       // Bench merge gate per band: stretches where a tread collapses
       // toward the riser below it, so the six bench rhythm breaks
       // into merged slopes and split ledges at frame distance.
@@ -1024,6 +1026,13 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
             smoothstep(0.52, 0.66, parcel) * smoothstep(0.80, 0.68, parcel) * 0.58);
           color = mixRgb(color, pal(PAL.scrub, "ground"),
             smoothstep(0.74, 0.88, parcel) * 0.55);
+          // Bench band contrast is not constant: where the merge
+          // gate collapses this tread, its colour also slides
+          // toward the soil register below, so the tread, soil,
+          // riser stripe rhythm breaks into merged planted slope
+          // stretches instead of ruling the whole corridor.
+          color = mixRgb(color, pal(PAL.soil, "ground"),
+            mergeAt(col.band) * 0.42);
           color = scaleRgb(color, grain * (0.86 + parcel * 0.28));
         } else if (col.role === "soil") {
           const parcel = parcelAt(col.band);
@@ -1049,8 +1058,11 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
             valueNoise2(x * 0.07, z * 0.07));
           color = mixRgb(scaleRgb(bank, 0.82), color, retainGate);
         } else if (col.role === "plateau") {
-          const rowPhase = 0.5 + 0.5 * Math.sin(col.d * 1.15 + valueNoise2(st.s * 0.02, side) * 2.4);
-          color = mixRgb(pal(PAL.coffeeRow, "ground"), pal(PAL.soil, "ground"), smoothstep(0.35, 0.75, rowPhase) * 0.65);
+          const rowPhase = 0.5 + 0.5 * Math.sin(col.d * 1.15
+            + valueNoise2(st.s * 0.03, side) * 4.5);
+          const rowAmt = 0.25 + valueNoise2(st.s * 0.021, side * 3.0) * 0.45;
+          color = mixRgb(pal(PAL.coffeeRow, "ground"), pal(PAL.soil, "ground"),
+            smoothstep(0.35, 0.75, rowPhase) * rowAmt);
           color = scaleRgb(color, grain);
         } else {
           const grove = fbm2(x * 0.016 + 21, z * 0.016 - 13, 3);
@@ -1073,12 +1085,12 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
           // crown tops under the far canopy, so the backdrop hill
           // has canopy depth instead of one smooth grove wash.
           const crown = fbm2(x * 0.095 + 6, z * 0.095 - 4, 2);
-          color = mixRgb(color, scaleRgb(pal(PAL.groveDark, "ground"), 0.62),
-            smoothstep(0.42, 0.24, crown) * 0.62);
+          color = mixRgb(color, scaleRgb(pal(PAL.groveDark, "ground"), 0.70),
+            smoothstep(0.42, 0.24, crown) * 0.45);
           color = mixRgb(color, pal(PAL.groveOlive, "ground"),
-            smoothstep(0.62, 0.82, crown) * 0.45);
-          color = scaleRgb(color, grain * (0.72 + fbm2(x * 0.045, z * 0.045, 2) * 0.42
-            + crown * 0.22));
+            smoothstep(0.62, 0.82, crown) * 0.40);
+          color = scaleRgb(color, grain * (0.80 + fbm2(x * 0.045, z * 0.045, 2) * 0.30
+            + crown * 0.16));
         }
         if (gully.wet > 0.03) {
           color = mixRgb(color, scaleRgb(pal(PAL.darkWet, "dark"), 1.6),
@@ -1261,8 +1273,8 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
         // the right bank field so both far masses share one grade.
         const crown = fbm2(x * 0.095 - 8, z * 0.095 + 7, 2);
         const crownAmt = smoothstep(24, 60, base.d);
-        color = mixRgb(color, scaleRgb(pal(PAL.groveDark, "ground"), 0.60),
-          smoothstep(0.42, 0.24, crown) * 0.60 * crownAmt);
+        color = mixRgb(color, scaleRgb(pal(PAL.groveDark, "ground"), 0.68),
+          smoothstep(0.42, 0.24, crown) * 0.44 * crownAmt);
         color = mixRgb(color, pal(PAL.groveOlive, "ground"),
           smoothstep(0.62, 0.82, crown) * 0.42 * crownAmt);
         const toeShade = 0.70 + smoothstep(10, 26, base.d) * 0.30;
@@ -1833,7 +1845,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
           side < 0
             ? clamp(0.2 + fbm2(p.x * 0.025 + 4, p.z * 0.025, 2) * 0.75, 0, 0.92)
             : 0.15,
-          hash2(band * 3.1, Math.floor(p.x / 14)),
+          (band * 0.37 + valueNoise2(p.x * 0.02, p.z * 0.02)) % 1,
           0
         ] as const
       })));
@@ -1856,9 +1868,11 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
       const contour = ((y - st.y) / benchH) % 1;
       const seam = smoothstep(0, 0.16, contour < 0 ? contour + 1 : contour);
       const crown = fbm2(x * 0.09 + 2, z * 0.09 - 5, 2);
-      color = mixRgb(color, scaleRgb(pal(PAL.groveDark, "ground"), 0.64),
-        smoothstep(0.42, 0.24, crown) * 0.52 * smoothstep(34, 70, dist));
-      color = scaleRgb(color, (0.80 + seam * 0.20) * (0.90 + crown * 0.20));
+      color = mixRgb(color, scaleRgb(pal(PAL.groveDark, "ground"), 0.70),
+        smoothstep(0.42, 0.24, crown) * 0.42 * smoothstep(34, 70, dist));
+      const seamAmt = 0.4 + valueNoise2(x * 0.03, z * 0.03) * 0.6;
+      color = scaleRgb(color,
+        (1 - (1 - seam) * 0.12 * seamAmt) * (0.92 + crown * 0.16));
       // Rock register on the steep risers between benches.
       const rockAmt = clamp((slope - 0.42) * 1.5, 0, 0.72);
       if (rockAmt > 0) color = mixRgb(color, pal(PAL.rockOutcrop, "ground"), rockAmt);
@@ -1892,12 +1906,23 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
         const { x, z } = pointXZ(st, -1, dist);
         const ground = terrainHeight(x, z);
         const lift = (i === 1 ? 0.85 : 0.18) * gate;
-        const band = Math.floor((ground - st.y) / 1.5);
-        let color = pal(band % 2 === 0 ? PAL.strataMid : PAL.strataLight, "ground");
-        color = scaleRgb(color, (0.8 + valueNoise2(x * 0.16, z * 0.16) * 0.35) * (i === 1 ? 1.05 : 0.82));
+        const bandPhase = (ground - st.y) / 1.5;
+        const bandBlend = smoothstep(0.35, 0.65,
+          bandPhase - Math.floor(bandPhase));
+        let color = mixRgb(pal(PAL.strataMid, "cliff"),
+          pal(PAL.strataLight, "cliff"),
+          Math.floor(bandPhase) % 2 === 0 ? bandBlend : 1 - bandBlend);
+        color = mixRgb(color, pal(PAL.rockOutcrop, "cliff"), 0.35);
+        color = mixRgb(color, pal(PAL.moss, "cliff"),
+          clamp((valueNoise2(x * 0.07 + 4, z * 0.07) - 0.5) * 1.4, 0, 0.4));
+        color = scaleRgb(color,
+          (0.62 + valueNoise2(x * 0.16, z * 0.16) * 0.28) * (i === 1 ? 0.98 : 0.78));
         return {
           x, y: ground + 0.14 + lift, z, c: color, u: st.s / 3.4,
-          v: (ground + lift) / 3.4, g: [dist, 0.44, 0.84, 0.35] as const
+          v: (ground + lift) / 3.4, g: [dist, 0.48, 0.82, 0.55] as const,
+          sp: [0.45, 0.12,
+            (ribDist * 0.13 + valueNoise2(st.s * 0.02, ribDist)) % 1,
+            0] as const
         };
       });
     });
@@ -1915,9 +1940,9 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
       let color: RGB = mixRgb(pal(PAL.groveOlive, "ground"),
         pal(PAL.grassPatch, "ground"), grove);
       color = mixRgb(color, pal(PAL.dirtPatch, "ground"),
-        smoothstep(0.34, 0.20, cellField) * 0.62);
+        smoothstep(0.34, 0.20, cellField) * 0.48);
       color = mixRgb(color, pal(PAL.dryGrass, "ground"),
-        smoothstep(0.62, 0.78, cellField) * 0.55);
+        smoothstep(0.62, 0.78, cellField) * 0.42);
       const rockAmt = clamp((slope - 0.5) * 1.4, 0, 0.65);
       if (rockAmt > 0) color = mixRgb(color, pal(PAL.rockOutcrop, "ground"), rockAmt);
       // Damp toe shading where the bank meets the slice ribbon.
@@ -2097,7 +2122,22 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     for (let r = 0; r < stations.length - 1; r++) {
       for (let b = 0; b < bands.length - 1; b++) {
         const distMid = (bands[b] + bands[b + 1]) / 2;
-        const roll = hash2(r * 3.7 + side * 19.3, b * 7.9 + side * 5.1);
+        // Patch kind from a smooth parcel field, about 22 m along
+        // the corridor and 14 m across, not an independent hash per
+        // 2.3 m cell. The per cell roll jumped grass, dirt and
+        // concrete between neighbouring cells and printed the
+        // literal checker patchwork on the garage slope and harbor
+        // foreground; parcels now run as worn ground regions whose
+        // borders the corner bleed registers feather across.
+        const parcelField = fbm2(stations[r].s * 0.045 + side * 19.3,
+            distMid * 0.07 + side * 5.1, 2) * 0.72
+          + fbm2(stations[r].s * 0.13 - side * 7.0,
+            distMid * 0.16, 2) * 0.28;
+        // fbm2 with two octaves sums to 0.825 at most, so the raw
+        // field centres near 0.41; normalize and spread it back to
+        // the 0..1 register the kind thresholds below were tuned in.
+        const roll = clamp(
+          0.5 + (parcelField / 0.825 - 0.5) * 1.7, 0, 1);
         let kind: PatchKind;
         if (side > 0) {
           // Quay side: working apron near the road, mixed ground beyond.
@@ -2117,7 +2157,8 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
         if (terrainHeight(cellCenterX, cellCenterZ) < 0.35) continue;
         const builderKind = patchBuilder[kind];
         const lift = patchLift[kind];
-        const cellShade = 0.80 + hash2(r * 9.1, b * 4.3 + side) * 0.16;
+        const cellShade = 0.82
+          + valueNoise2(stations[r].s * 0.06, distMid * 0.09 + side) * 0.15;
         let color = scaleRgb(pal(patchPal[kind], builderKind), cellShade);
         if (kind === "concrete" && roll > 0.9) color = scaleRgb(pal(PAL.concreteDark, builderKind), cellShade);
         if (kind === "grass" && roll > 0.82) color = scaleRgb(pal(PAL.dryGrass, builderKind), cellShade);
@@ -2168,13 +2209,13 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
         const cx = (grid[r][b].x + grid[r + 1][b + 1].x) / 2;
         const cz = (grid[r][b].z + grid[r + 1][b + 1].z) / 2;
         if (kind === "grass") {
-          const n = Math.round((1 + rng() * 2) * q.density);
+          const n = Math.round((0.9 + rng() * 1.8) * q.density);
           for (let i = 0; i < n; i++) {
             const px = cx + (rng() - 0.5) * step * 0.9;
             const pz = cz + (rng() - 0.5) * (bands[b + 1] - bands[b]) * 0.9;
             addTuft(px, terrainHeight(px, pz) + 0.1, pz, 0.75 + rng() * 0.8);
           }
-          const litterN = Math.round((0.6 + rng() * 1.4) * q.density);
+          const litterN = Math.round((0.55 + rng() * 1.2) * q.density);
           for (let i = 0; i < litterN; i++) {
             const px = cx + (rng() - 0.5) * step;
             const pz = cz + (rng() - 0.5) * (bands[b + 1] - bands[b]);
@@ -2543,8 +2584,8 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
         const dz = Math.sin(angle) * 0.55;
         const a = push(-dx, 0, -dz, 0.78, 0, 0);
         const b = push(dx, 0, dz, 0.78, 1, 0);
-        const c = push(-dx * 0.82, 1, -dz * 0.82, 1.08, 0, 1);
-        const d = push(dx * 0.82, 1, dz * 0.82, 1.08, 1, 1);
+        const c = push(-dx * 0.82, 1, -dz * 0.82, 0.98, 0, 1);
+        const d = push(dx * 0.82, 1, dz * 0.82, 0.98, 1, 1);
         idx.push(a, b, c, b, d, c);
       }
     } else {
@@ -2727,7 +2768,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     // feathers into the slope; vertex shade darkens the rim as
     // contact AO. Eight triangles per mat.
     const pos: number[] = [0, 0.07, 0];
-    const col: number[] = [0.84, 0.83, 0.78];
+    const col: number[] = [0.62, 0.60, 0.54];
     const uv: number[] = [0.5, 0.5];
     const idx: number[] = [];
     const rim = 8;

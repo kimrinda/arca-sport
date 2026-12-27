@@ -43,7 +43,7 @@ import {
 import { setAuthoredStartupRenderer } from "./render/authoredAssets.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 
-const VERSION = "0.8.0";
+const VERSION = "0.9.0";
 const params = new URLSearchParams(window.location.search);
 if (params.get("shot") === "1") document.body.classList.add("shot-mode");
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -144,7 +144,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 // pass moved aerial depth into fog and the flank read into the
 // hero environment, so exposure no longer has to lift shade sides
 // at the cost of washing sky and plaster highlights over.
-renderer.toneMappingExposure = 1.02;
+renderer.toneMappingExposure = 1.04;
 renderer.shadowMap.enabled = true;
 // PCFSoft was removed from Three; PCF plus shadow radius is the soft
 // path that exists in this version, set on the sun in world.ts.
@@ -155,7 +155,7 @@ startupScheduler.setBudgetMs(10);
 const scene = new THREE.Scene();
 // Matches the aerial fog color so any pixel the sky dome does not
 // cover still reads as haze, never a different blue.
-scene.background = new THREE.Color(0x9db8c6);
+scene.background = new THREE.Color(0x8fb0c2);
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 3200);
 const worldStart = performance.now();
 const world = new World(QUALITY_PROFILES[quality]);
@@ -167,7 +167,7 @@ if (world.environmentTexture) {
   // Baseline canvas env at 0.60, photographic HDRI at 0.64 below:
   // shade sides lift toward the sun side without the sky washing,
   // and the sun stays the modelling light.
-  scene.environmentIntensity = 0.60;
+  scene.environmentIntensity = 0.56;
 }
 scene.add(world.group);
 window.addEventListener("arca-sky-hdri", (event) => {
@@ -179,7 +179,7 @@ window.addEventListener("arca-sky-hdri", (event) => {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromEquirectangular(texture).texture;
   scene.environment = env;
-  scene.environmentIntensity = 0.64;
+  scene.environmentIntensity = 0.58;
   // Same azimuth rotation as the sky dome, so IBL sun highlights and
   // cast shadows agree on where the sun is.
   scene.environmentRotation.y = skyOffset * Math.PI * 2;
@@ -345,13 +345,13 @@ const gradePass = new ShaderPass({
       // Contrast stays gentle and shadows get a small cool lift so
       // the dark side of a corridor keeps detail instead of
       // crushing to black against a bright opposite wall.
-      color = mix(vec3(luma), color, 1.06);
-      color = (color - 0.5) * 1.06 + 0.5;
+      color = mix(vec3(luma), color, mix(1.0, 1.07, uStrength));
+      color = (color - 0.5) * mix(1.0, 1.07, uStrength) + 0.5;
       color += vec3(0.010,0.013,0.016) * (1.0 - smoothstep(0.0,0.5,luma)) * uStrength;
       color += vec3(0.016,0.006,-0.010) * smoothstep(0.45,1.0,luma) * uStrength;
       color += vec3(-0.003,0.002,0.007) * (1.0 - smoothstep(0.0,0.45,luma)) * uStrength;
       float vignette = smoothstep(0.92,0.38,dist);
-      color *= mix(0.90,1.0,vignette);
+      color *= mix(0.92,1.0,vignette);
       color += (hash(uv*uResolution + fract(uTime)*371.0)-0.5) * 0.004 * uStrength;
       gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
     }`
@@ -384,9 +384,9 @@ function configurePost(): void {
   bloomPass.enabled = tier >= 2;
   // Threshold up and strength down: DRL blades, projector lenses and
   // bright sky were blooming into targets in daylight frames.
-  bloomPass.strength = tier >= 3 ? 0.10 : 0.07;
-  bloomPass.threshold = 0.92;
-  bloomPass.radius = 0.35;
+  bloomPass.strength = tier >= 3 ? 0.10 : 0.08;
+  bloomPass.threshold = 0.91;
+  bloomPass.radius = 0.40;
   gradePass.enabled = tier >= 1;
   gradePass.uniforms.uStrength.value = tier >= 3 ? 0.95 : tier === 2 ? 0.85 : 0.5;
   // SMAA where the composer target has 2 samples (Medium and High).

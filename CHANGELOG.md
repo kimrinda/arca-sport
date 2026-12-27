@@ -2,6 +2,48 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.9.0] - 2026-12-28
+
+Scenery audit and fix batch, from desktop playtest feedback that the
+scenery still read stiff and not alive.
+
+### Changed
+
+- Backdrop composition: volcano, ridges, and islands were at 65 to 100
+  percent gameplay fog on High, so their silhouettes matched the sky haze
+  and vanished from garage, harbor, and coast frames. They now carry
+  baked aerial perspective tiers with authored vertex color bands at full
+  strength. Islands are taller and closer, fog range extends, and sea fog
+  runs longer than land fog.
+- Sky and light: the photographic sky enters the low frame band, its low
+  sun disc is soft clamped so the authored glow at the true sun elevation
+  carries the read, procedural cloud drift follows the wind field, and the
+  sun models harder against lower hemisphere, fill, and environment lift.
+- Water: reflection is a zenith to horizon gradient instead of one flat
+  sky color, ripple detail fades with distance, the sun glitter lane is
+  tighter, foam laps on the shelf ring, and cloud shadow crosses sea,
+  road, and terrain in the same weather.
+- Vegetation and terrain: patchwork cells, branch leaf hash squares, and
+  far impostor brightness mismatch are replaced with continuous crown
+  noise and matched LOD value. Terrace stripes, slope patch contrast,
+  neon grass, and orange cliff registers are decorrelated, desaturated,
+  and broken at chase distance.
+- Buildings and harbor: a double darkening bug on painted trim is fixed,
+  glass holds a sky value at distance, facades and roofs lift by material
+  class with per house variation, contact grounding strengthens, village
+  and warehouse rows gain placement and skyline variation, and the ship,
+  cranes, containers, and quay lamps compose earlier in frame.
+- Wind life: gust fronts and cloud shadow read stronger, leaves seed in
+  frame and ahead of travel, birds fly in real V formations lower and
+  closer, and motes read as pollen and salt spray near the camera.
+
+### Known limits
+
+- Scenery feel, frame rate, startup, drift, cockpit, and audio still need
+  desktop playtest on real hardware. Staging metrics and parameter audits
+  are not a claim of matching any reference game. Props clusters still
+  ship as a single level of detail inside building cells.
+
 ## [0.8.0] - 2026-12-27
 
 Residual feel fixes after the 0.7.0 drift smoothness rework.

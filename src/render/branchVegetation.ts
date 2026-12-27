@@ -460,8 +460,11 @@ function buildBroadleaf(lod: BranchLod, seed: number, variant: number): SpeciesG
     const rect = ATLAS_TILES.impostorBroadleaf[variant % 2];
     for (const deg of [0, 45, 90, 135]) {
       const ang = (deg * Math.PI) / 180;
+      // Far tint matched to the near crown vertex mean (about 0.61
+      // luminance) instead of the old 0.74, which made the impostor
+      // band pop brighter than the mid band it replaced.
       card(leaf, [0.2, 6.1, 0], UP, [Math.sin(ang), 0, Math.cos(ang)],
-        8.6, 6.0, rect, [0.76, 0.84, 0.74], 0.10, 3);
+        8.6, 6.0, rect, [0.64, 0.72, 0.63], 0.10, 3);
     }
     return { bark, leaf };
   }
@@ -554,8 +557,8 @@ function buildBroadleaf(lod: BranchLod, seed: number, variant: number): SpeciesG
       lobes.push({ center: a.pos, weight: 1 });
     }
   }
-  const dark: V3 = [0.44, 0.52, 0.42];
-  const mid: V3 = [0.68, 0.76, 0.62];
+  const dark: V3 = [0.48, 0.56, 0.46];
+  const mid: V3 = [0.70, 0.78, 0.64];
   const sun: V3 = [0.88, 0.90, 0.80];
   const totalCards = Math.round(300 * detail);
   const weights = lobes.map((l) => l.weight);
@@ -630,7 +633,7 @@ function buildPine(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
     for (const deg of [0, 45, 90, 135]) {
       const ang = (deg * Math.PI) / 180;
       card(leaf, [0, height * 0.65, 0], UP, [Math.sin(ang), 0, Math.cos(ang)],
-        7.9, height * 0.80, ATLAS_TILES.impostorPine[0], [0.74, 0.83, 0.74], 0.08, 3);
+        7.9, height * 0.80, ATLAS_TILES.impostorPine[0], [0.60, 0.68, 0.60], 0.08, 3);
     }
     return { bark, leaf };
   }
@@ -667,8 +670,8 @@ function buildPine(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
     tube(bark, [base, vlerp(base, end, 0.55), end], [0.045, 0.03, 0.012], 4,
       barkTint([0.64, 0.61, 0.58], [0.90, 0.88, 0.84]), 1, 0.3);
   }
-  const dark: V3 = [0.40, 0.49, 0.43];
-  const mid: V3 = [0.62, 0.72, 0.60];
+  const dark: V3 = [0.44, 0.53, 0.46];
+  const mid: V3 = [0.64, 0.74, 0.62];
   const sun: V3 = [0.84, 0.88, 0.78];
   const whorls = lod === "near" ? 9 : 8;
   for (let w = 0; w < whorls; w++) {
@@ -805,7 +808,7 @@ function buildPalm(lod: BranchLod, seed: number, variant: number): SpeciesGeomet
       const ang = (deg * Math.PI) / 180;
       card(leaf, [crown[0], crown[1] + 0.9, crown[2]], UP,
         [Math.sin(ang), 0, Math.cos(ang)], 8.6, 3.8,
-        ATLAS_TILES.impostorPalm[0], [0.76, 0.85, 0.74], 0.08, 3);
+        ATLAS_TILES.impostorPalm[0], [0.66, 0.74, 0.64], 0.08, 3);
     }
     return { bark, leaf };
   }
@@ -1117,34 +1120,69 @@ function enhanceLeafMaterial(
           vec3 p3 = fract(p * 0.1031);
           p3 += dot(p3, p3.yzx + 33.33);
           return fract((p3.x + p3.y) * p3.z);
+        }
+        float branchNoise(vec3 p) {
+          vec3 i = floor(p);
+          vec3 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mix(branchHash(i), branchHash(i + vec3(1.0, 0.0, 0.0)), f.x),
+                mix(branchHash(i + vec3(0.0, 1.0, 0.0)),
+                    branchHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+            mix(mix(branchHash(i + vec3(0.0, 0.0, 1.0)),
+                    branchHash(i + vec3(1.0, 0.0, 1.0)), f.x),
+                mix(branchHash(i + vec3(0.0, 1.0, 1.0)),
+                    branchHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
         }`)
       .replace("#include <color_fragment>", `#include <color_fragment>
         {
-          // Same cluster grade the authored crowns get: 2.6 m cells
-          // shift hue and value, desaturation stops the stacked
-          // green multiplies reading as one pale mass, crown depth
-          // darkens undersides, and mild alpha erosion keeps sky
-          // holes inside the card silhouette at far LOD.
-          vec3 branchCell = floor(vBranchWorldPos / 2.6);
-          float branchCluster = branchHash(branchCell);
-          float branchCluster2 = branchHash(branchCell + 17.0);
+          // Cluster grade as continuous value noise, not floor
+          // cells. The old 2.6 m hash cells stepped value by up to
+          // 36 percent across a hard world axis boundary, invisible
+          // on small near cards but printed as square patches on
+          // the 8.6 m far impostor cards, and the 1.35 m alpha cell
+          // chopped the same silhouette into blocks. Two smooth
+          // octaves now carry the variation: a 2.8 m crown pocket
+          // field for hue and value, a 0.95 m leaf clump field for
+          // local depth, both continuous across every LOD band so
+          // near, mid and far crowns share one brightness register.
+          float branchPocket = branchNoise(
+            vBranchWorldPos / 2.8 + 17.0);
+          float branchClump = branchNoise(
+            vBranchWorldPos / 0.95 + 41.0);
           float branchLum = dot(diffuseColor.rgb,
             vec3(0.2126, 0.7152, 0.0722));
+          // The atlas blue channel sits near zero, so saturated
+          // texels get extra desaturation on top of the base 0.28
+          // instead of one flat mix for the whole crown.
+          float branchSat = (max(diffuseColor.r,
+              max(diffuseColor.g, diffuseColor.b))
+            - min(diffuseColor.r,
+              min(diffuseColor.g, diffuseColor.b)))
+            / max(max(diffuseColor.r,
+              max(diffuseColor.g, diffuseColor.b)), 0.001);
           diffuseColor.rgb = mix(diffuseColor.rgb,
-            vec3(branchLum), 0.30);
-          vec3 branchHue = mix(vec3(0.92, 1.00, 0.92),
-            vec3(1.03, 1.00, 0.84), branchCluster);
-          branchHue = mix(branchHue, vec3(0.82, 0.94, 0.98),
-            smoothstep(0.72, 0.95, branchCluster2) * 0.5);
+            vec3(branchLum) * vec3(0.96, 1.0, 1.08),
+            0.28 + smoothstep(0.55, 0.85, branchSat) * 0.22);
+          vec3 branchHue = mix(vec3(0.93, 1.00, 0.94),
+            vec3(1.04, 1.00, 0.86), branchPocket);
+          branchHue = mix(branchHue, vec3(0.86, 0.96, 1.00),
+            smoothstep(0.62, 0.88, branchClump) * 0.45);
           diffuseColor.rgb *= branchHue
-            * (0.78 + branchCluster2 * 0.28);
+            * (0.86 + branchPocket * 0.20)
+            * (0.92 + branchClump * 0.16);
           float branchDepth = clamp(
             vBranchWorldNormal.y * 0.5 + 0.5, 0.0, 1.0);
-          diffuseColor.rgb *= mix(vec3(0.70, 0.77, 0.74),
-            vec3(1.04, 1.03, 0.98), branchDepth);
-          float branchHole = branchHash(
-            floor(vBranchWorldPos / 1.35) + 41.0);
-          diffuseColor.a *= 0.88 + branchHole * 0.24;
+          diffuseColor.rgb *= mix(vec3(0.78, 0.84, 0.80),
+            vec3(1.02, 1.01, 0.97), branchDepth);
+          // Alpha erosion fades in with distance: near cards keep
+          // their authored sky holes, far impostors gain smooth
+          // holes inside the silhouette instead of a solid slab.
+          float branchDist = length(
+            vBranchWorldPos - cameraPosition);
+          float branchErode = smoothstep(35.0, 90.0, branchDist);
+          diffuseColor.a *= mix(1.0,
+            0.84 + branchClump * 0.28, branchErode);
         }`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
         {
@@ -1153,14 +1191,14 @@ function enhanceLeafMaterial(
           // leaves glow warm looking through the crown toward the
           // sun, undersides strongest, far canopy stays dark.
           vec3 branchView = normalize(vBranchWorldPos - cameraPosition);
-          float branchBack = pow(max(dot(branchView, uBranchSunDir), 0.0), 3.0);
+          float branchBack = pow(max(dot(branchView, uBranchSunDir), 0.0), 2.6);
           float branchUnder = clamp(0.50 - vBranchWorldNormal.y * 0.40, 0.12, 0.9);
           totalEmissiveRadiance += diffuseColor.rgb * branchBack
-            * branchUnder * vec3(0.27, 0.31, 0.17);
+            * branchUnder * vec3(0.30, 0.34, 0.18);
         }`);
   };
   material.customProgramCacheKey = () =>
-    `branch-vegetation-leaf-v3-wind-${windStrength.toFixed(3)}`;
+    `branch-vegetation-leaf-v4-wind-${windStrength.toFixed(3)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1261,8 +1299,8 @@ export function createBranchVegetation(
   const windUniform = windField.uniforms.uWindTime;
   const windStrength = options.windStrength ?? 1;
   const chunkSize = options.chunkSize ?? 96;
-  const nearDist = options.lodDistances?.near ?? 52;
-  const midDist = options.lodDistances?.mid ?? 124;
+  const nearDist = options.lodDistances?.near ?? 36;
+  const midDist = options.lodDistances?.mid ?? 104;
   const castShadow = options.castShadow ?? true;
   const anisotropy = options.anisotropy ?? 8;
   const sampleAt = options.sampleAt ??
@@ -1445,8 +1483,9 @@ export function createBranchVegetation(
           continue;
         }
         accepted.push([x, z]);
-        const v = 0.86 + rng() * 0.16;
-        const dry = rng() < 0.08 ? 1 : 0;
+        const v = 0.82 + rng() * 0.22;
+        const dryRoll = rng();
+        const dry = dryRoll < 0.08 ? 1 : dryRoll < 0.17 ? -1 : 0;
         placements.push({
           species: spec.species,
           x, y: y - 0.12, z,
@@ -1635,9 +1674,17 @@ export function createBranchVegetation(
     let tris = 0;
     let draws = 0;
     for (const [chunk, bucket] of buckets) {
-      const dx = bucket.centerX - cameraPosition.x;
-      const dz = bucket.centerZ - cameraPosition.z;
-      const dist = Math.hypot(dx, dz);
+      // Centre distance minus a capped chunk radius. Pure centre
+      // distance dropped roadside crowns to mid cards while they
+      // still filled the frame when their chunk centre sat past
+      // the band, but nearest rect distance promoted every tree
+      // in the camera chunk to near and more than doubled coffee
+      // triangles in audit. The capped subtraction is the middle
+      // register: bands reach about 18 m further into the chunk
+      // without paying near geometry for its far corner.
+      const dist = Math.max(0, Math.hypot(
+        bucket.centerX - cameraPosition.x,
+        bucket.centerZ - cameraPosition.z) - 18);
       const current = chunkLod.get(chunk) ?? "near";
       let next: BranchLod;
       if (current === "near") {

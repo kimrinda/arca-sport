@@ -38,7 +38,7 @@ import {
 import { buildBrutalVegetation } from "./brutalVegetation.js";
 import {
   WindField, applyWindSway, applyCloudShadow, createAmbientWindLife,
-  WIND_GUST_GLSL, type AmbientWindLife
+  WIND_GUST_GLSL, WIND_CLOUD_SHADOW_GLSL, type AmbientWindLife
 } from "./windField.js";
 import {
   createBranchVegetation,
@@ -195,7 +195,7 @@ const SUN_DIR = new THREE.Vector3(...ENV_SUN_DIRECTION).normalize();
 // green tint kept distant hills the same hue family as near
 // foliage, so depth collapsed into one saturated plane. Sky haze,
 // scene fog and sea fog all clone this one color.
-const FOG_COLOR = new THREE.Color(0x9db8c6);
+const FOG_COLOR = new THREE.Color(0x8fb0c2);
 
 interface NearestTrack { sample: TrackSample; distance: number; lateral: number }
 
@@ -617,25 +617,25 @@ export class World {
     // Far impostor grade matched to the authored impostor stack:
     // desaturated olive gray, never the pale yellow green the old
     // far cards read as against authored crowns.
-    this.canopyMaterial.color.setRGB(0.52, 0.70, 0.48);
-    this.pineMaterial.color.setRGB(0.44, 0.66, 0.48);
-    this.palmMaterial.color.setRGB(0.56, 0.76, 0.52);
-    this.shrubMaterial.color.setRGB(0.50, 0.70, 0.46);
+    this.canopyMaterial.color.setRGB(0.56, 0.72, 0.44);
+    this.pineMaterial.color.setRGB(0.36, 0.58, 0.46);
+    this.palmMaterial.color.setRGB(0.62, 0.78, 0.48);
+    this.shrubMaterial.color.setRGB(0.48, 0.68, 0.42);
     for (const material of [this.canopyMaterial, this.pineMaterial, this.palmMaterial, this.shrubMaterial]) {
       material.emissive.setRGB(0.018, 0.034, 0.010);
       material.envMapIntensity = 0.42;
     }
-    this.grassMaterial.color.setRGB(0.66, 0.86, 0.54);
+    this.grassMaterial.color.setRGB(0.58, 0.78, 0.50);
     this.grassMaterial.emissive.setRGB(0.014, 0.028, 0.008);
     this.cliffMaterial = this.surfaceMaterial(this.sliceTextures.cliff, 0.97, 1.55);
     this.cliffMaterial.vertexColors = true;
     // The authored cliff map is dark brown. Cool it toward gray so strata,
     // moss and the ledge geometry read in late light instead of one flat
     // chocolate wall, without lifting it into a pale wash.
-    this.cliffMaterial.color.setRGB(0.62, 0.66, 0.54);
+    this.cliffMaterial.color.setRGB(0.56, 0.62, 0.52);
     this.sliceGroundMaterial = this.surfaceMaterial(this.sliceTextures.ground, 0.98, 0.8);
     this.sliceGroundMaterial.vertexColors = true;
-    this.sliceGroundMaterial.color.setRGB(0.72, 0.88, 0.58);
+    this.sliceGroundMaterial.color.setRGB(0.56, 0.72, 0.48);
     this.sliceGroundMaterial.polygonOffset = true;
     this.sliceGroundMaterial.polygonOffsetFactor = -1;
     this.sliceGroundMaterial.polygonOffsetUnits = -1;
@@ -665,8 +665,8 @@ export class World {
       map: this.sliceTextures.roof, vertexColors: true,
       roughness: 0.78, metalness: 0.05, envMapIntensity: 0.45, side: THREE.DoubleSide
     });
-    this.facadeMaterial.color.setRGB(1.02, 0.94, 0.82);
-    this.roofMaterial.color.setRGB(0.92, 0.82, 0.74);
+    this.facadeMaterial.color.setRGB(0.98, 0.92, 0.84);
+    this.roofMaterial.color.setRGB(0.86, 0.76, 0.68);
     this.tirewallMaterial = new THREE.MeshStandardMaterial({
       map: this.sliceTextures.tirewall, vertexColors: true,
       roughness: 0.96, metalness: 0, envMapIntensity: 0.18
@@ -709,17 +709,17 @@ export class World {
     // every surface from everywhere and read olive and flat. Shadow
     // normal bias drops from 0.55 to 0.12 so contact shadows stay
     // attached to tires, walls and trunks instead of floating off.
-    const hemisphere = new THREE.HemisphereLight(0xc4dcf2, 0x5c6b42, 0.55);
+    const hemisphere = new THREE.HemisphereLight(0xc4dcf2, 0x5c6b42, 0.48);
     this.group.add(hemisphere);
     // Cool sky fill from opposite the sun azimuth. Backlit cliff faces
     // and foliage cards were collapsing to black silhouettes with only
     // the warm key light; this lifts their shadow side toward blue
     // green without flattening the sun modelling. No shadow pass.
-    const fill = new THREE.DirectionalLight(0xb8d4ee, 0.28);
+    const fill = new THREE.DirectionalLight(0xb8d4ee, 0.24);
     fill.position.set(-SUN_DIR.x * 300, 190, -SUN_DIR.z * 300);
     this.group.add(fill);
     this.group.add(fill.target);
-    this.sun = new THREE.DirectionalLight(0xffe3b0, 4.6);
+    this.sun = new THREE.DirectionalLight(0xffe3b0, 4.85);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
     this.sun.shadow.camera.near = 20;
@@ -1046,12 +1046,13 @@ export class World {
       uniforms: {
         uTime: this.windUniform,
         uSunDir: { value: SUN_DIR },
-        uTop: { value: new THREE.Color(0x1d4f8f) },
-        uHorizon: { value: new THREE.Color(0xbcd3dd) },
+        uTop: { value: new THREE.Color(0x17467f) },
+        uHorizon: { value: new THREE.Color(0xa9c6d4) },
         uHaze: { value: FOG_COLOR.clone() },
         uSkyMap: { value: null },
         uHasSkyMap: { value: 0 },
-        uSkyUOffset: { value: 0 }
+        uSkyUOffset: { value: 0 },
+        uWindDir: this.windField.uniforms.uWindDir
       },
       vertexShader: `
         varying vec3 vDir;
@@ -1069,6 +1070,7 @@ export class World {
         uniform sampler2D uSkyMap;
         uniform float uHasSkyMap;
         uniform float uSkyUOffset;
+        uniform vec2 uWindDir;
         varying vec3 vDir;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float noise(vec2 p) {
@@ -1091,21 +1093,24 @@ export class World {
         void main() {
           vec3 dir = normalize(vDir);
           float h = dir.y;
-          vec3 col = mix(uHorizon, uTop, smoothstep(0.015, 0.42, h));
+          vec3 col = mix(uHorizon, uTop, smoothstep(0.01, 0.30, h));
           if (uHasSkyMap > 0.5) {
             vec2 skyUv = vec2(fract(atan(dir.z, dir.x) / 6.2831853 + 0.5 - uSkyUOffset),
                               asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265 + 0.5);
             vec3 photo = texture2D(uSkyMap, skyUv).rgb;
+            float photoPeak = max(photo.r, max(photo.g, photo.b));
+            photo *= mix(1.0, 1.15 / max(photoPeak, 0.001),
+              smoothstep(1.15, 2.2, photoPeak));
             // Keep the authored sun and haze language, use the CC0 sky for
             // real cloud structure and horizon variation. Saturation is
             // lifted in the sky only: the photographic sky mixed at 0.72
             // over a pale horizon read washed out at coffee, while the
             // global grade saturation was already pushing red paint pink.
             float photoLuma = dot(photo, vec3(0.2126, 0.7152, 0.0722));
-            photo = mix(vec3(photoLuma), photo, 1.14) * 0.98;
-            col = mix(col, photo, smoothstep(-0.02, 0.18, h) * 0.78);
+            photo = mix(vec3(photoLuma), photo, 1.18) * 0.96;
+            col = mix(col, photo, smoothstep(-0.04, 0.10, h) * 0.86);
           }
-          col = mix(uHaze, col, smoothstep(-0.06, 0.07, h));
+          col = mix(uHaze, col, smoothstep(-0.035, 0.045, h));
           // Warmth lives only in a low band around the sun azimuth, so
           // the rest of the horizon stays pale blue instead of beige.
           col += vec3(0.22, 0.12, 0.035) * pow(max(dot(dir, uSunDir), 0.0), 5.0)
@@ -1114,18 +1119,18 @@ export class World {
           // With the photographic sky rotated onto the sun azimuth,
           // its own low sun disc carries the read; the authored glow
           // steps back so there are not two suns at two elevations.
-          float authoredSun = 1.0 - uHasSkyMap * 0.78;
+          float authoredSun = 1.0 - uHasSkyMap * 0.45;
           col += vec3(1.0, 0.68, 0.38) * pow(sunAmount, 18.0) * 0.21 * authoredSun;
           col += vec3(1.0, 0.82, 0.55) * pow(sunAmount, 160.0) * 0.58 * authoredSun;
           col += vec3(1.0, 0.92, 0.78) * smoothstep(0.9993, 0.9997, sunAmount) * 1.7 * authoredSun;
           if (h > 0.015) {
-            vec2 cp = dir.xz / (h + 0.22) * 1.35 + vec2(uTime * 0.004, uTime * 0.0016);
+            vec2 cp = dir.xz / (h + 0.22) * 1.35 + uWindDir * (uTime * 0.006);
             float cover = fbm(cp);
-            float cloud = smoothstep(0.62, 0.87, cover) * smoothstep(0.015, 0.16, h);
+            float cloud = smoothstep(0.58, 0.84, cover) * smoothstep(0.015, 0.16, h);
             float shade = fbm(cp * 2.7 + 4.7);
-            vec3 cloudCol = mix(vec3(0.74, 0.80, 0.88), vec3(1.02, 1.01, 0.99), shade);
+            vec3 cloudCol = mix(vec3(0.66, 0.74, 0.84), vec3(1.04, 1.03, 1.00), shade);
             cloudCol += vec3(0.16, 0.09, 0.03) * pow(sunAmount, 3.0);
-            col = mix(col, cloudCol, cloud * (uHasSkyMap > 0.5 ? 0.08 : 0.34));
+            col = mix(col, cloudCol, cloud * (uHasSkyMap > 0.5 ? 0.14 : 0.34));
           }
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -1147,9 +1152,11 @@ export class World {
         uWindGust: this.windField.uniforms.uWindGust,
         uSunDir: { value: SUN_DIR },
         uDetail: { value: 2 },
-        uDeep: { value: new THREE.Color(0x174e5e) },
-        uShallow: { value: new THREE.Color(0x337d8a) },
-        uSky: { value: new THREE.Color(0x86b8d2) },
+        uDeep: { value: new THREE.Color(0x123f52) },
+        uShallow: { value: new THREE.Color(0x2b7180) },
+        uSkyZenith: { value: new THREE.Color(0x2c5f8f) },
+        uSkyHorizon: { value: new THREE.Color(0xa9c9d8) },
+        uWindTime: this.windUniform,
         uFogColor: { value: FOG_COLOR.clone() },
         uFogNear: { value: 400 },
         uFogFar: { value: 1750 },
@@ -1166,13 +1173,12 @@ export class World {
         }`,
       fragmentShader: `
         uniform float uTime;
-        uniform vec2 uWindDir;
-        uniform float uWindGust;
         uniform vec3 uSunDir;
         uniform float uDetail;
         uniform vec3 uDeep;
         uniform vec3 uShallow;
-        uniform vec3 uSky;
+        uniform vec3 uSkyZenith;
+        uniform vec3 uSkyHorizon;
         uniform vec3 uFogColor;
         uniform float uFogNear;
         uniform float uFogFar;
@@ -1180,6 +1186,8 @@ export class World {
         uniform vec2 uEstuaryB;
         uniform vec2 uEstuaryC;
         varying vec3 vWorld;
+        ${WIND_GUST_GLSL}
+        ${WIND_CLOUD_SHADOW_GLSL}
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float noise(vec2 p) {
           vec2 i = floor(p);
@@ -1196,39 +1204,43 @@ export class World {
         void main() {
           vec2 p = vWorld.xz;
           float t = uTime;
+          float viewDist = length(cameraPosition - vWorld);
+          float detailFade = exp(-viewDist * 0.004);
           // Moving normal field from layered directional waves.
           vec2 grad = vec2(0.0);
-          grad += uWindDir * cos(dot(p, uWindDir) * 0.16 + t * 1.15) * 0.055 * (0.75 + 0.45 * uWindGust);
-          grad += vec2(-0.45, 0.9) * cos(dot(p, vec2(-0.45, 0.9)) * 0.23 + t * 0.85) * 0.045;
+          grad += uWindDir * cos(dot(p, uWindDir) * 0.16 + t * 1.15) * 0.075 * (0.75 + 0.45 * uWindGust);
+          grad += vec2(-0.45, 0.9) * cos(dot(p, vec2(-0.45, 0.9)) * 0.23 + t * 0.85) * 0.058;
           if (uDetail > 0.5) {
-            grad += vec2(0.2, -1.0) * cos(dot(p, vec2(0.2, -1.0)) * 0.55 + t * 1.7) * 0.028;
+            grad += vec2(0.2, -1.0) * cos(dot(p, vec2(0.2, -1.0)) * 0.55 + t * 1.7) * 0.040 * detailFade;
             float n = noise(p * 0.35 + uWindDir * (t * 0.27));
-            grad += vec2(n - 0.5, noise(p * 0.35 + 31.7 - vec2(t * 0.18, t * 0.12)) - 0.5) * 0.09;
+            grad += vec2(n - 0.5, noise(p * 0.35 + 31.7 - vec2(t * 0.18, t * 0.12)) - 0.5) * 0.13 * detailFade;
           }
           if (uDetail > 1.5) {
-            grad += vec2(1.0, -0.2) * cos(dot(p, vec2(1.0, -0.2)) * 1.35 + t * 2.6) * 0.014;
+            grad += vec2(1.0, -0.2) * cos(dot(p, vec2(1.0, -0.2)) * 1.35 + t * 2.6) * 0.022 * detailFade;
           }
           vec3 normal = normalize(vec3(-grad.x, 1.0, -grad.y));
           vec3 viewDir = normalize(cameraPosition - vWorld);
           float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), 3.0);
           float radial = length(vec2((p.x - 30.0) / 600.0, (p.y + 30.0) / 580.0));
           float shore = smoothstep(1.02, 0.84, radial);
-          vec3 col = mix(uDeep, uShallow, shore * 0.65 + 0.12 * noise(p * 0.02));
-          col = mix(col, uSky, 0.18 + fresnel * 0.62);
+          vec3 col = mix(uDeep, uShallow, shore * 0.80 + 0.18 * noise(p * 0.02));
+          col = mix(col, mix(uSkyZenith, uSkyHorizon, fresnel), 0.14 + fresnel * 0.58);
           vec3 halfDir = normalize(viewDir + uSunDir);
-          float spec = pow(max(dot(normal, halfDir), 0.0), 240.0) * 1.5
-                     + pow(max(dot(normal, halfDir), 0.0), 36.0) * 0.16;
+          float spec = pow(max(dot(normal, halfDir), 0.0), 320.0) * 2.2
+                     + pow(max(dot(normal, halfDir), 0.0), 48.0) * 0.22;
           col += vec3(1.0, 0.80, 0.52) * spec;
           // Foam where the island shelf, estuary banks and quay meet water.
-          float foamBand = smoothstep(0.045, 0.0, abs(radial - 0.93)) * 0.8;
+          float foamNoise = noise(p * 0.38 + uWindDir * (t * 0.41)) * 0.6
+                          + noise(p * 1.05 - vec2(t * 0.5, 0.0)) * 0.4;
+          float foamLap = sin(t * 0.7 + foamNoise * 6.2831) * 0.006;
+          float foamBand = smoothstep(0.06, 0.0, abs(radial + foamLap - 0.93)) * 0.9;
           float est = min(segDist(p, uEstuaryA, uEstuaryB), segDist(p, uEstuaryB, uEstuaryC));
           foamBand += smoothstep(9.0, 2.0, abs(est - 27.0)) * 0.75;
           foamBand += smoothstep(7.0, 1.5, abs(p.y - 354.0)) * step(abs(p.x), 312.0) * 0.8;
-          float foamNoise = noise(p * 0.55 + uWindDir * (t * 0.41)) * 0.6
-                          + noise(p * 1.6 - vec2(t * 0.5, 0.0)) * 0.4;
-          float foam = clamp(foamBand, 0.0, 1.0) * smoothstep(0.42, 0.78, foamNoise + foamBand * 0.35);
-          col = mix(col, vec3(0.96, 0.97, 0.94), foam * 0.85);
-          float fogFactor = smoothstep(uFogNear, uFogFar, length(cameraPosition - vWorld));
+          float foam = clamp(foamBand, 0.0, 1.0) * smoothstep(0.38, 0.72, foamNoise + foamBand * 0.35);
+          col = mix(col, vec3(0.96, 0.97, 0.94), foam * 0.90);
+          col *= mix(1.0, cloudShadowFactor(p), 0.55);
+          float fogFactor = smoothstep(uFogNear, uFogFar, viewDist);
           col = mix(col, uFogColor, fogFactor);
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -1265,19 +1277,19 @@ export class World {
       position.setY(i, heights[i]);
       uv.setXY(i, x / 4.1, z / 4.1);
     }
-    const grass = new THREE.Color(0x466f35);
-    const dryGrass = new THREE.Color(0x6d7a3d);
-    const forestFloor = new THREE.Color(0x33552e);
-    const coffee = new THREE.Color(0x2f5532);
+    const grass = new THREE.Color(0x3f6832);
+    const dryGrass = new THREE.Color(0x64743c);
+    const forestFloor = new THREE.Color(0x2e4f2c);
+    const coffee = new THREE.Color(0x2b4f30);
     const rock = new THREE.Color(0x5a6450);
     const basalt = new THREE.Color(0x46503f);
     const sand = new THREE.Color(0x77643f);
     const mud = new THREE.Color(0x4c3c2c);
     const ash = new THREE.Color(0x49433d);
     const concrete = new THREE.Color(0x6e6a5e);
-    const groveDark = new THREE.Color(0x274a28);
-    const groveOlive = new THREE.Color(0x4f7036);
-    const groveScrub = new THREE.Color(0x64783e);
+    const groveDark = new THREE.Color(0x224324);
+    const groveOlive = new THREE.Color(0x466636);
+    const groveScrub = new THREE.Color(0x5a6e3a);
     const patchColor = new THREE.Color();
     const color = new THREE.Color();
     const row = segX + 1;
@@ -1306,8 +1318,9 @@ export class World {
       const groveFine = fbm2(x * 0.045 - 6, z * 0.045 + 17, 2);
       const slopeForest = smoothstep(6, 24, y) * smoothstep(0.05, 0.28, slope);
       if (y > 26 && y < 92 && x > -90 && z < -150 && z > -400) {
-        const rows = 0.5 + 0.5 * Math.sin((x * 0.55 + z * 0.83) * 0.46);
-        color.lerp(coffee, 0.22 + rows * 0.34);
+        const rowWarp = fbm2(x * 0.018 + 5, z * 0.018 - 9, 2) * 5.2;
+        const rows = 0.5 + 0.5 * Math.sin((x * 0.55 + z * 0.83) * 0.46 + rowWarp);
+        color.lerp(coffee, 0.16 + rows * 0.24);
       }
       // Harbor concrete apron under the quay furniture.
       if (z > 232 && z < 356 && Math.abs(x) < 315 && y < 2.6) {
@@ -1354,8 +1367,8 @@ export class World {
       if (slopeForest > 0) {
         if (grove < 0.5) patchColor.copy(groveDark).lerp(groveOlive, grove * 2);
         else patchColor.copy(groveOlive).lerp(groveScrub, (grove - 0.5) * 2);
-        patchColor.multiplyScalar(0.52 + groveFine * 0.92);
-        color.lerp(patchColor, slopeForest * 0.88);
+        patchColor.multiplyScalar(0.68 + groveFine * 0.58);
+        color.lerp(patchColor, slopeForest * 0.80);
       }
       // Baked ambient occlusion: dapple under canopy zones, darker in the
       // channel and on steep faces, so the ground never reads flat lit.
@@ -1365,7 +1378,7 @@ export class World {
       if (channel < 34) ao *= 0.82;
       // Saturation preserving lift. The old lerp toward white is what
       // turned the gate hills pale khaki under the late sun.
-      color.multiplyScalar(1.12);
+      color.multiplyScalar(1.04);
       colors[i * 3] = color.r * ao;
       colors[i * 3 + 1] = color.g * ao;
       colors[i * 3 + 2] = color.b * ao;
@@ -1422,6 +1435,7 @@ export class World {
         material.polygonOffset = true;
         material.polygonOffsetFactor = -2;
         material.polygonOffsetUnits = -2;
+        applyCloudShadow(material, this.windField, 0.62);
         materials.set(segment.set, material);
       }
       const startIndex = Math.round(segment.a * TRACK_SAMPLES.length);
@@ -1462,9 +1476,9 @@ export class World {
           // Warm gravel shoulder band outside the edge line so the
           // ribbon separates from the dark apron at chase distance.
           const shoulder = abs > 6.25 && abs < 7.45 ? 1 : 0;
-          colors[i * 3] = shade * (shoulder ? 1.30 : 1);
-          colors[i * 3 + 1] = shade * (shoulder ? 1.16 : 1);
-          colors[i * 3 + 2] = shade * (shoulder ? 0.92 : 0.995);
+          colors[i * 3] = shade * (shoulder ? 1.16 : 1);
+          colors[i * 3 + 1] = shade * (shoulder ? 1.08 : 1);
+          colors[i * 3 + 2] = shade * (shoulder ? 0.96 : 0.995);
         }
         if (r < rows - 1) {
           for (let cIdx = 0; cIdx < cols - 1; cIdx++) {
@@ -1507,9 +1521,9 @@ export class World {
     const uvs = new Float32Array(rows * totalCols * 2);
     const colors = new Float32Array(rows * totalCols * 3);
     const indices: number[] = [];
-    const dirt = new THREE.Color(0x6e5c42);
-    const dry = new THREE.Color(0x6b7f4c);
-    const grass = new THREE.Color(0x548244);
+    const dirt = new THREE.Color(0x63543e);
+    const dry = new THREE.Color(0x5d7046);
+    const grass = new THREE.Color(0x496f3c);
     const gravelTint = new THREE.Color(0x57503f);
     const color = new THREE.Color();
     for (let r = 0; r < rows; r++) {
@@ -3040,8 +3054,10 @@ export class World {
         // Front row on the apron edge, in front of the warehouse line
         // so stacks actually read from the road instead of hiding
         // behind the authored warehouses.
-        if (x > -40 && stackIndex % 2 === 0) {
-          const frontLevels = 1 + (stackIndex % 4 === 0 ? 1 : 0);
+        const warehouseCenters = [-218, -112, 2, 112, 218];
+        const inWarehouseGap = warehouseCenters.some((cx) => Math.abs(x - cx) < 18);
+        if (x > -120 && stackIndex % 2 === 0 && !inWarehouseGap) {
+          const frontLevels = 1;
           for (let level = 0; level < frontLevels; level++) {
             const cy = quayTop + 1.3 + level * 2.62;
             const color = containerColors[(stackIndex + level + 2) % containerColors.length]
@@ -3084,12 +3100,12 @@ export class World {
       for (let x = -288; x <= 300; x += 48) {
         const slice = slices[sliceFor(x)];
         slice.prop.addCylinderBetween(
-          new THREE.Vector3(x, quayTop, 346), new THREE.Vector3(x, quayTop + 13.5, 346),
+          new THREE.Vector3(x, quayTop, 346), new THREE.Vector3(x, quayTop + 15.2, 346),
           0.16, 0.10, mastColor, 7);
         slice.prop.addCylinderBetween(
-          new THREE.Vector3(x, quayTop + 13.5, 346), new THREE.Vector3(x, quayTop + 14.1, 340.5),
+          new THREE.Vector3(x, quayTop + 15.2, 346), new THREE.Vector3(x, quayTop + 15.8, 340.5),
           0.07, 0.07, mastColor, 5);
-        slice.prop.addBox(0.55, 0.22, 1.5, x, quayTop + 14.0, 339.8, lampWarm);
+        slice.prop.addBox(0.55, 0.22, 1.5, x, quayTop + 15.7, 339.8, lampWarm);
         slice.prop.addBox(0.9, 0.5, 0.9, x, quayTop + 0.25, 346, ribColor);
       }
       // Utility poles and wires: quay side behind the warehouses and
@@ -3185,7 +3201,7 @@ export class World {
       {
         const cx = 168;
         const cz = 338;
-        const steel = new THREE.Color(0x5d7d84);
+        const steel = new THREE.Color(0x6d929c);
         const steelDark = new THREE.Color(0x41565e);
         const slice = slices[2];
         for (const dx of [-8, 8]) {
@@ -3225,18 +3241,18 @@ export class World {
       // horizon past the quay is composed instead of empty water.
       {
         const slice = slices[2];
-        const hull = new THREE.Color(0x37434c);
-        slice.prop.addBox(104, 7.5, 15, 52, 2.2, 522, hull, 0.06);
-        slice.prop.addBox(18, 5.5, 13, -4, 1.2, 519, hull, 0.5);
-        slice.prop.addBox(13, 14, 12, 90, 12, 524, new THREE.Color(0xb9bcb2));
-        slice.prop.addBox(13.6, 1.2, 12.6, 90, 19.4, 524, new THREE.Color(0x5d6a72));
+        const hull = new THREE.Color(0x2f3d47);
+        slice.prop.addBox(104, 7.5, 15, -30, 2.2, 482, hull, 0.06);
+        slice.prop.addBox(18, 5.5, 13, -86, 1.2, 479, hull, 0.5);
+        slice.prop.addBox(13, 18, 12, 8, 14, 484, new THREE.Color(0xc7c9bd));
+        slice.prop.addBox(13.6, 1.2, 12.6, 8, 23.4, 484, new THREE.Color(0x5d6a72));
         for (let i = 0; i < 6; i++) {
           const color = containerColors[i % containerColors.length]
-            .clone().multiplyScalar(0.82);
-          slice.prop.addBox(12, 2.6, 11, 16 + i * 13.4, 7.4 + (i % 2) * 2.65, 522, color, 0.06);
+            .clone().multiplyScalar(0.92);
+          slice.prop.addBox(12, 2.6, 11, -66 + i * 13.4, 7.4 + (i % 2) * 2.65, 482, color, 0.06);
         }
         slice.prop.addCylinderBetween(
-          new THREE.Vector3(90, 19, 524), new THREE.Vector3(90, 30, 524),
+          new THREE.Vector3(8, 23, 484), new THREE.Vector3(8, 36, 484),
           0.22, 0.12, ribColor, 6);
         const rock = new THREE.Color(0x4c4a42);
         for (let x = -180; x <= 320; x += 17) {
@@ -3286,9 +3302,9 @@ export class World {
     const cx = 218;
     const cz = 342;
     const quayTop = 1.05;
-    const steel = new THREE.Color(0x3f6a76);
-    const steelDark = new THREE.Color(0x2c4a54);
-    const accent = new THREE.Color(0x8a5f30);
+    const steel = new THREE.Color(0x4d7f8c);
+    const steelDark = new THREE.Color(0x385c68);
+    const accent = new THREE.Color(0xa8743a);
     const legTop = quayTop + 22;
     // Four lattice legs on rail bogies.
     for (const dx of [-11, 11]) {
@@ -5371,13 +5387,19 @@ export class World {
   }
 
   private buildBackdrop(qualityName: string): void {
+    // Backdrop sits outside the gameplay fog range on High, so it
+    // carries baked aerial perspective instead of scene fog: plain
+    // vertex color bands at full authored strength, fog off, and a
+    // haze emissive tier per distance. The old ground blend tint
+    // normalized forest, rock, ash and crater bands to one shade,
+    // and linear fog then erased the silhouette entirely.
     const backdropMaterial = new THREE.MeshStandardMaterial({
-      map: this.sliceTextures.cliff.map,
-      normalMap: this.sliceTextures.cliff.normalMap,
-      color: new THREE.Color(0.42, 0.55, 0.48),
-      vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.16
+      vertexColors: true, roughness: 1, metalness: 0,
+      envMapIntensity: 0.22, fog: false,
+      emissive: 0x8fb0c2, emissiveIntensity: 0.16
     });
-    applyGroundBlend(backdropMaterial, this.sliceTextures.groundLayers, { kind: "cliff", mode: "tint" });
+    const farBackdropMaterial = backdropMaterial.clone();
+    farBackdropMaterial.emissiveIntensity = 0.26;
     const volcano = new THREE.Mesh(this.volcanoGeo(470, 355, 7.3), backdropMaterial);
     volcano.position.set(-330, -8, -880);
     this.group.add(volcano);
@@ -5387,25 +5409,26 @@ export class World {
     const northRidge = new THREE.Mesh(this.ridgeGeo(2400, 265, 3.1), backdropMaterial);
     northRidge.position.set(-60, 0, -760);
     this.group.add(northRidge);
-    const northRidgeFar = new THREE.Mesh(this.ridgeGeo(2900, 340, 8.4), backdropMaterial);
+    const northRidgeFar = new THREE.Mesh(this.ridgeGeo(2900, 340, 8.4), farBackdropMaterial);
     northRidgeFar.position.set(120, 6, -1050);
     this.group.add(northRidgeFar);
     // Distant islands on the sea horizon east and west.
     const islandMaterial = new THREE.MeshStandardMaterial({
-      map: this.sliceTextures.ground.map, color: 0x5f7a5c,
-      roughness: 1, metalness: 0, flatShading: true
+      map: this.sliceTextures.ground.map, color: 0x526f58,
+      roughness: 1, metalness: 0, flatShading: true, fog: false,
+      emissive: 0x8fb0c2, emissiveIntensity: 0.30
     });
     const eastIsland = new THREE.Mesh(displacedBlob(1, 1, 21, 0.32, 0.3), islandMaterial);
-    eastIsland.scale.set(300, 88, 190);
-    eastIsland.position.set(1030, -14, -330);
+    eastIsland.scale.set(300, 104, 190);
+    eastIsland.position.set(960, -14, -310);
     this.group.add(eastIsland);
     const westIsland = new THREE.Mesh(displacedBlob(1, 1, 33, 0.3, 0.3), islandMaterial);
-    westIsland.scale.set(340, 72, 210);
-    westIsland.position.set(-1080, -12, 300);
+    westIsland.scale.set(340, 88, 210);
+    westIsland.position.set(-1000, -12, 285);
     this.group.add(westIsland);
     const southHeadland = new THREE.Mesh(displacedBlob(1, 1, 47, 0.34, 0.3), islandMaterial);
-    southHeadland.scale.set(280, 64, 170);
-    southHeadland.position.set(-820, -12, 760);
+    southHeadland.scale.set(280, 80, 170);
+    southHeadland.position.set(-760, -12, 700);
     this.group.add(southHeadland);
 
     // Backdrop forest carpet. The hills behind hairpin, garage, spawn
@@ -5433,10 +5456,10 @@ export class World {
         const shade = 0.92 + card * 0.07;
         cardPositions.push(-dx, 0, -dz, dx, 0, dz, -dx * 0.86, 1, -dz * 0.86, dx * 0.86, 1, dz * 0.86);
         cardColors.push(
-          0.22 * shade, 0.34 * shade, 0.22 * shade,
-          0.22 * shade, 0.34 * shade, 0.22 * shade,
-          0.50 * shade, 0.66 * shade, 0.44 * shade,
-          0.56 * shade, 0.70 * shade, 0.46 * shade
+          0.26 * shade, 0.40 * shade, 0.26 * shade,
+          0.26 * shade, 0.40 * shade, 0.26 * shade,
+          0.54 * shade, 0.70 * shade, 0.46 * shade,
+          0.60 * shade, 0.74 * shade, 0.48 * shade
         );
         cardUvs.push(0, 0, 1, 0, 0, 1, 1, 1);
         cardIndices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
@@ -5459,7 +5482,7 @@ export class World {
         metalness: 0,
         envMapIntensity: 0.22
       });
-      carpetMaterial.color.setRGB(0.27, 0.41, 0.30);
+      carpetMaterial.color.setRGB(0.34, 0.50, 0.36);
       carpetMaterial.emissive.setRGB(0.003, 0.008, 0.003);
       interface CarpetSpec { x: number; y: number; z: number; w: number; h: number; rot: number; tint: THREE.Color }
       const specs: CarpetSpec[] = [];
@@ -5526,7 +5549,7 @@ export class World {
     // Merged cloud puffs drifting far above the circuit.
     const cloudBatch = new GeoBatch();
     const rng = mulberry(77123);
-    const cloudColor = new THREE.Color(0xdfe8ee);
+    const cloudColor = new THREE.Color(0xe8eef2);
     for (let i = 0; i < 11; i++) {
       const cx = -950 + rng() * 1900;
       const cy = 300 + rng() * 130;
@@ -5544,7 +5567,7 @@ export class World {
     const clouds = new THREE.Mesh(
       cloudBatch.build(),
       new THREE.MeshBasicMaterial({
-        vertexColors: true, transparent: true, opacity: 0.07, depthWrite: false, fog: false
+        vertexColors: true, transparent: true, opacity: 0.12, depthWrite: false, fog: false
       })
     );
     clouds.renderOrder = -5;
@@ -5759,17 +5782,37 @@ export class World {
       scale: number | THREE.Vector3, rotationY?: number, yOverride?: number
     ): void => {
       const palettes = [
-        [1.00, 0.96, 0.90], [0.92, 0.96, 1.02], [1.04, 0.93, 0.80],
-        [0.90, 0.97, 0.88], [0.98, 0.92, 0.86]
+        [1.02, 0.94, 0.84], [0.90, 0.96, 1.04], [1.04, 0.93, 0.80],
+        [0.90, 0.97, 0.88], [0.96, 1.00, 0.90]
       ] as const;
       const tint = palettes[Math.floor(rng() * palettes.length)];
-      const placement = this.authoredPlacement(fraction, offset, scale, rotationY, yOverride, {
-        sink: key.startsWith("props") ? 0.06 : 0.14,
-        color: new THREE.Color(tint[0], tint[1], tint[2])
-      });
-      addRecord(key, key.startsWith("props") ? "ground" : "building", fraction, offset, placement);
+      // Deterministic placement jitter breaks the dollhouse row
+      // without consuming the shared rng stream that planting uses.
+      const h1 = gateHash(fraction * TRACK_LENGTH, offset, 41);
+      const h2 = gateHash(fraction * TRACK_LENGTH, offset, 97);
+      const isWarehouse = key.startsWith("warehouse");
+      const isProps = key.startsWith("props");
+      const offsetJitter = isProps ? 0 : (h1 - 0.5) * (isWarehouse ? 2 : 3);
+      const placedOffset = offset + offsetJitter;
+      const sample = sampleAtFraction(fraction);
+      const facingRoad = Math.atan2(
+        -sample.nx * Math.sign(placedOffset || 1),
+        -sample.nz * Math.sign(placedOffset || 1)
+      );
+      const rotationJitter = isProps ? 0
+        : (h2 - 0.5) * (isWarehouse ? 0.04 : key.startsWith("coffee") ? 0.10 : 0.07);
+      const placedScale = typeof scale === "number" && !isProps
+        ? new THREE.Vector3(scale, scale * (0.94 + h1 * 0.16), scale)
+        : scale;
+      const placement = this.authoredPlacement(
+        fraction, placedOffset, placedScale,
+        (rotationY ?? facingRoad) + rotationJitter, yOverride, {
+          sink: isProps ? 0.12 : 0.14,
+          color: new THREE.Color(tint[0], tint[1], tint[2])
+        });
+      addRecord(key, isProps ? "ground" : "building", fraction, placedOffset, placement);
       reserves.push({
-        fraction, offset,
+        fraction, offset: placedOffset,
         along: key.startsWith("warehouse") ? 23 : key.startsWith("props") ? 7 : 14,
         lateral: key.startsWith("warehouse") ? 16 : key.startsWith("props") ? 6 : 10
       });
@@ -5782,12 +5825,12 @@ export class World {
       [0.078, -42, 1.16], [0.098, -45, 1.28], [0.118, -40, 1.14], [0.132, -42, 1.20]
     ].forEach(([fraction, offset, scale], index) =>
       building(villageCycle[index % villageCycle.length], fraction, offset, scale));
-    [[0.010, 1.40], [0.046, 1.48], [0.084, 1.44], [0.116, 1.38]].forEach(
-      ([fraction, sx], index) => building(index % 2 ? "warehouseB" : "warehouse",
-        fraction, 66, new THREE.Vector3(sx, 1.30, 1.36), Math.PI, 0.80));
+    [[0.010, 1.40, 1.18], [0.046, 1.48, 1.38], [0.084, 1.44, 1.26], [0.116, 1.38, 1.44]].forEach(
+      ([fraction, sx, sy], index) => building(index % 2 ? "warehouseB" : "warehouse",
+        fraction, 66, new THREE.Vector3(sx, sy, 1.36), Math.PI, 0.80));
     building("props", 0.982, -24, 0.92);
     building("propsB", 0.020, -25, 1.0);
-    building("warehouseB", 0.068, 57, new THREE.Vector3(1.34, 1.24, 1.30), Math.PI, 0.80);
+    building("warehouseB", 0.068, 57, new THREE.Vector3(1.34, 1.34, 1.30), Math.PI, 0.80);
     building("props", 0.064, 26, 1.02, Math.PI, 1.0);
     building("propsB", 0.042, -22, 0.98);
     building("props", 0.086, -23, 0.94);
@@ -6264,7 +6307,10 @@ export class World {
           ? record.placement.scale
           : record.placement.scale?.x ?? 1;
         const pos = record.placement.position;
-        const groundY = terrainHeight(pos.x, pos.z) + lift;
+        const terrainY = terrainHeight(pos.x, pos.z);
+        const groundY = pos.y > terrainY + 0.2
+          ? pos.y + (record.key.startsWith("warehouse") ? 0.25 : 0.05) + lift
+          : terrainY + lift;
         euler.set(0, record.placement.rotationY ?? 0, 0);
         quaternion.setFromEuler(euler);
         matrix.compose(
@@ -6288,7 +6334,7 @@ export class World {
       record.tier === "building"
         ? new THREE.Color(0.82, 0.80, 0.74)
         : new THREE.Color(0.78 + rng() * 0.3, 0.86 + rng() * 0.26, 0.62 + rng() * 0.2)));
-    this.authoredGateGroup.add(makeDiscs(0x141a10, 0.46, 0.82, 0.07, 2, () => {
+    this.authoredGateGroup.add(makeDiscs(0x141a10, 0.40, 0.82, 0.07, 2, () => {
       const v = 0.85 + rng() * 0.15;
       return new THREE.Color(v, v, v);
     }));
@@ -6924,18 +6970,17 @@ export class World {
     this.cliffMaterial.envMapIntensity = 0.24 + reflectionTier * 0.05;
     this.facadeMaterial.envMapIntensity = 0.17 + reflectionTier * 0.05;
     this.roofMaterial.envMapIntensity = 0.21 + reflectionTier * 0.06;
-    // Aerial depth inside the frame, not beyond it. The old near
-    // at 0.84 of draw distance put High fog start at 638 m, past
-    // every hill the gate frames show, so near and far saturated
-    // alike. Near now starts just past the authored corridor and
-    // far completes inside the backdrop, per tier through draw
-    // distance: High about 266 to 1102 m, Ultra 368 to 1523 m,
-    // Medium 182 to 754 m, Low 105 to 435 m. Sea fog follows the
-    // same values below so water and land haze agree at the coast.
-    this.fog.near = this.drawDistance * 0.18;
-    this.fog.far = clamp(this.drawDistance * 1.3, 520, 1500);
-    this.seaUniforms.uFogNear.value = this.fog.near;
-    this.seaUniforms.uFogFar.value = this.fog.far;
+    // Aerial depth inside the frame, not beyond it. Near starts
+    // just past the authored corridor and far completes inside the
+    // terrain hills, per tier through draw distance: High 124 to
+    // 961 m, Medium 96 to 760 m, Low 60 to 760 m, Ultra 210 to
+    // 1500 m. Backdrop silhouettes carry baked haze with fog off,
+    // and sea fog runs longer so the water horizon keeps a gradient
+    // under the islands instead of ending at the land fog wall.
+    this.fog.near = this.drawDistance * 0.20;
+    this.fog.far = clamp(this.drawDistance * 1.55, 760, 1500);
+    this.seaUniforms.uFogNear.value = this.fog.near * 1.6;
+    this.seaUniforms.uFogFar.value = this.fog.far * 1.45;
   }
 
   update(elapsed: number, focus: THREE.Vector3, camera?: THREE.Camera): void {
@@ -6955,7 +7000,7 @@ export class World {
       const heroDist = q === "ultra" ? 46 : q === "high" ? 24 : q === "medium" ? 20 : 0;
       const midDist = q === "ultra" ? 180 : q === "high" ? 104 : q === "medium" ? 104 : 92;
       const farDist = Math.min(this.drawDistance, 540) + 130;
-      const buildingLod0 = q === "ultra" ? 84 : q === "high" ? 52 : q === "medium" ? 42 : 0;
+      const buildingLod0 = q === "ultra" ? 84 : q === "high" ? 46 : q === "medium" ? 38 : 0;
       const buildingFar = Math.min(this.drawDistance, 580) + 220;
       const groundFactor = q === "ultra" ? 1.15 : q === "high" ? 1 : q === "medium" ? 0.82 : 0.68;
       // Ground detail radii: a grass clump is 1.7k triangles and a shrub

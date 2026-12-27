@@ -1,6 +1,6 @@
 # Technique notes
 
-How Arca Sport 0.8.0 Desktop Alpha is built, and which general techniques
+How Arca Sport 0.9.0 Desktop Alpha is built, and which general techniques
 it uses. Code, car and circuit designs, authored models, signs, and audio
 synthesis are original to this project. Photographic surface textures and
 the sky HDRI are CC0 1.0, recorded per file in
@@ -10,7 +10,7 @@ layout, or brand identity is used.
 ## Scope discipline
 
 One circuit, one sun direction, one lighting condition, four cars, desktop
-browser first. Version 0.8.0 spends the asset budget on authored models
+browser first. Version 0.9.0 spends the asset budget on authored models
 and photographic ground in the harbor, coffee highland, spawn, and
 lighthouse hairpin sectors instead of spreading a thin upgrade over the
 whole circuit. Cost is moved into offline authoring, precomputation,
@@ -63,6 +63,15 @@ instancing covers backdrop slopes in a single draw. Harbor street fabric
 composes warehouse, quay, containers, cranes, poles, wires, and props
 along the road.
 
+Scenery value is audited per sector. Backdrop silhouettes sit outside the
+gameplay fog range, so they use baked aerial perspective tiers instead of
+scene fog. Branch canopy grade is continuous crown noise shared across
+near, mid, and far LOD, with far impostor luminance matched to near cards.
+Ground registers are decorrelated so soil, litter, damp, and canopy shade
+do not stack on one patch field. Building grade is baked per placement
+into merged vertex color, so facade, glass, roof, and contact value vary
+by house with no new material or draw.
+
 ## Cars
 
 The Kaze GT is the authored hero model: resurface body sections with door
@@ -94,13 +103,15 @@ benchmarks all four cars over a full lap in tests.
 
 One fixed late afternoon sun with a texel snapped shadow camera following
 the car and a caster whitelist. A CC0 sky HDRI provides the sky dome and
-image based lighting, rotated so its photo sun agrees with the
-directional light and cast shadows. Hemisphere and cool fill keep shade
-sides readable without washing highlights. Post tiers combine bloom, a
-custom grade, SMAA on Medium, and MSAA composer targets on High and
-Ultra. A staggered cube reflection probe refreshes one face per frame
-when the car moves, feeding paint and glass. Sea and puddles use
-procedural specular shaders. ACES tone mapping throughout.
+image based lighting, rotated in azimuth to the directional light, with
+its low photo sun soft clamped so the authored glow at the true sun
+elevation carries the read. Hemisphere and cool fill keep shade sides
+readable without washing highlights. Post tiers combine bloom, a custom
+grade, SMAA on Medium, and MSAA composer targets on High and Ultra. A
+staggered cube reflection probe refreshes one face per frame when the
+car moves, feeding paint and glass. Sea reflection is a zenith to horizon
+gradient with distance faded ripple, animated foam, and cloud shadow
+shared with terrain and road. ACES tone mapping throughout.
 
 ## Camera, audio, records
 
@@ -123,11 +134,12 @@ vegetation and grass density, draw distance, reflection tier, post tier,
 particles, alpha to coverage, and anisotropy together. Touch devices
 start on Low.
 
-Staging in software rendering measures about 425 draw calls and 1.9
-million triangles in the garage on High, under the 550 draw and 2.2
-million triangle budget. Coffee, harbor, and hairpin frames measure in
-the same band after cell merging. These are budget measurements, not
-device frame rate claims. Startup is staged: a small critical texture set gates the loading
+The High scenery budget is about 455 draw calls and 2.19 million
+triangles in the garage and about 618 draw calls and 2.85 million
+triangles in the coffee sector. The 0.9.0 scenery pass adds no new draw
+family, texture, or model, keeps texture residency ceiling unchanged,
+and tightens the building level of detail ring. These are budget
+measurements, not device frame rate claims. Startup is staged: a small critical texture set gates the loading
 card, heavy dressing, merges, texture uploads, and shader compiles run
 under a frame budget behind a usable garage, and deferred textures
 stream in route order. Building color and ORM maps ship as KTX2 ETC1S

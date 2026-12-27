@@ -832,9 +832,9 @@ function buildMarkings(
       prev = ids;
     }
   };
-  strip(-5.18, 0.15, 0, 0, [0.92, 0.90, 0.84]);
-  strip(5.18, 0.15, 0, 0, [0.92, 0.90, 0.84]);
-  strip(0, 0.16, 3, 7.5, [0.94, 0.88, 0.72]);
+  strip(-5.18, 0.15, 0, 0, [0.78, 0.77, 0.72]);
+  strip(5.18, 0.15, 0, 0, [0.78, 0.77, 0.72]);
+  strip(0, 0.16, 3, 7.5, [0.80, 0.76, 0.64]);
 
   // Start checker and grid slots, only on the corridor that wraps the
   // start line. This replaces the old world.ts flat opaque squares,
@@ -854,9 +854,9 @@ function buildMarkings(
         const oCenter = -5.175 + cIdx * square;
         const light = (row + cIdx) % 2 === 0;
         const tint: [number, number, number] = light
-          ? [0.58, 0.56, 0.50] : [0.09, 0.09, 0.10];
+          ? [0.48, 0.47, 0.43] : [0.11, 0.11, 0.12];
         // Per square wear: most squares hold, some are nearly erased.
-        const hold = rng() < 0.14 ? 0.18 + rng() * 0.2 : 0.55 + rng() * 0.4;
+        const hold = rng() < 0.14 ? 0.16 + rng() * 0.18 : 0.46 + rng() * 0.32;
         const ids: number[][] = [];
         for (let a = 0; a <= subS; a++) {
           ids.push([]);
@@ -871,7 +871,7 @@ function buildMarkings(
             const erosion = 0.45 + fbm(
               (sCenter + ds) * 6.5 + cIdx * 3.7,
               (oCenter + doff) * 6.5 - row * 5.1) * 0.85;
-            const alpha = clamp(hold * feather * erosion, 0, 0.88);
+            const alpha = clamp(hold * feather * erosion, 0, 0.72);
             ids[a].push(parts.markings.vertex(
               p, 0.22 + (b / subO) * 0.56,
               0.3 + ((sCenter + ds) % 1) * 0.4,
@@ -904,7 +904,7 @@ function buildMarkings(
           const p = builder.point(frame, o, 1, 0.013);
           ids[side] = parts.markings.vertex(
             p, side === 0 ? 0.25 : 0.75, s / 3.2,
-            [0.66, 0.64, 0.58, clamp(wear, 0, 0.8)]
+            [0.56, 0.55, 0.50, clamp(wear, 0, 0.68)]
           );
         }
         if (prev) parts.markings.quad(prev[0], prev[1], ids[0], ids[1]);
@@ -928,7 +928,7 @@ function buildMarkings(
           const p = builder.point(frame, o, 1, 0.013);
           ids[side] = parts.markings.vertex(
             p, 0.25 + side * 0.5, o / 3.2,
-            [0.66, 0.64, 0.58, clamp(wear, 0, 0.8)]
+            [0.56, 0.55, 0.50, clamp(wear, 0, 0.68)]
           );
         }
         // Across step is the outer loop here, so quad order swaps to

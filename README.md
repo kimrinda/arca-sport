@@ -5,7 +5,7 @@ volcanic circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.8.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.9.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
 hardware and touch devices. The full game download is about 93
@@ -20,10 +20,9 @@ lighthouse hairpin, and drops back to the rocky coast.
 
 ![Kaze GT in the coffee highland sector](docs/images/coffee.jpg)
 
-![Kaze GT in the garage](docs/images/garage.jpg)
-
-Staging captures with software rendering. Device performance is measured
-separately with the in game performance overlay.
+Staging capture with software rendering from an earlier alpha build.
+Device performance is measured separately with the in game performance
+overlay.
 
 ## The cars
 
@@ -97,7 +96,22 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.8.0 fixes the residual feel batch: drift catch settles in one motion with less wall ride, keyboard tap jerk falls on the shipped input ramp, the cockpit eye sits at the authored seat with the roof and mirror shapes cleared from the frame edges, the Kaze GT rear and grille read with more volume and less cage, building color and ORM textures ship as KTX2 with priority texture streaming so the loading card gates on a small critical set, and engine, tire, wind, road, shift, and afterfire staging leaves real headroom. It builds on 0.7.0 drift smoothness: the skid state now saturates in a held slide and releases slowly, the rear axle loosens by drift character so throttle can hold and adjust angle, the steering rack arrives slower with faster return and countersteer, keyboard countersteer demand arrives faster, the chase camera follows drift exit on a critically damped spring, and tire marks, smoke, spray, and squeal run on a faster feedback skid that stops when the car straightens. It builds on 0.6.0 pointer lock mouse look with the cursor hidden while driving, smoother steering demand and rack arrival, persistent drift marks, mud spray and body splatter, one wind field across vegetation, leaves, birds, sea, and cloud shadow, and streaming startup that defers heavy dressing until the garage is usable. It builds on the 0.5.0 anchored chase camera, pedal and brake ramps, shallow shift cuts, rebuilt Kaze GT nose and rear, and rebalanced synthesized engine. The Kaze GT,
+Version 0.9.0 is a scenery value and composition pass. Backdrop volcano,
+ridges, and islands carry baked aerial perspective instead of being erased
+by gameplay fog, the photographic sky and authored sun read inside the
+frame band, and sea reflection gains a zenith to horizon gradient, distance
+faded ripple, animated foam, and cloud shadow shared with terrain and road.
+Canopy, grass, terrace, cliff, and ground registers are decorrelated and
+desaturated so patchwork, terrace stripes, neon grass, and orange cliff
+stop surviving at chase distance. Building facades, glass, roofs, and
+contact grounding lift by material class with per house variation, village
+and warehouse rows gain deterministic placement and skyline variation, and
+the harbor ship, cranes, containers, and lamps compose earlier in frame.
+Leaves, birds, motes, gust fronts, and cloud shadow read as one wind field.
+It builds on 0.8.0 residual feel fixes, 0.7.0 drift smoothness, 0.6.0
+pointer lock mouse look, tire marks, mud, staged startup, and the 0.5.0
+anchored chase camera, pedal and brake ramps, rebuilt Kaze GT nose and
+rear, and rebalanced synthesized engine. The Kaze GT,
 vegetation species, and building kit are authored models made for this
 project in Blender and shipped as GLB levels of detail with impostors.
 The harbor, coffee highland, spawn, and lighthouse hairpin sectors carry
@@ -132,8 +146,11 @@ width, High 1920 px, Medium 1600 px, Low 1280 px. An adaptive governor
 steps render scale through 1, 0.85, 0.7, and 0.6 under sustained frame
 pressure and recovers when there is headroom. Touch devices start on Low.
 
-Staging inventory in software rendering is about 425 draw calls and 1.9
-million triangles in the garage on High. Those are budget measurements,
+The High scenery budget is about 455 draw calls and 2.19 million
+triangles in the garage and about 618 draw calls and 2.85 million
+triangles in the coffee sector. The 0.9.0 scenery pass adds no new draw
+family, texture, or model, keeps texture residency ceiling unchanged, and
+tightens the building level of detail ring. Those are budget measurements,
 not frame rate claims. Real GPU frame rate, thermals, and driving feel
 still need desktop playtesting. Press O or use the garage button for the
 performance overlay: FPS, frame p50, p95, p99, simulation and submit
@@ -168,7 +185,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.8.0 is a desktop alpha, not a clean alpha. Known limits: the
+Version 0.9.0 is a desktop alpha, not a clean alpha. Known limits: the
 download is large for a browser game, first load streams tens of megabytes
 of textures and models, texture residency is still high without GPU
 compressed textures, the authored presentation covers the harbor, coffee,

@@ -394,8 +394,8 @@ function grassClumpGeo(seed: number, bladeCount: number): THREE.BufferGeometry {
       0.052 * tone, 0.072 * tone, 0.034 * tone
     ];
     let tipC: RGB = dry
-      ? [0.30 * tone, 0.28 * tone, 0.14 * tone]
-      : [0.135 * tone, 0.225 * tone, 0.095 * tone];
+      ? [0.30 * tone, 0.28 * tone, 0.15 * tone]
+      : [0.150 * tone, 0.225 * tone, 0.110 * tone];
     if (seedHead) tipC = [0.36 * tone, 0.31 * tone, 0.17 * tone];
     const nx = Math.cos(leanAngle) * 0.45;
     const nz = Math.sin(leanAngle) * 0.45;
@@ -414,7 +414,7 @@ function frondGeo(seed: number): THREE.BufferGeometry {
   const fronds = 7;
   // Linear space greens, matched to the map multiplied card layers.
   const root: RGB = [0.05, 0.11, 0.045];
-  const tip: RGB = [0.17, 0.30, 0.14];
+  const tip: RGB = [0.18, 0.30, 0.16];
   for (let i = 0; i < fronds; i++) {
     const az = (i / fronds) * Math.PI * 2 + rng() * 0.5;
     const dirX = Math.cos(az);
@@ -594,7 +594,7 @@ function leafClusterGeo(
       let c = mixRgb(palette.dark, palette.lit, Math.pow(light, 1.25));
       const hue = (rng() - 0.5) * 0.07;
       c = [c[0] + hue, c[1], Math.max(0.02, c[2] - hue * 0.6)];
-      const rootC: RGB = [c[0] * 0.62, c[1] * 0.66, c[2] * 0.62];
+      const rootC: RGB = [c[0] * 0.70, c[1] * 0.73, c[2] * 0.70];
       // Atlas quadrant, inset so mips never bleed a neighbour variant.
       const quad = Math.floor(rng() * 4);
       const qu = (quad % 2) * 0.5;
@@ -1468,10 +1468,10 @@ export function buildBrutalVegetation(
     const dist = Math.abs(c.lateral);
     const nearRoad = clamp(1 - (dist - 6.2) / 7, 0, 1);
     const dry = clamp(patch * 0.75 + nearRoad * 0.38 + (rng() - 0.5) * 0.3, 0, 1);
-    const v = 0.84 + rng() * 0.30;
+    const v = 0.82 + rng() * 0.26;
     let r = v * lerp(0.92, 1.16, dry);
     let g = v * lerp(1.02, 1.02, dry);
-    let b = v * lerp(0.86, 0.66, dry);
+    let b = v * lerp(0.88, 0.72, dry);
     if (c.sector === "coffee" && c.lateral < 0) {
       r *= 0.88; g *= 0.97; b *= 1.04;
     } else if (c.sector === "coffee") {
@@ -1789,7 +1789,7 @@ export function buildBrutalVegetation(
       envMapIntensity: 0.24
     });
     material.color.setRGB(color[0], color[1], color[2]);
-    material.emissive.setRGB(0.008, 0.018, 0.006);
+    material.emissive.setRGB(0.006, 0.010, 0.005);
     return applyWind(material, strength, topY, mode, flutter);
   };
 
@@ -1815,7 +1815,7 @@ export function buildBrutalVegetation(
       envMapIntensity: 0.30
     });
     material.color.setRGB(color[0], color[1], color[2]);
-    material.emissive.setRGB(0.005, 0.010, 0.004);
+    material.emissive.setRGB(0.004, 0.007, 0.004);
     return applyWind(material, strength, topY, "up", flutter);
   };
 
@@ -1830,11 +1830,11 @@ export function buildBrutalVegetation(
     envMapIntensity: 0.22
   }), 0.045, 1, "up", 0.010);
   grassMaterial.color.setRGB(1.02, 1.0, 0.92);
-  grassMaterial.emissive.setRGB(0.006, 0.012, 0.004);
+  grassMaterial.emissive.setRGB(0.004, 0.007, 0.004);
   const grassFarMaterial = cardMaterial(
-    grassTex, [0.64, 0.76, 0.54], 0.48, 0.05, 1);
-  const fernMaterial = cardMaterial(fernTex, [0.74, 0.88, 0.70], 0.44, 0.07, 1);
-  const fringeMaterial = cardMaterial(leafTex, [0.78, 0.90, 0.72], 0.42, 0.10, 1, "hang");
+    grassTex, [0.70, 0.78, 0.62], 0.48, 0.05, 1);
+  const fernMaterial = cardMaterial(fernTex, [0.76, 0.86, 0.72], 0.44, 0.07, 1);
+  const fringeMaterial = cardMaterial(leafTex, [0.78, 0.87, 0.72], 0.42, 0.10, 1, "hang");
   const frondMaterial = applyWind(new THREE.MeshStandardMaterial({
     side: THREE.DoubleSide,
     vertexColors: true,
@@ -1842,10 +1842,10 @@ export function buildBrutalVegetation(
     metalness: 0,
     envMapIntensity: 0.28
   }), 0.05, 1.1, "up", 0.008);
-  frondMaterial.color.setRGB(0.88, 0.98, 0.84);
-  const shrubMaterial = clusterMaterial(leafTex, [0.78, 0.88, 0.72], 0.94, 0.026, 0.85, 0.006);
-  const coffeeMaterial = clusterMaterial(coffeeTex, [0.80, 0.90, 0.76], 0.58, 0.018, 0.8, 0.005);
-  const canopyMaterial = clusterMaterial(leafTex, [0.76, 0.86, 0.70], 0.94, 0.034, 1.15, 0.012);
+  frondMaterial.color.setRGB(0.90, 0.96, 0.86);
+  const shrubMaterial = clusterMaterial(leafTex, [0.80, 0.87, 0.74], 0.94, 0.026, 0.85, 0.006);
+  const coffeeMaterial = clusterMaterial(coffeeTex, [0.82, 0.89, 0.78], 0.58, 0.018, 0.8, 0.005);
+  const canopyMaterial = clusterMaterial(leafTex, [0.78, 0.85, 0.72], 0.94, 0.034, 1.15, 0.012);
   const barkMaterial = new THREE.MeshStandardMaterial({
     ...(barkTex ? { map: barkTex } : {}),
     vertexColors: true,
@@ -1888,9 +1888,9 @@ export function buildBrutalVegetation(
   const grassGeo = grassClumpGeo(seed + 1313, bladesPerClump - 4);
   const grassGeoB = grassClumpGeo(seed + 1414, bladesPerClump + 4);
   const grassFarGeo = crossCardGeo(
-    2, 0.58, [0.52, 0.56, 0.42], [0.94, 0.98, 0.80], false, [0.42, 1]);
+    2, 0.58, [0.56, 0.58, 0.48], [0.92, 0.95, 0.82], false, [0.42, 1]);
   const grassLitterGeo = litterGeo(seed + 1515);
-  const fernGeo = crossCardGeo(2, 0.78, [0.42, 0.52, 0.38], [0.78, 0.90, 0.68]);
+  const fernGeo = crossCardGeo(2, 0.78, [0.46, 0.54, 0.42], [0.80, 0.89, 0.72]);
   const fringeGeo = crossCardGeo(2, 0.7, [0.52, 0.62, 0.46], [0.84, 0.94, 0.72], true);
   const frondGeometry = frondGeo(seed + 505);
   // Shrub: four separated leaf cluster lobes over visible stems.
@@ -1902,7 +1902,7 @@ export function buildBrutalVegetation(
     { x: -0.42, y: 0.33, z: -0.18, r: 0.40, flat: 0.72, cards: 7 },
     { x: 0.06, y: 0.52, z: -0.34, r: 0.34, flat: 0.68, cards: 4 }
   ], seed + 606, {
-    dark: [0.24, 0.36, 0.24], lit: [0.68, 0.82, 0.54],
+    dark: [0.26, 0.37, 0.27], lit: [0.68, 0.80, 0.58],
     cardScale: 0.88, stemsFrom: [0, -0.04, 0], groundBase: 0.02
   });
   // Coffee shrub: denser, darker, glossier clusters with berries in the
@@ -1913,7 +1913,7 @@ export function buildBrutalVegetation(
     { x: 0.46, y: 0.36, z: 0.10, r: 0.38, flat: 0.74, cards: 7 },
     { x: 0.05, y: 0.30, z: 0.36, r: 0.34, flat: 0.70, cards: 5 }
   ], seed + 707, {
-    dark: [0.20, 0.33, 0.23], lit: [0.58, 0.76, 0.50],
+    dark: [0.22, 0.34, 0.26], lit: [0.58, 0.74, 0.54],
     cardScale: 0.84, stemsFrom: [0, -0.04, 0], groundBase: 0.02,
     berriesPerLobe: 4
   });
@@ -1927,7 +1927,7 @@ export function buildBrutalVegetation(
     { x: 0.20, y: 0.62, z: -0.44, r: 0.44, flat: 0.74, cards: 12 },
     { x: -0.24, y: -0.16, z: 0.52, r: 0.46, flat: 0.70, cards: 10 }
   ], seed + 808, {
-    dark: [0.26, 0.38, 0.26], lit: [0.80, 0.92, 0.60],
+    dark: [0.28, 0.39, 0.29], lit: [0.78, 0.88, 0.63],
     cardScale: 0.86
   });
   const branchGeometry = branchGeo(seed + 909);

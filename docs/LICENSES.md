@@ -1,6 +1,6 @@
 # Asset and licence ledger
 
-Arca Sport 0.8.0 ships original code, authored models, original signs and
+Arca Sport 0.9.0 ships original code, authored models, original signs and
 audio synthesis, plus photographic surface textures and one sky HDRI
 under CC0 1.0 Universal. No attribution is required for CC0 material;
 sources are recorded here anyway so every shipped file can be traced.

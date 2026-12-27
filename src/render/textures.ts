@@ -1032,11 +1032,11 @@ export function buildWorldTextures(anisotropy: number): WorldTextures {
 export function buildEnvironmentTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(1024, 512);
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, "#2a5c94");
-  grad.addColorStop(0.28, "#6ea3c8");
-  grad.addColorStop(0.43, "#b9d2dc");
-  grad.addColorStop(0.49, "#eee0bc");
-  grad.addColorStop(0.51, "#d9c9a2");
+  grad.addColorStop(0, "#1e4e86");
+  grad.addColorStop(0.28, "#5d94c4");
+  grad.addColorStop(0.43, "#a9c9d8");
+  grad.addColorStop(0.49, "#f0d9a8");
+  grad.addColorStop(0.51, "#dcc49c");
   grad.addColorStop(0.545, "#55624a");
   grad.addColorStop(0.62, "#37422f");
   grad.addColorStop(0.72, "#5d5340");
@@ -1077,7 +1077,7 @@ export function buildEnvironmentTexture(): THREE.CanvasTexture {
   // Sea sheen band opposite the hills, kept muted so harbor water and
   // warehouse roofs do not blow out under IBL.
   const sea = ctx.createLinearGradient(0, 256, 0, 332);
-  sea.addColorStop(0, "rgba(74,124,140,0.42)");
+  sea.addColorStop(0, "rgba(64,118,138,0.46)");
   sea.addColorStop(1, "rgba(74,124,140,0)");
   ctx.fillStyle = sea;
   ctx.fillRect(0, 256, 1024, 76);

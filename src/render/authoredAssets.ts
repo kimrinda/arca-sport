@@ -406,7 +406,12 @@ function enhanceMaterial(
   } else if (!graded && /plaster|curtain/i.test(name)) {
     color.multiply(new THREE.Color(1.04, 0.99, 0.90));
     material.roughness = Math.max(material.roughness, 0.86);
-  } else if (/paint|sign/i.test(name) && luminance > 0.55) {
+  } else if (!graded && /paint|sign/i.test(name) && luminance > 0.55) {
+    // Guarded like every other grade branch. This branch used to
+    // reapply on the gradeOf clone in buildMergedPartsSteps, so
+    // Paint trim and shutters baked at 0.88 squared, 0.77, on top
+    // of their vertex tint and the photographic paint map. That
+    // double darkening was part of the dark dollhouse facade read.
     color.multiplyScalar(0.88);
   } else if (!graded && /concrete|stone/i.test(name)) {
     color.multiply(new THREE.Color(0.95, 0.94, 0.91));
@@ -635,11 +640,20 @@ function enhanceMaterial(
       `${material.defines?.USE_AUTHORED_ORIGIN !== undefined ? "-origin" : ""}`;
   }
   if (/glass/i.test(name)) {
+    // Distance window read. The authored glass is a dark blue grey
+    // at 0.48 alpha over a curtain or dark backing, so at chase
+    // distance windows collapsed into the facade value and the
+    // houses read as blank dollhouse walls. Lift the diffuse
+    // toward a sky reflection register and raise alpha so the
+    // pane holds a pale blue value against plaster and siding,
+    // while the curtain and warm backing still show through.
+    // Guarded: the merged bake reads this color once per prim.
+    if (!graded) color.setRGB(0.30, 0.42, 0.50);
     material.transparent = true;
-    material.opacity = Math.min(material.opacity || 0.66, 0.68);
+    material.opacity = 0.58;
     material.depthWrite = false;
-    material.roughness = Math.min(material.roughness, 0.18);
-    material.envMapIntensity = 1.0;
+    material.roughness = Math.min(material.roughness, 0.12);
+    material.envMapIntensity = 1.35;
   }
   material.needsUpdate = true;
 }
@@ -756,10 +770,13 @@ const mergedCache = new WeakMap<THREE.Group, MergedTemplate>();
 // for map detail nobody can resolve was pure overhead. LOD0 keeps
 // every map for the near read.
 const DETAIL_FLAT_TINTS: Record<string, [number, number, number]> = {
-  Curtain: [0.72, 0.66, 0.55],
-  DoorPaint: [0.30, 0.42, 0.44],
+  // Map average stand-ins, lifted with the building facade grade
+  // below so the LOD1 and props flat read matches the LOD0 map
+  // read instead of stepping darker at the swap ring.
+  Curtain: [0.78, 0.71, 0.59],
+  DoorPaint: [0.34, 0.46, 0.48],
   TimberVert: [0.42, 0.32, 0.22],
-  Burlap: [0.62, 0.52, 0.38],
+  Burlap: [0.68, 0.57, 0.42],
   Sign: [0.36, 0.28, 0.20],
   LampGlow: [1.0, 0.78, 0.48],
   Bark: [0.34, 0.26, 0.19],
@@ -773,7 +790,7 @@ const DETAIL_FLAT_TINTS: Record<string, [number, number, number]> = {
   BarkPalmLod1: [0.42, 0.36, 0.27],
   // Facade vine at LOD1 range reads as a green value patch; the
   // photographic leaf map on it was one draw per building cell.
-  Foliage: [0.34, 0.42, 0.26]
+  Foliage: [0.38, 0.47, 0.29]
 };
 
 function detailFlatApplies(materialName: string, templateName: string): boolean {
@@ -814,6 +831,116 @@ function primMergeKey(material: THREE.Material, templateName = ""): string {
       `${material.side}`;
   }
   return `flat:${material.side}`;
+}
+
+/** Per placement building grade baked into vertex color at merge.
+ *
+ *  Root cause of the dark dollhouse and orange roof repeat read:
+ *  every building material ships a white baseColorFactor, the
+ *  photographic KTX2 map carries the surface, and the authored
+ *  vertex tint carries the hue. The material color grades in
+ *  enhanceMaterial therefore barely move a facade, while the
+ *  vertex tints stack several darkening terms before lighting:
+ *  siding walls bake at 0.68 of their tint in the kit, plaster
+ *  tints sit at 0.81 to 0.89, warehouse corrugated tints at 0.63
+ *  to 0.81, ground AO reaches 0.66 at the plinth, and the world
+ *  placement tint is near white. Roof hue comes from two tile
+ *  color maps and near identical terracotta tints, so a street of
+ *  houses repeats one orange register.
+ *
+ *  This grade counter lifts each facade class by the amount its
+ *  stack lost, mutes roof red toward weathered brown and grey,
+ *  and varies roof and facade value per placement from a hash of
+ *  the placement position. The hash is stable across LOD0, LOD1
+ *  and wave rebuilds because the placement matrix does not move,
+ *  so the swap ring keeps the same house colors. Cost is merge
+ *  time arithmetic only: no new draws, triangles, materials or
+ *  textures, and the KTX2 facade pack is untouched. */
+interface BuildingPrimGrade {
+  base: [number, number, number];
+  /** Roof register for MetalRoof prims, blended in by normal Y so
+   *  warehouse corrugated walls lift as facade while the same
+   *  prim roof slopes take the roof variation. Null otherwise. */
+  roof: [number, number, number] | null;
+  contact: boolean;
+}
+
+function placementHash(x: number, z: number, salt: number): number {
+  let h = Math.imul(Math.round(x * 2), 374761393) ^
+    Math.imul(Math.round(z * 2), 668265263) ^
+    Math.imul(salt, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function buildingPrimGrade(prim: SourcePrim): BuildingPrimGrade | null {
+  if (!prim.templateName.startsWith("building-")) return null;
+  const e = prim.matrix.elements;
+  const h1 = placementHash(e[12], e[14], 11);
+  const h2 = placementHash(e[12], e[14], 47);
+  const facadeValue = 0.97 + h1 * 0.07;
+  // Roof register: mute the red channel, lift blue, then spread
+  // value and hue per house so neighbours stop matching. Value
+  // spans about 0.88 to 1.08 and hue swings browner to greyer.
+  const roofValue = 0.88 + h1 * 0.20;
+  const roof: [number, number, number] = [
+    0.94 * roofValue * (0.96 + h2 * 0.10),
+    0.99 * roofValue,
+    1.05 * roofValue * (1.06 - h2 * 0.12)
+  ];
+  switch (prim.material.name) {
+    case "RoofTile":
+      return { base: roof, roof: null, contact: false };
+    case "MetalRoof":
+      return {
+        base: [1.14 * facadeValue, 1.17 * facadeValue, 1.18 * facadeValue],
+        roof: [roof[0] * 1.04, roof[1] * 1.01, roof[2] * 0.98],
+        contact: true
+      };
+    case "Plaster":
+      return {
+        base: [1.16 * facadeValue, 1.15 * facadeValue, 1.12 * facadeValue],
+        roof: null, contact: true
+      };
+    case "TimberSiding":
+      return {
+        base: [1.24 * facadeValue, 1.22 * facadeValue, 1.18 * facadeValue],
+        roof: null, contact: true
+      };
+    case "Timber":
+      // Beams, posts and fascia share this prim with siding walls,
+      // so the lift stays moderate: dark beam tints stay dark,
+      // the 0.68 siding stack recovers most of its loss.
+      return {
+        base: [1.14 * facadeValue, 1.13 * facadeValue, 1.10 * facadeValue],
+        roof: null, contact: true
+      };
+    case "Paint":
+      return {
+        base: [1.06 * facadeValue, 1.06 * facadeValue, 1.05 * facadeValue],
+        roof: null, contact: true
+      };
+    case "Stone":
+      return {
+        base: [1.12, 1.11, 1.08], roof: null, contact: true
+      };
+    case "Concrete":
+      return { base: [1.10, 1.10, 1.08], roof: null, contact: true };
+    case "Brick":
+      return { base: [1.06, 1.09, 1.12], roof: null, contact: true };
+    case "DoorPaint":
+      return { base: [1.08, 1.08, 1.06], roof: null, contact: true };
+    case "Curtain":
+      return { base: [1.14, 1.10, 1.02], roof: null, contact: false };
+    case "Burlap":
+      return { base: [1.08, 1.07, 1.04], roof: null, contact: true };
+    case "Metal":
+      return { base: [1.10, 1.11, 1.12], roof: null, contact: true };
+    case "Foliage":
+      return { base: [1.04, 1.09, 1.01], roof: null, contact: true };
+    default:
+      return null;
+  }
 }
 
 /** Manual merge of position, normal, uv and color with the graded
@@ -917,6 +1044,7 @@ function* mergePrimsSteps(
     const baked = bakeColor(prim);
     const tint = prim.colorMul
       ? baked.clone().multiply(prim.colorMul) : baked;
+    const grade = positionOnly ? null : buildingPrimGrade(prim);
     const e = prim.matrix.elements;
     normalMatrix.getNormalMatrix(prim.matrix);
     const ne = normalMatrix.elements;
@@ -975,9 +1103,34 @@ function* mergePrimsSteps(
         }
         uvs[v * 2] = uvArr ? uvArr[i * uvItem] * uvScale : 0;
         uvs[v * 2 + 1] = uvArr ? uvArr[i * uvItem + 1] * uvScale : 0;
-        colors[v * 3] = (colArr ? colArr[i * colItem] * colScale : 1) * tint.r;
-        colors[v * 3 + 1] = (colArr ? colArr[i * colItem + 1] * colScale : 1) * tint.g;
-        colors[v * 3 + 2] = (colArr ? colArr[i * colItem + 2] * colScale : 1) * tint.b;
+        let gradeR = 1;
+        let gradeG = 1;
+        let gradeB = 1;
+        if (grade) {
+          // Contact band: mild extra grounding shade in the first
+          // 0.9 m, on top of the authored ground AO and the world
+          // grounding discs. Saturates low so LOD1 walls without
+          // band splits interpolate to nearly the same values.
+          let contact = 1;
+          if (grade.contact) {
+            const ct = Math.min(1, Math.max(0, (py - 0.05) / 0.85));
+            contact = 0.88 + 0.12 * ct * ct * (3 - 2 * ct);
+          }
+          gradeR = grade.base[0] * contact;
+          gradeG = grade.base[1] * contact;
+          gradeB = grade.base[2] * contact;
+          if (grade.roof) {
+            const ny = norArr ? norArr[i * norItem + 1] * norScale : 1;
+            const bt = Math.min(1, Math.max(0, (ny - 0.35) / 0.20));
+            const blend = bt * bt * (3 - 2 * bt);
+            gradeR += (grade.roof[0] - gradeR) * blend;
+            gradeG += (grade.roof[1] - gradeG) * blend;
+            gradeB += (grade.roof[2] - gradeB) * blend;
+          }
+        }
+        colors[v * 3] = (colArr ? colArr[i * colItem] * colScale : 1) * tint.r * gradeR;
+        colors[v * 3 + 1] = (colArr ? colArr[i * colItem + 1] * colScale : 1) * tint.g * gradeG;
+        colors[v * 3 + 2] = (colArr ? colArr[i * colItem + 2] * colScale : 1) * tint.b * gradeB;
       }
       if ((o & 16383) === 16383) yield;
     }
@@ -1110,7 +1263,11 @@ function* buildMergedPartsSteps(
       if (key.startsWith("flat:")) {
         material.roughness = Math.max(material.roughness, 0.86);
         material.metalness = 0;
-        material.envMapIntensity = 0.5;
+        // Match the facade sky bounce register. At 0.5 the flat
+        // detail bucket (LOD1 curtain, door, burlap, foliage and
+        // props detail) stepped visibly darker than the mapped
+        // LOD0 surfaces around it at the swap ring.
+        material.envMapIntensity = 0.72;
         // Flat means vertex color only. A detail flat representative
         // (Foliage, Burlap, distance bark) must not drag its map onto
         // every other prim that folded into the bucket.

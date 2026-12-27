@@ -102,7 +102,7 @@ export class WindField {
     return this.currentTime;
   }
 
-  /** Global gust envelope at the last update, roughly 0.4 to 1.4. */
+  /** Global gust envelope at the last update, roughly 0.36 to 1.5. */
   get gust(): number {
     return this.currentGust;
   }
@@ -122,10 +122,10 @@ export class WindField {
 
   /** Pure global gust envelope at time t. */
   gustEnvelopeAt(t: number): number {
-    const swing = 0.30 * Math.sin(t * 0.37 + 1.3)
-      + 0.18 * Math.sin(t * 0.113)
-      + 0.10 * Math.sin(t * 0.91 + 4.0);
-    return clamp(0.88 + swing * this.gustStrength, 0.38, 1.42);
+    const swing = 0.34 * Math.sin(t * 0.37 + 1.3)
+      + 0.20 * Math.sin(t * 0.113)
+      + 0.11 * Math.sin(t * 0.91 + 4.0);
+    return clamp(0.92 + swing * this.gustStrength, 0.36, 1.50);
   }
 
   /**
@@ -156,7 +156,7 @@ export class WindField {
     const wave = Math.sin(front) * 0.55
       + Math.sin(front * 2.17 + crossPhase * 1.7) * 0.28
       + Math.sin(crossPhase * 3.1 - t * 0.53) * 0.17;
-    const gust = clamp(this.gustEnvelopeAt(t) * (0.78 + 0.42 * wave), 0.08, 1.9);
+    const gust = clamp(this.gustEnvelopeAt(t) * (0.74 + 0.50 * wave), 0.08, 1.9);
     const speed = this.baseSpeed * gust;
     // Small crosswind turbulence so particles do not ride rails. The
     // shader bend uses the same cross term family for its side sway.
@@ -202,14 +202,14 @@ float windGustAt(vec2 worldXZ) {
   float wave = sin(front) * 0.55
     + sin(front * 2.17 + crossPhase * 1.7) * 0.28
     + sin(crossPhase * 3.1 - uWindTime * 0.53) * 0.17;
-  return clamp(uWindGust * (0.78 + 0.42 * wave), 0.08, 1.9);
+  return clamp(uWindGust * (0.74 + 0.50 * wave), 0.08, 1.9);
 }
 `;
 
 /**
  * Cloud shadow factor for fragment shaders, to include after
  * WIND_GUST_GLSL. Returns a light multiplier near 1 in clear sky and
- * down to about 0.80 under a passing cloud band. The pattern is
+ * down to about 0.75 under a passing cloud band. The pattern is
  * anchored to the same traveling frame as the gust fronts: it slides
  * toward uWindDir at the front speed, so a shadow band and the gust
  * that bends the grass arrive together. Scale is broad, cells around
@@ -229,10 +229,11 @@ float windNoise(vec2 p) {
 }
 float cloudShadowFactor(vec2 worldXZ) {
   vec2 p = (worldXZ - uWindDir * (uWindTime * 7.6)) * 0.0045;
-  float cover = windNoise(p) * 0.62
-    + windNoise(p * 2.3 + 17.3) * 0.38;
-  float band = smoothstep(0.58, 0.82, cover);
-  return mix(1.0, 0.80, band);
+  float cover = windNoise(p) * 0.58
+    + windNoise(p * 2.3 + 17.3) * 0.30
+    + windNoise(p * 5.1 + vec2(43.7, 9.2)) * 0.12;
+  float band = smoothstep(0.53, 0.79, cover);
+  return mix(1.0, 0.75, band);
 }
 `;
 
@@ -300,8 +301,8 @@ export function windSwayChunk(options: WindSwayOptions = {}): string {
     float windWeight = pow(${weightExpr}, ${fmt(power)});
     float windGust = windGustAt(windOrigin);
     float windPhase = dot(windOrigin, vec2(0.37, 0.53));
-    float windBend = windGust * 0.72 - 0.30
-      + sin(uWindTime * 1.35 + windPhase) * 0.28 * windGust
+    float windBend = windGust * 0.80 - 0.34
+      + sin(uWindTime * 1.35 + windPhase) * 0.30 * windGust
       + sin(uWindTime * 2.9 + windPhase * 1.7) * 0.10 * windGust;
     vec2 windPerp = vec2(-uWindDir.y, uWindDir.x);
     vec2 windOffset = (uWindDir * windBend
@@ -394,7 +395,7 @@ export function applyWindSway<T extends THREE.Material>(
  * varying, and multiplies diffuse by cloudShadowFactor after
  * color_fragment, so vertex colour and map stay intact and only the
  * light level moves. Strength scales the darkening: 1 is the full
- * band down to 0.80, 0.5 halves it. Apply to terrain and road
+ * band down to 0.75, 0.5 halves it. Apply to terrain and road
  * materials, not to foliage cards, which already carry baked shade.
  */
 export function applyCloudShadow<T extends THREE.Material>(
@@ -585,9 +586,9 @@ function birdGeometry(count: number): THREE.BufferGeometry {
   ];
   const positions = new Float32Array(tris.length * 9);
   const colors = new Float32Array(tris.length * 9);
-  const body: [number, number, number] = [0.16, 0.19, 0.24];
-  const wing: [number, number, number] = [0.24, 0.28, 0.34];
-  const tip: [number, number, number] = [0.42, 0.46, 0.50];
+  const body: [number, number, number] = [0.20, 0.24, 0.30];
+  const wing: [number, number, number] = [0.30, 0.35, 0.42];
+  const tip: [number, number, number] = [0.52, 0.56, 0.60];
   tris.forEach((tri, ti) => {
     tri.forEach((p, vi) => {
       const o = ti * 9 + vi * 3;
@@ -643,32 +644,44 @@ export function createAmbientWindLife(
   const leafScale = new Float32Array(leafCap);
   const leafLife = new Float32Array(leafCap);
   let leavesSeeded = false;
+  // Spawn centre bias, refreshed in update from focus travel: leaves
+  // seed ahead of the car and upwind, then drift through the frame.
+  // The old field seeded a 55 m disc centred on the car at up to
+  // 14 m up, so at speed most of the cap sat behind the camera or
+  // above the chase frame and the road ahead read empty.
+  let spawnBiasX = 0;
+  let spawnBiasZ = 0;
 
   const respawnLeaf = (i: number, focus: THREE.Vector3, initial: boolean): void => {
     const angle = rng() * Math.PI * 2;
-    const radius = 6 + Math.sqrt(rng()) * 49;
+    const radius = 4 + Math.sqrt(rng()) * 38;
     const o = i * 3;
-    leafPos[o] = focus.x + Math.cos(angle) * radius;
-    leafPos[o + 2] = focus.z + Math.sin(angle) * radius;
+    leafPos[o] = focus.x + spawnBiasX + Math.cos(angle) * radius;
+    leafPos[o + 2] = focus.z + spawnBiasZ + Math.sin(angle) * radius;
     const ground = heightAt ? heightAt(leafPos[o], leafPos[o + 2]) : focus.y;
     leafPos[o + 1] = Math.max(ground, focus.y - 4)
-      + (initial ? 0.6 + rng() * 11 : 5 + rng() * 9);
+      + (initial ? 0.5 + rng() * 8.5 : 3.2 + rng() * 7.3);
     leafVel[o] = 0;
     leafVel[o + 1] = -0.4;
     leafVel[o + 2] = 0;
-    leafLife[i] = 9 + rng() * 10;
+    leafLife[i] = 8 + rng() * 9;
   };
 
   if (leafCap > 0) {
     const tex = leafTexture();
-    const geo = new THREE.PlaneGeometry(0.16, 0.21);
+    const geo = new THREE.PlaneGeometry(0.19, 0.25);
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
-      alphaTest: 0.42,
+      // Lower cutout plus alpha to coverage: at 0.42 the mip chain
+      // ate the leaf shape past about 25 m, so the far half of the
+      // field silently vanished instead of reading as drift.
+      alphaTest: 0.30,
+      alphaToCoverage: true,
       side: THREE.DoubleSide,
       roughness: 0.95,
       metalness: 0,
-      envMapIntensity: 0.25
+      envMapIntensity: 0.4,
+      emissive: new THREE.Color(0.035, 0.05, 0.014)
     });
     leafMesh = new THREE.InstancedMesh(geo, mat, leafCap);
     leafMesh.name = "WindLeaves";
@@ -683,9 +696,9 @@ export function createAmbientWindLife(
       // tint, so instanceColor never needs a per frame upload.
       const t = rng();
       tmpColor.setRGB(
-        0.75 + t * 0.55,
-        0.95 - t * 0.25,
-        0.55 - t * 0.30
+        0.85 + t * 0.55,
+        1.02 - t * 0.28,
+        0.58 - t * 0.30
       );
       leafMesh.setColorAt(i, tmpColor);
     }
@@ -698,12 +711,20 @@ export function createAmbientWindLife(
   let birdMesh: THREE.InstancedMesh | null = null;
   const birdSlot = new Float32Array(birdCap * 2);
   const birdScale = new Float32Array(birdCap);
+  const birdFlock = new Uint8Array(birdCap);
+  // Flock membership is a block split, not i percent 2: the old
+  // interleave paired flock parity with slot side parity, so each
+  // flock was one single file diagonal instead of a V.
+  const flockSplit = Math.ceil(birdCap / 2);
   for (let i = 0; i < birdCap; i++) {
-    const row = Math.ceil(i / 2);
-    const side = i % 2 === 0 ? 1 : -1;
+    const flock = i < flockSplit ? 0 : 1;
+    const j = flock === 0 ? i : i - flockSplit;
+    const row = Math.ceil(j / 2);
+    const side = j % 2 === 0 ? 1 : -1;
+    birdFlock[i] = flock;
     birdSlot[i * 2] = side * row * 3.4;
     birdSlot[i * 2 + 1] = -row * 2.6;
-    birdScale[i] = 1.5 + rng() * 0.9;
+    birdScale[i] = 1.15 + rng() * 0.6;
   }
   if (birdCap > 0) {
     const geo = birdGeometry(birdCap);
@@ -712,7 +733,7 @@ export function createAmbientWindLife(
       side: THREE.DoubleSide,
       roughness: 0.9,
       metalness: 0,
-      envMapIntensity: 0.3
+      envMapIntensity: 0.45
     });
     const previousCompile: ShaderHook = mat.onBeforeCompile;
     mat.onBeforeCompile = (shader, renderer) => {
@@ -756,10 +777,10 @@ export function createAmbientWindLife(
     geo.setAttribute("position", attr);
     const mat = new THREE.PointsMaterial({
       map: tex,
-      size: 0.14,
+      size: 0.11,
       sizeAttenuation: true,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.40,
       depthWrite: false,
       color: 0xfff2d8
     });
@@ -780,6 +801,10 @@ export function createAmbientWindLife(
 
   let lastElapsed: number | null = null;
   let densityScale = 1;
+  let prevFocusX: number | null = null;
+  let prevFocusZ: number | null = null;
+  let focusVelX = 0;
+  let focusVelZ = 0;
 
   group.stats = {
     leaves: leafCap,
@@ -807,6 +832,19 @@ export function createAmbientWindLife(
         : clamp(elapsed - lastElapsed, 0, 0.05);
     lastElapsed = elapsed;
     const t = elapsed;
+    // Smoothed focus travel for leaf seeding. Teleports and respawns
+    // clamp out through the speed cap instead of flinging the field.
+    if (prevFocusX !== null && prevFocusZ !== null && dt > 0) {
+      const blendV = 1 - Math.exp(-dt * 2.2);
+      focusVelX += (clamp((focus.x - prevFocusX) / dt, -45, 45) - focusVelX) * blendV;
+      focusVelZ += (clamp((focus.z - prevFocusZ) / dt, -45, 45) - focusVelZ) * blendV;
+    }
+    prevFocusX = focus.x;
+    prevFocusZ = focus.z;
+    const biasLen = Math.hypot(focusVelX, focusVelZ) * 0.9;
+    const biasScale = biasLen > 26 ? 26 / biasLen : 0.9;
+    spawnBiasX = focusVelX * biasScale - field.direction.x * 10;
+    spawnBiasZ = focusVelZ * biasScale - field.direction.y * 10;
 
     if (leafMesh) {
       if (!leavesSeeded) {
@@ -819,10 +857,10 @@ export function createAmbientWindLife(
         const o = i * 3;
         const seed = leafSeed[i];
         field.sample(leafPos[o], leafPos[o + 2], t, sampleOut);
-        const fall = 0.55 + (seed % 1) * 0.4;
-        const targetX = sampleOut.x * 0.55 + Math.sin(t * 2.1 + seed) * 0.35;
-        const targetY = -fall + Math.sin(t * 3.0 + seed * 2.0) * 0.28;
-        const targetZ = sampleOut.z * 0.55 + Math.cos(t * 1.7 + seed * 1.3) * 0.35;
+        const fall = 0.45 + (seed % 1) * 0.35;
+        const targetX = sampleOut.x * 0.68 + Math.sin(t * 2.1 + seed) * 0.42;
+        const targetY = -fall + Math.sin(t * 3.0 + seed * 2.0) * 0.34;
+        const targetZ = sampleOut.z * 0.68 + Math.cos(t * 1.7 + seed * 1.3) * 0.42;
         leafVel[o] += (targetX - leafVel[o]) * blend;
         leafVel[o + 1] += (targetY - leafVel[o + 1]) * blend;
         leafVel[o + 2] += (targetZ - leafVel[o + 2]) * blend;
@@ -833,7 +871,7 @@ export function createAmbientWindLife(
         const dx = leafPos[o] - focus.x;
         const dz = leafPos[o + 2] - focus.z;
         const ground = heightAt ? heightAt(leafPos[o], leafPos[o + 2]) : focus.y - 6;
-        if (leafLife[i] <= 0 || dx * dx + dz * dz > 75 * 75
+        if (leafLife[i] <= 0 || dx * dx + dz * dz > 68 * 68
           || leafPos[o + 1] < ground + 0.06) {
           respawnLeaf(i, focus, false);
         }
@@ -855,9 +893,9 @@ export function createAmbientWindLife(
     if (birdMesh) {
       const active = birdMesh.count;
       for (let i = 0; i < active; i++) {
-        const flock = i % 2;
-        const theta = t * (flock === 0 ? 0.045 : -0.038) + flock * 2.4;
-        const radius = flock === 0 ? 125 : 155;
+        const flock = birdFlock[i];
+        const theta = t * (flock === 0 ? 0.058 : -0.049) + flock * 2.4;
+        const radius = flock === 0 ? 96 : 122;
         const cx = focus.x + Math.cos(theta) * radius;
         const cz = focus.z + Math.sin(theta) * radius;
         const headingX = flock === 0 ? -Math.sin(theta) : Math.sin(theta);
@@ -868,13 +906,13 @@ export function createAmbientWindLife(
         const slotBack = birdSlot[i * 2 + 1];
         tmpPos.set(
           cx + sideX * slotSide + headingX * slotBack,
-          focus.y + 48 + flock * 14 + Math.sin(t * 0.6 + i * 1.7) * 2.2,
+          focus.y + 34 + flock * 13 + Math.sin(t * 0.6 + i * 1.7) * 2.6,
           cz + sideZ * slotSide + headingZ * slotBack
         );
         tmpEuler.set(
           Math.sin(t * 0.8 + i) * 0.05,
           Math.atan2(headingX, headingZ),
-          (flock === 0 ? 1 : -1) * 0.32
+          (flock === 0 ? 1 : -1) * (0.30 + Math.sin(t * 0.5 + i * 1.3) * 0.07)
         );
         tmpQuat.setFromEuler(tmpEuler);
         const s = birdScale[i];
@@ -889,9 +927,9 @@ export function createAmbientWindLife(
       if (!motesSeeded) {
         for (let i = 0; i < moteCap; i++) {
           const o = i * 3;
-          motePositions[o] = focus.x + (rng() * 2 - 1) * 38;
-          motePositions[o + 1] = focus.y + 0.3 + rng() * 7.2;
-          motePositions[o + 2] = focus.z + (rng() * 2 - 1) * 38;
+          motePositions[o] = focus.x + (rng() * 2 - 1) * 30;
+          motePositions[o + 1] = focus.y + 0.3 + rng() * 5.2;
+          motePositions[o + 2] = focus.z + (rng() * 2 - 1) * 30;
         }
         motesSeeded = true;
       }
@@ -900,15 +938,15 @@ export function createAmbientWindLife(
         const o = i * 3;
         const seed = moteSeed[i];
         field.sample(motePositions[o], motePositions[o + 2], t, sampleOut);
-        motePositions[o] += (sampleOut.x * 0.30
+        motePositions[o] += (sampleOut.x * 0.36
           + Math.sin(t * 0.9 + seed) * 0.12) * dt;
         motePositions[o + 1] += Math.sin(t * 0.7 + seed * 2.0) * 0.10 * dt;
-        motePositions[o + 2] += (sampleOut.z * 0.30
+        motePositions[o + 2] += (sampleOut.z * 0.36
           + Math.cos(t * 0.8 + seed * 1.4) * 0.12) * dt;
-        motePositions[o] = wrapAxis(motePositions[o], focus.x, 38);
-        motePositions[o + 2] = wrapAxis(motePositions[o + 2], focus.z, 38);
-        if (motePositions[o + 1] < focus.y + 0.2) motePositions[o + 1] = focus.y + 7.5;
-        if (motePositions[o + 1] > focus.y + 7.8) motePositions[o + 1] = focus.y + 0.3;
+        motePositions[o] = wrapAxis(motePositions[o], focus.x, 30);
+        motePositions[o + 2] = wrapAxis(motePositions[o + 2], focus.z, 30);
+        if (motePositions[o + 1] < focus.y + 0.2) motePositions[o + 1] = focus.y + 5.5;
+        if (motePositions[o + 1] > focus.y + 5.8) motePositions[o + 1] = focus.y + 0.3;
       }
       motePoints.geometry.attributes.position.needsUpdate = true;
     }
