@@ -1408,7 +1408,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
       const roadY = st.y - st.bank * side * Math.min(d, 8);
       const groundY = terrainHeight(x, z);
       if (d < 9) return clamp(groundY + 0.05, roadY - 0.42, roadY - 0.10);
-      if (d < 11) return clamp(groundY + 0.05, roadY - 0.85, roadY + 0.55);
+      if (d < 11) return clamp(groundY + 0.05, roadY - 0.85, roadY + 0.22);
       return groundY + 0.05;
     };
     const grid: CorridorPoint[][] = stations.map((st) => {

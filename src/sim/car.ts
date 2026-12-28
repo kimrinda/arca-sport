@@ -114,6 +114,11 @@ export interface CarState {
    * rear left, rear right. */
   wheelGround: [number, number, number, number];
   handbrakeLock: number;
+  /** Brake disc heat per wheel, front left, front right, rear left,
+   * rear right. 0 cold, 1 glowing and smoking. Built by braking
+   * energy, cooled by airflow, so sustained downhill braking cooks
+   * the fronts first and a stopped hot car keeps smoking. */
+  brakeHeat: [number, number, number, number];
   reverseTimer: number;
   prevNitro: boolean;
   suspension: [number, number, number, number];
@@ -208,6 +213,7 @@ export function createCarState(specOrId?: CarSpec | CarId | string): CarState {
     groundRoll: 0,
     wheelGround: [pose.y, pose.y, pose.y, pose.y],
     handbrakeLock: 0,
+    brakeHeat: [0, 0, 0, 0],
     reverseTimer: 0,
     prevNitro: false,
     suspension: [0, 0, 0, 0]
@@ -218,7 +224,8 @@ export function cloneCarState(state: CarState): CarState {
   return {
     ...state,
     suspension: [...state.suspension] as CarState["suspension"],
-    wheelGround: [...state.wheelGround] as CarState["wheelGround"]
+    wheelGround: [...state.wheelGround] as CarState["wheelGround"],
+    brakeHeat: [...(state.brakeHeat ?? [0, 0, 0, 0])] as CarState["brakeHeat"]
   };
 }
 
@@ -365,6 +372,7 @@ export function resetCarToStation(
   state.wheelSlip = 0;
   state.frontDriveShare = spec.driveFrontShare;
   state.handbrakeLock = 0;
+  state.brakeHeat = [0, 0, 0, 0];
   state.reverseTimer = 0;
   const query = queryTrack(state.x, state.z, -1);
   state.station = query.station;
@@ -1204,10 +1212,10 @@ export function stepCar(
   // car reach corridorHalf plus half its length, about 9.7 m at
   // the hairpin, where the berm and cliff toe are already metres
   // above road height. That is the buried body in the screenshot.
-  // The 0.18 m margin covers hairpin curvature moving a corner
+  // The 0.34 m margin covers hairpin curvature moving a corner
   // station off the centre sample.
   const bodyExtent = bodyLateralExtent(spec, state.yaw, afterQuery.sample.heading);
-  const limit = Math.max(2.6, afterQuery.sample.corridorHalf - bodyExtent - 0.18);
+  const limit = Math.max(2.6, afterQuery.sample.corridorHalf - bodyExtent - 0.34);
   const wallSign = Math.sign(lateral) || 1;
   const outwardSpeed =
     (state.vx * afterQuery.sample.nx + state.vz * afterQuery.sample.nz) * wallSign;
@@ -1298,6 +1306,26 @@ export function stepCar(
     state.suspension[i] = lerp(state.suspension[i], target, 1 - Math.exp(-stepDt * 16));
   }
 
+  // Brake heat: energy in from pedal, speed and axle bias, airflow
+  // cooling out. Fronts cook first under the bias, handbrake cooks
+  // the rears, and heat lingers after stopping so discs keep
+  // glowing and smoking at a standstill, then fade.
+  if (!state.brakeHeat) state.brakeHeat = [0, 0, 0, 0];
+  const brakeEnergy = state.brakePedal * clamp(speed / 34, 0, 1.25);
+  const heatShare = [
+    state.brakeBias * 0.5, state.brakeBias * 0.5,
+    (1 - state.brakeBias) * 0.5 + state.handbrakeLock * 0.30,
+    (1 - state.brakeBias) * 0.5 + state.handbrakeLock * 0.30
+  ];
+  const cooling = 0.010 + clamp(speed / 55, 0, 1) * 0.045;
+  for (let i = 0; i < 4; i++) {
+    const heatIn = brakeEnergy * heatShare[i] * 0.62
+      + (i >= 2 ? state.handbrakeLock * clamp(speed / 26, 0, 1) * 0.10 : 0);
+    state.brakeHeat[i] = clamp(
+      state.brakeHeat[i] + (heatIn - cooling * state.brakeHeat[i]) * stepDt,
+      0, 1);
+  }
+
   // Engine speed follows the gear and road speed, with theatre where a
   // real engine has its own life: clutch flare on launch, wheelspin and
   // slide flare under power, a fast drop through an upshift, a blip on
@@ -1358,6 +1386,7 @@ export function interpolateCar(a: CarState, b: CarState, alpha: number): CarStat
   for (let i = 0; i < 4; i++) {
     out.suspension[i] = lerp(a.suspension[i], b.suspension[i], alpha);
     out.wheelGround[i] = lerp(a.wheelGround[i], b.wheelGround[i], alpha);
+    out.brakeHeat[i] = lerp(a.brakeHeat?.[i] ?? 0, b.brakeHeat?.[i] ?? 0, alpha);
   }
   return out;
 }

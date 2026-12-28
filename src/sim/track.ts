@@ -271,12 +271,26 @@ export function queryTrack(x: number, z: number, hintIndex = 0): TrackQuery {
   const lateral = dx * sample.nx + dz * sample.nz;
   const station = ((sample.s + along) % TRACK_LENGTH + TRACK_LENGTH) % TRACK_LENGTH;
   const fraction = station / TRACK_LENGTH;
+  // Interpolate height and bank between spline samples. Samples sit
+  // 1.34 m apart, so returning the nearest sample height made the
+  // road a staircase: on an 18 percent grade each boundary jumped
+  // the contact patches about 0.25 m in one step, which read as the
+  // tyres sinking, freeing, sinking again with extreme judder on
+  // visually flat asphalt. The fitted road plane can only be as
+  // smooth as the heights fed into it.
+  const spacing = TRACK_LENGTH / count;
+  const neighbour = TRACK_SAMPLES[wrapIndex(
+    bestIndex + (along >= 0 ? 1 : -1), count)];
+  const blend = Math.min(1, Math.abs(along) / spacing);
+  const interpY = sample.y + (neighbour.y - sample.y) * blend;
+  const interpBank = sample.bank + (neighbour.bank - sample.bank) * blend;
+  const shoulderDrop = Math.max(0, Math.abs(lateral) - ROAD_HALF_WIDTH) * 0.035;
   return {
     sample,
     index: bestIndex,
     station,
     lateral,
-    height: heightOnTrack(sample, lateral),
+    height: interpY - interpBank * lateral + 0.04 - shoulderDrop,
     surface: surfaceAtFraction(fraction, lateral),
     distance: Math.sqrt(bestDistanceSq)
   };

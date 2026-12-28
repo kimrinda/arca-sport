@@ -551,24 +551,24 @@ BODY_KEYS = [
     (-2.36, 0.862, 0.938, 0.928, 0.575, 0.928, 0.932, 0.940, 0.872, 0.638, 0.436, 0.312, 0.290),
     (-2.30, 0.900, 0.962, 0.954, 0.592, 0.954, 0.958, 0.964, 0.904, 0.656, 0.446, 0.304, 0.262),
     (-2.12, 0.932, 0.954, 0.946, 0.610, 0.946, 0.956, 0.970, 0.920, 0.656, 0.416, 0.264, 0.198),
-    (-1.90, 0.950, 0.942, 0.934, 0.600, 0.935, 0.950, 0.970, 0.922, 0.635, 0.375, 0.228, 0.155),
-    (-1.70, 0.960, 0.928, 0.918, 0.580, 0.922, 0.944, 0.970, 0.920, 0.615, 0.355, 0.208, 0.140),
+    (-1.90, 0.950, 0.942, 0.934, 0.600, 0.935, 0.950, 0.970, 0.938, 0.635, 0.375, 0.228, 0.155),
+    (-1.70, 0.960, 0.928, 0.918, 0.580, 0.922, 0.944, 0.970, 0.940, 0.615, 0.355, 0.208, 0.140),
     (-1.55, 0.966, 0.855, 0.845, 0.560, 0.842, 0.910, 0.965, 0.917, 0.605, 0.345, 0.198, 0.135),
     (-1.40, 0.966, 0.625, 0.615, 0.540, 0.620, 0.820, 0.968, 0.914, 0.595, 0.335, 0.193, 0.130),
     (-1.15, 0.970, 0.535, 0.530, 0.540, 0.538, 0.760, 0.948, 0.904, 0.590, 0.330, 0.188, 0.130),
     (-0.85, 0.950, 0.512, 0.512, 0.540, 0.528, 0.752, 0.928, 0.897, 0.592, 0.330, 0.188, 0.130),
-    (-0.45, 0.938, 0.498, 0.498, 0.540, 0.515, 0.740, 0.915, 0.887, 0.588, 0.325, 0.186, 0.130),
-    ( 0.00, 0.934, 0.492, 0.492, 0.540, 0.508, 0.734, 0.908, 0.880, 0.586, 0.325, 0.186, 0.130),
-    ( 0.45, 0.938, 0.502, 0.502, 0.540, 0.518, 0.744, 0.910, 0.882, 0.588, 0.327, 0.188, 0.130),
+    (-0.45, 0.920, 0.498, 0.498, 0.540, 0.515, 0.740, 0.915, 0.887, 0.588, 0.325, 0.186, 0.130),
+    ( 0.00, 0.915, 0.492, 0.492, 0.540, 0.508, 0.734, 0.908, 0.880, 0.586, 0.325, 0.186, 0.130),
+    ( 0.45, 0.920, 0.502, 0.502, 0.540, 0.518, 0.744, 0.910, 0.882, 0.588, 0.327, 0.188, 0.130),
     ( 0.75, 0.948, 0.565, 0.552, 0.540, 0.565, 0.764, 0.912, 0.884, 0.592, 0.330, 0.190, 0.132),
     ( 0.95, 0.958, 0.852, 0.832, 0.530, 0.818, 0.854, 0.898, 0.874, 0.590, 0.335, 0.193, 0.135),
     ( 1.15, 0.964, 0.838, 0.818, 0.530, 0.802, 0.848, 0.900, 0.874, 0.595, 0.340, 0.196, 0.135),
-    ( 1.42, 0.962, 0.832, 0.800, 0.520, 0.780, 0.830, 0.898, 0.870, 0.600, 0.345, 0.198, 0.138),
-    ( 1.70, 0.954, 0.800, 0.768, 0.510, 0.750, 0.800, 0.875, 0.850, 0.590, 0.340, 0.198, 0.140),
-    ( 1.95, 0.950, 0.768, 0.738, 0.515, 0.718, 0.770, 0.845, 0.824, 0.584, 0.340, 0.200, 0.145),
-    ( 2.15, 0.932, 0.712, 0.694, 0.510, 0.682, 0.728, 0.800, 0.786, 0.568, 0.332, 0.200, 0.155),
-    ( 2.28, 0.898, 0.662, 0.646, 0.505, 0.636, 0.682, 0.742, 0.716, 0.535, 0.330, 0.206, 0.166),
-    ( 2.36, 0.838, 0.618, 0.606, 0.495, 0.600, 0.638, 0.672, 0.658, 0.520, 0.335, 0.218, 0.190),
+    ( 1.42, 0.962, 0.860, 0.828, 0.520, 0.808, 0.858, 0.920, 0.880, 0.600, 0.345, 0.198, 0.138),
+    ( 1.70, 0.954, 0.838, 0.806, 0.510, 0.788, 0.838, 0.905, 0.868, 0.590, 0.340, 0.198, 0.140),
+    ( 1.95, 0.950, 0.812, 0.782, 0.515, 0.762, 0.814, 0.885, 0.858, 0.584, 0.340, 0.200, 0.145),
+    ( 2.15, 0.938, 0.790, 0.772, 0.510, 0.760, 0.806, 0.868, 0.838, 0.568, 0.332, 0.200, 0.155),
+    ( 2.28, 0.910, 0.760, 0.744, 0.505, 0.734, 0.780, 0.832, 0.800, 0.535, 0.330, 0.206, 0.166),
+    ( 2.36, 0.870, 0.720, 0.708, 0.495, 0.702, 0.740, 0.768, 0.748, 0.520, 0.335, 0.218, 0.190),
 ]
 
 def body_station(x):
@@ -826,25 +826,25 @@ def build_body_shell(bk, P):
 
 # x, belt half width, roof z, roof half width factor, belt z
 CABIN_KEYS = [
-    # Proportion pass: windshield base 0.98 to 0.82 (dash to front
-    # axle 0.44 to 0.58 m, long hood front engine read), roof peak
-    # -0.10 to -0.24 (about 55 percent of body length from the nose),
-    # rear glass base -1.72 to -1.66 so deck grows to 0.70 m, belt
-    # down 28 mm with the shoulder, belt half width up 15 mm and roof
-    # factor up about 0.05 so the roof is about 1.06 m wide instead
-    # of a 1.00 m cap on a 1.98 m body. Glass band about 0.46 m.
-    (-1.66, 0.875, 0.990, 0.52, 0.917),
-    (-1.56, 0.873, 1.025, 0.57, 0.914),
-    (-1.36, 0.870, 1.130, 0.615, 0.907),
-    (-1.12, 0.853, 1.246, 0.628, 0.900),
-    (-0.86, 0.849, 1.324, 0.650, 0.894),
-    (-0.55, 0.846, 1.346, 0.654, 0.890),
-    (-0.24, 0.844, 1.349, 0.650, 0.887),
-    ( 0.04, 0.843, 1.338, 0.636, 0.884),
-    ( 0.28, 0.841, 1.256, 0.598, 0.877),
-    ( 0.52, 0.843, 1.115, 0.540, 0.864),
-    ( 0.70, 0.823, 0.995, 0.440, 0.850),
-    ( 0.82, 0.800, 0.912, 0.330, 0.837),
+    # Redesign pass: greenhouse narrower and shorter so the car
+    # reads as a boxy muscular Japanese GT coupe instead of a
+    # fastback EV canopy. Belt half width 0.87 to 0.81, rear glass
+    # base -1.66 to -1.48 so the deck grows to 0.88 m, windshield
+    # base 0.82 to 0.70, roof peak back to -0.38, belt up to 0.92
+    # and roof down to 1.33 so the glass band is 0.41 m. Original
+    # proportions in the class language only, no model copied.
+    (-1.48, 0.818, 1.005, 0.50, 0.932),
+    (-1.40, 0.816, 1.045, 0.55, 0.930),
+    (-1.24, 0.813, 1.150, 0.59, 0.926),
+    (-1.02, 0.800, 1.258, 0.605, 0.922),
+    (-0.78, 0.796, 1.322, 0.625, 0.918),
+    (-0.52, 0.793, 1.336, 0.628, 0.915),
+    (-0.38, 0.791, 1.338, 0.625, 0.913),
+    (-0.08, 0.790, 1.330, 0.612, 0.910),
+    ( 0.16, 0.788, 1.262, 0.575, 0.904),
+    ( 0.40, 0.790, 1.128, 0.520, 0.894),
+    ( 0.58, 0.775, 1.008, 0.425, 0.880),
+    ( 0.70, 0.755, 0.928, 0.320, 0.868),
 ]
 
 def cabin_station(x):
@@ -873,7 +873,7 @@ def build_cabin(bk, P, body_bk=None):
     rows = []
     row_segs = []
     for i in range(n_st):
-        x = lerp(-1.66, 0.82, i / (n_st - 1))
+        x = lerp(-1.48, 0.70, i / (n_st - 1))
         half, hw, roof, belt = cabin_station(x)
         section = resample_closed_section(half, subdiv)
         row = []
@@ -898,7 +898,7 @@ def build_cabin(bk, P, body_bk=None):
     n_rx = max(10, n_st // 3)
     for i in range(n_rx):
         t = i / (n_rx - 1)
-        x = lerp(0.26, -1.16, t)
+        x = lerp(0.14, -1.02, t)
         half, hw, roof, belt = cabin_station(x)
         taper = 0.88 + 0.12 * math.sin(math.pi * clamp(t, 0.02, 0.98)) ** 0.5
         row = []
@@ -910,7 +910,7 @@ def build_cabin(bk, P, body_bk=None):
             z -= 0.009 * math.exp(-(((abs(f) - 0.46) / 0.20) ** 2))
             row.append(((x, y, z), (x * 0.35, f * 0.3), (1, 1, 1)))
         roof_rows.append(row)
-    roof_bk.grid(roof_rows, "Carbon", flip=False)
+    roof_bk.grid(roof_rows, "Paint", flip=False)
     under = [[((pt[0][0], pt[0][1], pt[0][2] - 0.010), pt[1], pt[2])
               for pt in row] for row in roof_rows]
     roof_bk.grid(under, "Trim", flip=True)  # headliner underside
@@ -947,37 +947,37 @@ def build_pillars_and_glass_trim(bk, P, body_bk=None):
         s = float(side)
         # A pillar: edge line from cowl corner to roof front corner
         edge = catmull_points([
-            (0.82, s * 0.800, 0.850), (0.66, s * 0.735, 0.995),
-            (0.46, s * 0.660, 1.150), (0.26, s * 0.600, 1.248),
-            (0.10, s * 0.560, 1.305)], samples_per_seg=7)
+            (0.70, s * 0.755, 0.878), (0.55, s * 0.695, 1.010),
+            (0.36, s * 0.625, 1.158), (0.16, s * 0.568, 1.252),
+            (0.02, s * 0.532, 1.302)], samples_per_seg=7)
         strip(edge, lambda t: (-0.10, -s * 0.88, -0.30 + 0.18 * t),
               lambda t: lerp(0.085, 0.068, t), "Trim",
               color=(0.5, 0.5, 0.52))
         strip(edge, lambda t: (0.05, s * 0.92, -0.32 + 0.20 * t),
-              lambda t: lerp(0.032, 0.026, t), "Paint")
+              lambda t: lerp(0.055, 0.046, t), "Paint")
         # C pillar sail: wide painted surface into the haunch
         edge = catmull_points([
-            (-0.90, s * 0.580, 1.290), (-1.12, s * 0.655, 1.215),
-            (-1.36, s * 0.750, 1.110), (-1.54, s * 0.840, 0.985),
-            (-1.66, s * 0.880, 0.945)], samples_per_seg=7)
+            (-0.80, s * 0.548, 1.298), (-1.00, s * 0.620, 1.228),
+            (-1.20, s * 0.708, 1.128), (-1.36, s * 0.792, 1.005),
+            (-1.48, s * 0.830, 0.962)], samples_per_seg=7)
         inner = strip(edge, lambda t: (0.30, -s * 0.78, 0.44 - 0.22 * t),
-                      lambda t: lerp(0.065, 0.135, t), "Paint")
+                      lambda t: lerp(0.160, 0.240, t), "Paint")
         strip(inner, lambda t: (0.30, -s * 0.78, 0.44 - 0.22 * t),
               0.034, "Trim", color=(0.5, 0.5, 0.52))
         # B pillar flat black strip on the side glass
         edge = catmull_points([
-            (-0.510, s * 0.845, 0.900), (-0.530, s * 0.740, 1.070),
-            (-0.550, s * 0.640, 1.235), (-0.560, s * 0.585, 1.305)],
+            (-0.500, s * 0.796, 0.922), (-0.520, s * 0.698, 1.082),
+            (-0.540, s * 0.604, 1.240), (-0.550, s * 0.552, 1.304)],
             samples_per_seg=6)
         strip(edge, (1, 0, 0), 0.058, "Trim", color=(0.45, 0.45, 0.47))
         # side glass surround seal ribbon on the surface
         outline = catmull_points([
-            (0.72, s * 0.785, 0.882), (0.44, s * 0.695, 1.138),
-            (0.10, s * 0.610, 1.288), (-0.55, s * 0.615, 1.294),
-            (-0.90, s * 0.645, 1.260), (-1.26, s * 0.730, 1.105),
-            (-1.50, s * 0.832, 0.972), (-1.20, s * 0.867, 0.907),
-            (-0.45, s * 0.857, 0.892), (0.36, s * 0.847, 0.877),
-            (0.72, s * 0.785, 0.882)], samples_per_seg=5)
+            (0.62, s * 0.742, 0.902), (0.34, s * 0.658, 1.150),
+            (0.02, s * 0.578, 1.292), (-0.52, s * 0.582, 1.298),
+            (-0.82, s * 0.610, 1.268), (-1.12, s * 0.690, 1.122),
+            (-1.34, s * 0.786, 0.992), (-1.08, s * 0.818, 0.930),
+            (-0.44, s * 0.808, 0.917), (0.28, s * 0.800, 0.900),
+            (0.62, s * 0.742, 0.902)], samples_per_seg=5)
         dirs = []
         for i, pt in enumerate(outline):
             if i == 0:
@@ -991,9 +991,9 @@ def build_pillars_and_glass_trim(bk, P, body_bk=None):
                    color=(0.5, 0.5, 0.52))
         # beltline spear ribbon under the glass
         path = catmull_points([
-            (0.74, s * 0.868, 0.870), (0.16, s * 0.888, 0.882),
-            (-0.55, s * 0.895, 0.890), (-1.12, s * 0.908, 0.907),
-            (-1.56, s * 0.912, 0.922)], samples_per_seg=6)
+            (0.64, s * 0.836, 0.898), (0.08, s * 0.854, 0.912),
+            (-0.55, s * 0.862, 0.920), (-1.04, s * 0.874, 0.934),
+            (-1.44, s * 0.878, 0.946)], samples_per_seg=6)
         add_ribbon(bk, path, 0.024, "Trim", [(0, 0, 1)] * len(path),
                    color=(0.85, 0.85, 0.88))
     # painted roof rails following the roof edge from A to C pillar,
@@ -1003,7 +1003,7 @@ def build_pillars_and_glass_trim(bk, P, body_bk=None):
             s = float(side)
             rail = []
             for i in range(17):
-                x = lerp(0.20, -1.08, i / 16)
+                x = lerp(0.10, -0.94, i / 16)
                 half, hw, roof, belt = cabin_station(x)
                 rail.append((x, s * half[2][0] * 1.05, roof - 0.038))
             rail = catmull_points(rail, samples_per_seg=3)
@@ -1011,13 +1011,13 @@ def build_pillars_and_glass_trim(bk, P, body_bk=None):
                      "Paint", seg=8, normal_hint=(0, s, 0.4))
             # quarter glass divider ahead of the C sail
             qpath = catmull_points([
-                (-1.04, s * 0.835, 0.904), (-1.06, s * 0.740, 1.060),
-                (-1.08, s * 0.650, 1.195)], samples_per_seg=5)
+                (-0.94, s * 0.788, 0.928), (-0.96, s * 0.698, 1.072),
+                (-0.98, s * 0.614, 1.202)], samples_per_seg=5)
             add_tube(bk, qpath, [(0.005, 0.0025)] * len(qpath), "Trim",
                      seg=6, normal_hint=(0, s, 0),
                      color=(0.65, 0.65, 0.67))
     # windshield and rear glass header seal ribbons
-    for (x, z, w, dx) in ((0.16, 1.318, 0.555, 0.85), (-1.00, 1.308, 0.565, -0.85)):
+    for (x, z, w, dx) in ((0.06, 1.318, 0.525, 0.85), (-0.88, 1.310, 0.535, -0.85)):
         path = [(x, lerp(-w, w, i / 12),
                  z - 0.018 * (abs(lerp(-1, 1, i / 12)) ** 2))
                 for i in range(13)]
@@ -1025,8 +1025,8 @@ def build_pillars_and_glass_trim(bk, P, body_bk=None):
                    [(dx, 0, -0.45)] * len(path), color=(0.5, 0.5, 0.52))
     # wipers parked at the windshield base
     for (y0, ang) in ((0.34, 0.10), (-0.30, -0.06)):
-        base = (0.76, y0, 0.860)
-        tip = (0.64, y0 + (0.42 if y0 > 0 else -0.40), 0.955)
+        base = (0.65, y0, 0.888)
+        tip = (0.54, y0 + (0.40 if y0 > 0 else -0.38), 0.972)
         add_cylinder(bk, base, tip, 0.007, 0.005, "Trim", seg=6)
         blade_dir = vnorm(vsub(tip, base))
         add_box(bk, vadd(tip, vscale(blade_dir, -0.13)),
@@ -1035,7 +1035,7 @@ def build_pillars_and_glass_trim(bk, P, body_bk=None):
     # shark fin antenna, carbon to match the roof, on the trailing edge
     fin = [(-0.085, 0.0), (0.045, 0.010), (0.015, 0.046), (-0.045, 0.052),
            (-0.088, 0.024)]
-    add_prism(body_bk or bk, fin, (-0.98, -0.010, 1.316), (1, 0, 0), (0, 0, 1),
+    add_prism(body_bk or bk, fin, (-0.86, -0.010, 1.308), (1, 0, 0), (0, 0, 1),
               (0, 1, 0), 0.020, "Carbon")
 
 def side_y(x, z):
@@ -2045,114 +2045,63 @@ def build_headlights(bk, P):
                  seg=8, normal_hint=(0.4, s * 0.85, 0.2))
 
 def build_taillights(B, P):
-    """Blade tail lamps wrapping the rear corners. Each side is a
-    lofted housing following rear_face_x from the centre blade out
-    around the corner, segmented reflector cells inside, a main LED
-    blade and a thinner lower blade, clear lens shell proud of the
-    housing. Replaces the quad circular ring lamps, which read as
-    cartoon targets on a flat fascia at chase distance."""
+    """Four separate round lamp pods on the painted rear panel.
+
+    Original arrangement in the general Japanese GT coupe language:
+    outer pod larger and higher, inner pod smaller and 15 mm lower,
+    dark barrel housings, emissive ring, plain centre cap. No
+    linking blade. The old full width blade read as a modern EV
+    light bar and erased the rear identity at chase distance.
+    Pod radii are pre-divided by BODY_Y_SCALE on the Y axis via
+    the lathe profile radius so the exported pods stay round.
+    """
     for side, key in ((1, "brake_l"), (-1, "brake_r")):
         bk = B[key]
         s = float(side)
-        # stations: y, top z, bottom z. Height tapers toward the corner
-        # and the whole lamp drops slightly as it wraps. Nine stations
-        # so the housing and reflector follow the stronger corner wrap
-        # in rear_face_x without facet steps at close range.
-        stations = [(0.140, 0.848, 0.728), (0.260, 0.847, 0.727),
-                    (0.390, 0.845, 0.725), (0.510, 0.841, 0.721),
-                    (0.620, 0.836, 0.716), (0.720, 0.828, 0.710),
-                    (0.800, 0.816, 0.702), (0.852, 0.800, 0.694),
-                    (0.882, 0.782, 0.686)]
-        def lamp_rows(x_off, shrink=0.0):
-            rows = []
-            for (y, zt, zb) in stations:
-                row = []
-                for j in range(5):
-                    f = j / 4
-                    z = lerp(zb + shrink, zt - shrink, f)
-                    bow = -0.007 * math.sin(math.pi * f)
-                    x = rear_face_x(s * y, z) + x_off + bow
-                    row.append(((x, s * y, z), (y * 3, f),
-                                (0.34, 0.34, 0.38)))
-                rows.append(row)
-            return rows
-        # dark housing proud of the painted panel by 4 mm and expanded
-        # past the lens outline, so a black register frames the blade.
-        # Round 1 put it 10 mm behind the panel and it vanished.
-        bk.grid(lamp_rows(-0.004, shrink=-0.012), "Trim",
-                flip=(side < 0))
-        bk.grid(lamp_rows(-0.004, shrink=-0.012), "Trim",
-                flip=(side >= 0))
-        # continuous reflector band lofted through the lamp stations,
-        # bowed proud at mid height. The old six discrete cell boxes
-        # left dark gaps and hard vertical steps that read as
-        # segmentation at close range; one band with three slim
-        # divider fins keeps the internal structure without the gaps.
-        # Vertex value 0.72: at 0.48 the cells multiplied the dark
-        # TailLens base down to near black and only the emissive tube
-        # survived as a small dot in chase view.
-        band_rows = []
-        for (y, zt, zb) in stations:
-            row = []
-            for j in range(5):
-                f = j / 4
-                z = lerp(zb + 0.016, zt - 0.016, f)
-                bow = -0.010 * math.sin(math.pi * f)
-                shade = 0.62 + 0.18 * math.sin(math.pi * f)
-                row.append(((rear_face_x(s * y, z) - 0.002 + bow,
-                             s * y, z), (y * 3, f),
-                            (shade, shade, shade)))
-            band_rows.append(row)
-        bk.grid(band_rows, "TailLens", flip=(side < 0))
-        bk.grid(band_rows, "TailLens", flip=(side >= 0))
-        for k in range(3):
-            y = lerp(0.350, 0.730, k / 2)
-            z = lerp(0.786, 0.758, k / 2)
-            add_box(bk, (rear_face_x(s * y, z) - 0.012, s * y, z),
-                    (0.010, 0.009, 0.082), "Trim",
-                    euler=(0, 0.06, -s * (0.10 + 0.22 * (k / 2) ** 2)),
-                    color=(0.26, 0.26, 0.29))
-        # main LED blade along the upper third, thinner blade below
-        for (dz, r_out, r_in, col) in ((0.016, 0.0095, 0.0042, (1, 1, 1)),
-                                       (-0.034, 0.0060, 0.0026, (0.85, 0.85, 0.85))):
-            path = []
-            for (y, zt, zb) in stations:
-                z = (zt + zb) / 2 + dz
-                path.append((rear_face_x(s * y, z) - 0.016, s * y, z))
-            path = catmull_points(path, samples_per_seg=6)
-            radii = []
-            for i in range(len(path)):
-                taper = 0.35 + 0.65 * math.sin(
-                    math.pi * (i + 0.5) / len(path)) ** 0.35
-                radii.append((r_out * taper, r_in * taper))
-            add_tube(bk, path, radii, "TailLens", seg=8,
-                     normal_hint=(-1, 0, 0.15), color=col)
-        # clear lens shell bowed proud of the housing, inset outline
-        bk.grid(lamp_rows(-0.018, shrink=0.010), "LampLens",
-                flip=(side < 0))
-        # bezel lip along the top edge of the housing
-        lip = []
-        for (y, zt, zb) in stations:
-            lip.append((rear_face_x(s * y, zt) - 0.006, s * y, zt + 0.002))
-        lip = catmull_points(lip, samples_per_seg=5)
-        add_tube(bk, lip, [(0.005, 0.0025)] * len(lip), "Trim", seg=6,
-                 normal_hint=(-1, 0, 0.4), color=(0.35, 0.36, 0.39))
-    # centre linking blade and reverse strip between the lamps
+        pods = [
+            # y, z centre, radius
+            (0.62, 0.815, 0.085),
+            (0.34, 0.800, 0.070),
+        ]
+        for (y, zc, radius) in pods:
+            face_x = rear_face_x(s * y, zc)
+            # Dark barrel housing sunk into the panel.
+            add_lathe_x(
+                bk,
+                [(radius * 1.06, 0.030), (radius * 1.08, -0.006),
+                 (radius * 1.02, -0.020), (radius * 0.94, -0.026)],
+                "Trim", seg=28, center=(face_x, s * y, zc),
+                color=(0.30, 0.30, 0.33))
+            # Reflector dish.
+            add_lathe_x(
+                bk,
+                [(radius * 0.92, -0.010), (radius * 0.70, -0.020),
+                 (radius * 0.34, -0.026), (0.001, -0.028)],
+                "TailLens", seg=28, center=(face_x, s * y, zc),
+                color=(0.72, 0.72, 0.74))
+            # Emissive ring near the rim.
+            add_torus(
+                bk, (face_x - 0.024, s * y, zc), radius * 0.78,
+                radius * 0.13, "TailLens", axis=(1, 0, 0), seg=32,
+                tube_seg=8, color=(1, 1, 1))
+            # Plain centre cap, original detail.
+            add_disc(
+                bk, (face_x - 0.027, s * y, zc), radius * 0.30,
+                "Trim", axis=(-1, 0, 0), seg=20,
+                color=(0.42, 0.42, 0.46))
+            # Clear lens shell proud of the panel.
+            add_lathe_x(
+                bk,
+                [(radius * 0.98, -0.012), (radius * 0.80, -0.026),
+                 (radius * 0.45, -0.034), (0.001, -0.037)],
+                "LampLens", seg=28, center=(face_x, s * y, zc))
+    # Reverse strip low between the inner pods, no linking blade.
     bk = B["reverse"]
-    path = []
-    for i in range(13):
-        y = lerp(-0.165, 0.165, i / 12)
-        z = 0.812 - 0.004 * (abs(y) / 0.165) ** 2
-        path.append((rear_face_x(y, z) - 0.016, y, z))
-    add_tube(bk, path, [(0.0100, 0.0046)] * len(path), "TailLens",
-             seg=8, normal_hint=(-1, 0, 0.15))
-    # TailLens in the reverse bucket adds one primitive there; the
-    # centre blade is the signature, worth it, and total stays low.
     rows = []
     for i in range(9):
         y = lerp(-0.110, 0.110, i / 8)
         row = []
-        for z in (0.748, 0.766):
+        for z in (0.700, 0.718):
             row.append(((rear_face_x(y, z) - 0.010, y, z),
                         (y * 3, z), (1, 1, 1)))
         rows.append(row)
@@ -3137,7 +3086,7 @@ MATERIAL_SPECS = {
                       coat=0.08, coat_rough=0.40, tex="carbon",
                       normal="carbon_n", uv_scale=8.0, double=True),
     "Glass":     dict(base=(0.010, 0.018, 0.026), metallic=0.0,
-                      roughness=0.05, alpha=0.50, double=True,
+                      roughness=0.05, alpha=0.38, double=True,
                       specular=0.42),
     "Rubber":    dict(base=(1, 1, 1), metallic=0.0, roughness=0.92,
                       tex="tire", normal="tire_n"),
@@ -3424,7 +3373,9 @@ def build_car(lod, mats):
     build_interior(B["interior"], P)
     build_headlights(B["front_lamp"], P)
     build_taillights(B, P)
-    build_wing(B["wing"], P, body_bk=B["body"])
+    # No pedestal wing: the integrated ducktail carries the rear.
+    # Wing plus ducktail together read as an undecided hybrid slab
+    # from the chase camera. The empty Wing bucket exports nothing.
     build_steering_wheel(B["steering"], P)
 
     root = make_empty("KazeGT_LOD%d" % lod, None, size=0.3)

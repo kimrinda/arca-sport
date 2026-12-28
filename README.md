@@ -5,7 +5,7 @@ volcanic circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.14.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.15.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
 hardware and touch devices. The full game download is about 86
@@ -99,14 +99,21 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.14.0 is the contact and GPU budget pass on the mountain pass
-release. The car body now rides a road plane fitted to all four tyre
+Version 0.15.0 is the playtest pass on top of the contact and GPU
+budget release: spline height interpolation removes the staircase
+judder on grades, edge banks no longer swallow the nose, puddles sit
+in the ruts with wet halos, volume sliders cover master, engine,
+exhaust, tire, and ambience, the 60 FPS frame cap default actually
+applies, brakes glow red and smoke under sustained hard braking,
+exhaust explosions hit harder, and the Kaze GT is redesigned as a
+boxy muscular Japanese GT coupe with a painted roof, thick C pillar,
+four round tail lamp pods, and an integrated ducktail. The car body now rides a road plane fitted to all four tyre
 contact patches, so climbs pitch the nose up, descents pitch it down,
 and banking rolls the body with the road instead of leaving the front
 floating and the rear sunk. Corridor collision holds the whole body
 rectangle, not just the car center, so a sideways drift can no longer
 bury the flank in the cliff berm. High quality is budgeted for desktop
-GPUs instead of saturation: a 90 FPS frame cap by default, tighter
+GPUs instead of saturation: a 60 FPS frame cap by default, tighter
 shadow and visibility radii, no dynamic reflection probe or bloom on
 High, leaner drift smoke overdraw, and a governor that reacts before
 the GPU saturates. The performance overlay reports FPS, frame p95,
@@ -239,7 +246,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.14.0 is a desktop alpha, not a clean alpha. Known limits: the
+Version 0.15.0 is a desktop alpha, not a clean alpha. Known limits: the
 download is large for a browser game, first load streams tens of megabytes
 of textures and models, texture residency is still high without GPU
 compressed textures, the authored presentation covers the harbor, coffee,

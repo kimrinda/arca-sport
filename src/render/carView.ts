@@ -152,14 +152,14 @@ const PROFILES: Record<string, Profile> = {
   // Japanese AWD twin turbo GT coupe: muscular, wide, tall beltline, big
   // haunches, deep splitter, pedestal GT wing, quad exhaust.
   "kaze-gt": {
-    belt: 0.90, noseTop: 0.68, hoodTop: 0.80, cowlTop: 0.88, deckTop: 0.94,
-    tailTop: 0.89, roofTop: 1.29, cabinFront: 0.17, cabinRear: -0.33,
-    roofFront: 0.02, roofRear: -0.21, cabinHalf: 0.80, haunch: 0.055,
+    belt: 0.92, noseTop: 0.72, hoodTop: 0.86, cowlTop: 0.90, deckTop: 0.95,
+    tailTop: 0.93, roofTop: 1.33, cabinFront: 0.15, cabinRear: -0.31,
+    roofFront: 0.02, roofRear: -0.21, cabinHalf: 0.82, haunch: 0.075,
     fenderPeak: 0.035, archLip: 0.026, archGap: 0.034, shoulderDrop: 0.20,
     hoodCrown: 0.035, deckCrown: 0.02, grille: "honeycomb", grilleW: 0.52,
-    grilleH: 0.26, grilleY: 0.50, head: "twin", tail: "pods", wing: "gt",
+    grilleH: 0.26, grilleY: 0.50, head: "twin", tail: "pods", wing: "ducktail",
     exhaust: "quad", wheel: "twin5", rimColor: 0x3d444d, accent: 0xd7263d,
-    caliper: 0xc22430, roof: "carbon", hoodVent: "twinLouver",
+    caliper: 0xc22430, roof: "paint", hoodVent: "twinLouver",
     sideVent: "frontVent", splitter: 0.95, diffuserFins: 5, creaseY: 0.72,
     mirror: "sport", seatColor: 0x1c1e24, canards: 0, rearBench: true
   },
@@ -1287,6 +1287,7 @@ interface MaterialSet {
   reverse: THREE.MeshStandardMaterial;
   drl: THREE.MeshStandardMaterial;
   head: THREE.MeshStandardMaterial;
+  disc: THREE.MeshStandardMaterial;
 }
 
 function makeMaterials(profile: Profile, colorHex: number, ghost: boolean, hero = false): MaterialSet {
@@ -1510,7 +1511,7 @@ function makeMaterials(profile: Profile, colorHex: number, ghost: boolean, hero 
   if (ghost) {
     for (const bucket of ALL_BUCKETS) byBucket[bucket] = ghostMat;
   }
-  return { byBucket, all, paint, ghost: ghostMat, tail, reverse, drl, head };
+  return { byBucket, all, paint, ghost: ghostMat, tail, reverse, drl, head, disc: byBucket.disc as THREE.MeshStandardMaterial };
 }
 
 // ---------------------------------------------------------------------------
@@ -4376,7 +4377,7 @@ function buildCar(
     // failed load both read as the same car. Other cars are untouched.
     presentAuthoredPaint(materials.paint, colorHex);
     materials.paint.metalness = 0;
-    materials.paint.roughness = 0.34;
+    materials.paint.roughness = 0.30;
     materials.paint.clearcoat = 1;
     materials.paint.clearcoatRoughness = 0.08;
     materials.paint.specularIntensity = 0.85;
@@ -4639,7 +4640,7 @@ function authoredPaintColor(colorHex: number): THREE.Color {
   const hsl = { h: 0, s: 0, l: 0 };
   color.getHSL(hsl, THREE.SRGBColorSpace);
   if (hsl.s > 0.30 && hsl.l < 0.36) {
-    const lift = Math.min(1.28, 0.36 / Math.max(hsl.l, 0.10));
+    const lift = Math.min(1.12, 0.36 / Math.max(hsl.l, 0.10));
     color.multiplyScalar(lift);
     if (hsl.h > 0.92 || hsl.h < 0.04) {
       color.b = Math.min(color.b, color.g * 1.6);
@@ -4659,7 +4660,7 @@ function presentAuthoredPaint(
 ): void {
   const color = authoredPaintColor(colorHex);
   material.color.copy(color);
-  material.sheen = 0.08;
+  material.sheen = 0.03;
   material.sheenRoughness = 0.60;
   material.sheenColor.copy(color).lerp(new THREE.Color(0xffffff), 0.10);
 }
@@ -4710,7 +4711,7 @@ const AUTHORED_COLOR: Record<string, number> = {
 // grille frame and the steering spokes, and at 0.9 both read as bright
 // hardware, a bronze fascia outside and a white stripe in the cockpit.
 const AUTHORED_ENV: Record<string, number> = {
-  Paint: 1.08, Carbon: 0.42, Glass: 1.25, LampLens: 1.15, Trim: 0.16,
+  Paint: 0.85, Carbon: 0.42, Glass: 1.25, LampLens: 1.15, Trim: 0.16,
   Grille: 0.14, Rubber: 0.22, Rim: 0.80, BrakeDisc: 0.90,
   LampHousing: 0.32, GrilleFrame: 0.30, AeroCarbon: 0.34,
   Caliper: 0.65, Metal: 0.45, Interior: 0.08, Leather: 0.14,
@@ -4898,6 +4899,13 @@ function buildAuthoredKaze(
   const dims = computeDims(spec, profile);
   const fallbackMaterials = makeMaterials(profile, colorHex, ghost, !ghost && lod <= 0);
   const model = cloneAuthoredModel(template, true);
+  // Axle registration: the authored shell places its axles at
+  // +1.40 and -1.38 around its own origin, while the simulation
+  // centre of gravity assumes +1.28 and -1.50 for the 54 percent
+  // front weight. Shift the whole authored car back 0.12 m so
+  // visual wheels, smoke, skid marks, blob shadow and camera all
+  // agree with the physics axles.
+  model.position.x = -0.12;
   reassignKazeFascia(model);
   const bodyRoot = new THREE.Group();
   bodyRoot.name = "Kaze GT authored";
@@ -4953,7 +4961,7 @@ function buildAuthoredKaze(
   // defined band travelling over shoulder, valley and crest, env
   // down to 1.28. Sheen cut in presentAuthoredPaint: at 0.38 it
   // gave paint a fabric rim that read fake at grazing angles.
-  paint.roughness = 0.34;
+  paint.roughness = 0.30;
   paint.clearcoat = 1;
   paint.clearcoatRoughness = 0.08;
   paint.specularIntensity = 0.85;
@@ -5040,7 +5048,7 @@ function buildAuthoredKaze(
           // the cabin depth both read, instead of a pale hollow shell
           // or a black glass slab. Interior values below are darkened
           // to match, so dash and seats stay depth, not display.
-          material.opacity = 0.50;
+          material.opacity = 0.38;
           material.roughness = 0.03;
           material.metalness = 0;
           material.depthWrite = false;
@@ -5462,7 +5470,10 @@ function buildAuthoredKaze(
     tail,
     reverse,
     drl,
-    head
+    head,
+    disc: ([...allMaterials].find((m) =>
+      m instanceof THREE.MeshStandardMaterial && /brakedisc/i.test(m.name)
+    ) as THREE.MeshStandardMaterial | undefined) ?? fallbackMaterials.disc
   };
   return {
     bodyRoot, chassis, cabinGroup, interiorGroup, glassMesh, glowMesh: null,
@@ -5867,6 +5878,14 @@ export class CarView {
       built.materials.reverse.emissiveIntensity = state.forwardSpeed < -0.35 ? 2.4 : 0.06;
       built.materials.drl.emissiveIntensity = authored ? 0.32 : 0.55;
       built.materials.head.emissiveIntensity = authored ? 0.24 : 0.45;
+      // Brake disc heat glow: dull red first, then orange at full
+      // cook. One shared disc material, so the hottest wheel sets
+      // the read; per wheel smoke in Effects carries the split.
+      const heat = Math.max(0, ...(state.brakeHeat ?? [0, 0, 0, 0]));
+      const glow = clamp((heat - 0.38) / 0.62, 0, 1);
+      built.materials.disc.emissive.setRGB(
+        glow * 1.0, glow * glow * 0.22, glow * glow * glow * 0.03);
+      built.materials.disc.emissiveIntensity = glow * 2.6;
     }
 
     // Exhaust flame from the sim energy model. Bangs flash hard and
@@ -6213,6 +6232,7 @@ export class Effects {
   private smokeAcc = 0;
   private dustAcc = 0;
   private nitroAcc = 0;
+  private brakeSmokeAcc = 0;
   private popCooldown = 0;
   private spawnSide = 1;
   private specId = "";
@@ -6472,6 +6492,49 @@ export class Effects {
         });
       }
     }
+
+    // Brake smoke: hot discs cook pad material off through the
+    // wheel arch. Emission per wheel follows its own heat, rises
+    // out of the arch, and keeps going after the car stops, which
+    // is when it reads best. Pooled in the same smoke system, hard
+    // guard per frame, particle scale applies.
+    const brakeHeat = state.brakeHeat ?? [0, 0, 0, 0];
+    let brakeRate = 0;
+    for (let i = 0; i < 4; i++) {
+      brakeRate += clamp((brakeHeat[i] - 0.55) / 0.45, 0, 1) * 26;
+    }
+    this.brakeSmokeAcc += brakeRate * step * this.particleScale;
+    let brakeGuard = 0;
+    while (this.brakeSmokeAcc >= 1 && brakeGuard < 12) {
+      this.brakeSmokeAcc -= 1;
+      brakeGuard++;
+      // Pick a hot wheel weighted by heat.
+      let pick = Math.random() * Math.max(0.0001, brakeRate);
+      let wheel = 0;
+      for (let i = 0; i < 4; i++) {
+        pick -= clamp((brakeHeat[i] - 0.55) / 0.45, 0, 1) * 26;
+        if (pick <= 0) { wheel = i; break; }
+        wheel = i;
+      }
+      const front = wheel < 2;
+      const side = wheel % 2 === 0 ? -1 : 1;
+      const [x, z] = world(
+        (front ? d.frontX : d.rearX) + (Math.random() - 0.5) * 0.18,
+        side * (d.track / 2 + 0.06));
+      const shade = 0.62 + Math.random() * 0.22;
+      this.smoke.spawn({
+        x, y: state.y + 0.34 + Math.random() * 0.16, z,
+        vx: -state.vx * 0.10 + rx * side * (0.25 + Math.random() * 0.4),
+        vy: 0.85 + Math.random() * 0.75,
+        vz: -state.vz * 0.10 + rz * side * (0.25 + Math.random() * 0.4),
+        life: 0.9 + Math.random() * 0.8,
+        size: (0.20 + Math.random() * 0.16) * sizeScale,
+        growth: 1.35, alpha: 0.30,
+        r: shade, g: shade * 0.99, b: shade * 0.98,
+        drag: 1.25, buoy: 1.15, gravity: 0
+      });
+    }
+    if (this.brakeSmokeAcc > 4) this.brakeSmokeAcc = 4;
 
     this.smoke.update(step);
     this.sparks.update(step);

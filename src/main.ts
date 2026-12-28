@@ -7,6 +7,7 @@ import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import "./style.css";
 import { SynthAudio } from "./audio.js";
+import { bindVolumeSliders } from "./volumes.js";
 import { CAR_SPECS, getCarSpec, type CarId, type CarSpec } from "./sim/cars.js";
 import {
   SIM_STEP,
@@ -45,7 +46,7 @@ import { setAuthoredStartupRenderer } from "./render/authoredAssets.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 import { LoadingGate } from "./loadingState.js";
 
-const VERSION = "0.14.0";
+const VERSION = "0.15.0";
 const params = new URLSearchParams(window.location.search);
 const driveIntent = (window as unknown as {
   __arcaIntent?: { car: string; color: number; mode: string; sector: number; quality: string };
@@ -71,10 +72,17 @@ const desktopSettings = {
   grass: Number(localStorage.getItem("arca-sport-grass") ?? "1") || 1,
   // A browser game with no frame cap will happily burn a discrete
   // GPU at display refresh long past the point the extra frames
-  // read in a drift. 90 FPS is the desktop default. The pause
-  // menu can raise it or uncap it.
-  frameCap: [60, 90, 120, 0].includes(Number(localStorage.getItem("arca-sport-frame-cap")))
-    ? Number(localStorage.getItem("arca-sport-frame-cap")) : 90
+  // read in a drift. 60 FPS is the desktop default; the pause menu
+  // can raise it or uncap it. The stored value must be parsed from
+  // the raw string: Number(null) is 0, which is also the uncapped
+  // value, so the old parse silently defaulted every fresh player
+  // to uncapped at full display refresh. That was a large part of
+  // the 62 percent GPU reading on an RTX 4060.
+  frameCap: (() => {
+    const raw = localStorage.getItem("arca-sport-frame-cap");
+    const value = raw === null ? NaN : Number(raw);
+    return [60, 90, 120, 0].includes(value) ? value : 60;
+  })()
 };
 postSelect.value = desktopSettings.post;
 reflectionSelect.value = desktopSettings.reflections;
@@ -148,7 +156,10 @@ pauseQualitySelect.value = quality;
 
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: true,
+  // The composer renders the scene into its own target; MSAA on
+  // the default framebuffer only antialiases the final fullscreen
+  // quad and still costs a multisampled backbuffer resolve.
+  antialias: false,
   alpha: false,
   powerPreference: "high-performance",
   stencil: false
@@ -586,6 +597,7 @@ let renderCar = cloneCarState(car);
 const audio = new SynthAudio();
 audio.setCar(selectedSpec);
 audio.muted = localStorage.getItem("arca-sport-muted") === "1";
+audio.setVolumes(bindVolumeSliders((volumes) => audio.setVolumes(volumes)));
 
 const lapTracker = new LapTracker(recordsFor(selectedSpec.id).bestLap);
 const driftTracker = new DriftTracker();
@@ -1285,7 +1297,7 @@ function updateCamera(dt: number): void {
     // a rearward eye would otherwise reveal is hidden by the cockpit
     // roof material split in carView.
     const cockpitEye: Record<string, [number, number]> = {
-      "kaze-gt": [-0.38, 1.12], "alpen-rs": [-0.50, 1.13],
+      "kaze-gt": [-0.50, 1.12], "alpen-rs": [-0.50, 1.13],
       "sakura-rz": [-0.64, 1.05], "vulcano-v10": [-0.06, 1.01]
     };
     const eye = cockpitEye[selectedSpec.id] ?? [-0.45, 1.10];

@@ -1,5 +1,8 @@
 import type { CarState } from "./sim/car.js";
 import { getCarSpec, type CarSpec } from "./sim/cars.js";
+import { DEFAULT_AUDIO_VOLUMES, type AudioVolumes } from "./volumes.js";
+
+export type { AudioVolumes } from "./volumes.js";
 
 // Original state driven synth audio. No audio files, no samples.
 //
@@ -60,9 +63,16 @@ export interface SurfaceSoundParams {
   sprayIntensity?: number;
 }
 
+
 export class SynthAudio {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
+  private engineBus: GainNode | null = null;
+  private exhaustBus: GainNode | null = null;
+  private tireBus: GainNode | null = null;
+  private ambienceBus: GainNode | null = null;
+  private brakeHissGain: GainNode | null = null;
+  volumes: AudioVolumes = { ...DEFAULT_AUDIO_VOLUMES };
   private spaceSend: GainNode | null = null;
   private whiteBuffer: AudioBuffer | null = null;
   private softBuffer: AudioBuffer | null = null;
@@ -167,6 +177,21 @@ export class SynthAudio {
       limiter.attack.value = 0.0008;
       limiter.release.value = 0.12;
       this.master.connect(glue).connect(limiter).connect(ctx.destination);
+      // Volume buses. Engine carries the harmonic stack, intake and
+      // turbo. Exhaust carries afterfire bangs only, so the player
+      // can turn the explosions up without the engine following.
+      // Tire carries squeal and scrub. Ambience carries wind, road,
+      // sea and birds. All feed the master limiter chain.
+      const makeBus = (level: number) => {
+        const bus = ctx.createGain();
+        bus.gain.value = level;
+        bus.connect(this.master as GainNode);
+        return bus;
+      };
+      this.engineBus = makeBus(this.volumes.engine);
+      this.exhaustBus = makeBus(this.volumes.exhaust);
+      this.tireBus = makeBus(this.volumes.tire);
+      this.ambienceBus = makeBus(this.volumes.ambience);
 
       // Generated coastal space: short stereo impulse, no recorded audio.
       const impulseLength = Math.floor(ctx.sampleRate * 1.65);
@@ -214,7 +239,7 @@ export class SynthAudio {
 
       // Engine bus, back to front: level, shift cut, rev limiter stutter.
       this.limiterGain = ctx.createGain();
-      this.limiterGain.connect(this.master);
+      this.limiterGain.connect(this.engineBus as GainNode);
       this.limiterGain.connect(this.spaceSend);
       this.shiftGain = ctx.createGain();
       this.shiftGain.connect(this.limiterGain);
@@ -320,7 +345,7 @@ export class SynthAudio {
       loopNoise(this.whiteBuffer, 0.81)
         .connect(this.intakeFilter)
         .connect(this.intakeGain)
-        .connect(this.master);
+        .connect(this.engineBus as GainNode);
       this.intakeGain.connect(this.spaceSend);
 
       // Turbo whistle driven by the spool state in update.
@@ -329,13 +354,13 @@ export class SynthAudio {
       this.turboOsc.frequency.value = 2200;
       this.turboGain = ctx.createGain();
       this.turboGain.gain.value = 0.0001;
-      this.turboOsc.connect(this.turboGain).connect(this.master);
+      this.turboOsc.connect(this.turboGain).connect(this.engineBus as GainNode);
       this.turboOsc.start();
 
       // Tire: a narrow squeal band that tracks slip plus a broadband
       // scrub band for wheelspin and loose surfaces, panned by slip.
       this.tirePan = ctx.createStereoPanner();
-      this.tirePan.connect(this.master);
+      this.tirePan.connect(this.tireBus as GainNode);
       this.tirePan.connect(this.spaceSend);
       this.tireSquealFilter = ctx.createBiquadFilter();
       this.tireSquealFilter.type = "bandpass";
@@ -364,7 +389,7 @@ export class SynthAudio {
       this.windFilter.frequency.value = 420;
       this.windGain = ctx.createGain();
       this.windGain.gain.value = 0.0001;
-      this.windFilter.connect(this.windGain).connect(this.master);
+      this.windFilter.connect(this.windGain).connect(this.ambienceBus as GainNode);
       for (const panValue of [-0.55, 0.55]) {
         const pan = ctx.createStereoPanner();
         pan.pan.value = panValue;
@@ -381,7 +406,20 @@ export class SynthAudio {
       loopNoise(this.softBuffer, 0.33)
         .connect(this.roadFilter)
         .connect(this.roadGain)
-        .connect(this.master);
+        .connect(this.ambienceBus as GainNode);
+
+      // Brake hiss: hot discs and pads venting through the arch.
+      // Narrow high band, gain driven by brake heat in update.
+      const hissFilter = ctx.createBiquadFilter();
+      hissFilter.type = "bandpass";
+      hissFilter.frequency.value = 5200;
+      hissFilter.Q.value = 0.8;
+      this.brakeHissGain = ctx.createGain();
+      this.brakeHissGain.gain.value = 0.0001;
+      loopNoise(this.whiteBuffer, 1.31)
+        .connect(hissFilter)
+        .connect(this.brakeHissGain)
+        .connect(this.tireBus as GainNode);
 
       // Sea and coastal wind ambience with a slow swell.
       const seaFilter = ctx.createBiquadFilter();
@@ -393,7 +431,7 @@ export class SynthAudio {
       loopNoise(this.softBuffer, 0.21)
         .connect(seaFilter)
         .connect(this.seaGain)
-        .connect(this.master);
+        .connect(this.ambienceBus as GainNode);
       this.seaGain.connect(this.spaceSend);
       const swell = ctx.createOscillator();
       swell.frequency.value = 0.07;
@@ -421,9 +459,31 @@ export class SynthAudio {
   }
 
   setVolume(volume: number): void {
-    this.volume = clamp(volume, 0, 1);
-    if (this.context && this.master && !this.muted) {
-      this.master.gain.setTargetAtTime(this.volume, this.context.currentTime, 0.04);
+    this.setVolumes({ master: volume });
+  }
+
+  setVolumes(partial: Partial<AudioVolumes>): void {
+    for (const key of ["master", "engine", "exhaust", "tire", "ambience"] as const) {
+      const value = partial[key];
+      if (typeof value === "number" && Number.isFinite(value)) {
+        this.volumes[key] = clamp(value, 0, 1.5);
+      }
+    }
+    this.volume = this.volumes.master;
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    if (this.master) {
+      this.master.gain.setTargetAtTime(
+        this.muted ? 0 : this.volumes.master, now, 0.04);
+    }
+    const buses: Array<[GainNode | null, number]> = [
+      [this.engineBus, this.volumes.engine],
+      [this.exhaustBus, this.volumes.exhaust],
+      [this.tireBus, this.volumes.tire],
+      [this.ambienceBus, this.volumes.ambience]
+    ];
+    for (const [bus, level] of buses) {
+      if (bus) bus.gain.setTargetAtTime(level, now, 0.04);
     }
   }
 
@@ -434,7 +494,8 @@ export class SynthAudio {
     filterFreq: number,
     gainValue: number,
     type: BiquadFilterType = "lowpass",
-    q = 0.8
+    q = 0.8,
+    destination?: GainNode | null
   ): void {
     if (!this.context || !this.master || !this.whiteBuffer || this.muted) return;
     const ctx = this.context;
@@ -449,7 +510,7 @@ export class SynthAudio {
     gain.gain.setValueAtTime(0.0001, when);
     gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, gainValue), when + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
-    src.connect(filter).connect(gain).connect(this.master);
+    src.connect(filter).connect(gain).connect(destination ?? this.master);
     if (this.spaceSend) gain.connect(this.spaceSend);
     src.start(when, Math.random() * 1.4);
     src.stop(when + duration + 0.03);
@@ -468,7 +529,7 @@ export class SynthAudio {
 
   // Low sine thump under pops, clunks, and impacts so they land in the
   // chest and not only in the tweeters.
-  private thumpAt(when: number, fromHz: number, gainValue: number, duration = 0.16): void {
+  private thumpAt(when: number, fromHz: number, gainValue: number, duration = 0.16, destination?: GainNode | null): void {
     if (!this.context || !this.master || this.muted) return;
     const ctx = this.context;
     const osc = ctx.createOscillator();
@@ -479,7 +540,7 @@ export class SynthAudio {
     gain.gain.setValueAtTime(0.0001, when);
     gain.gain.exponentialRampToValueAtTime(gainValue, when + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
-    osc.connect(gain).connect(this.master);
+    osc.connect(gain).connect(destination ?? this.master);
     osc.start(when);
     osc.stop(when + duration + 0.03);
   }
@@ -514,15 +575,25 @@ export class SynthAudio {
     // Sakura and Kaze pop through turbos with a breathier top.
     const tune = this.spec.exhaustBang;
     const thumpHz = clamp(150 - this.spec.cylinders * 5.2, 78, 128);
-    this.burstAt(when, 0.055 + Math.random() * 0.04,
+    const bus = this.exhaustBus;
+    // Explosion stack, louder than the old pop by design: a hard
+    // crack transient, a chest thump, a sub drop under it, and a
+    // breathy tail. The master limiter threshold holds the stack
+    // below clipping; the exhaust volume slider owns the level.
+    this.burstAt(when, 0.07 + Math.random() * 0.05,
       620 + Math.random() * 820 * (this.spec.turbo ? 0.9 : 1.12),
-      0.27 * s * tune, "bandpass", 0.9);
-    this.burstAt(when, 0.03, 2300 + Math.random() * 1700, 0.105 * s * tune, "highpass");
-    this.thumpAt(when, thumpHz + Math.random() * 38, 0.21 * s * tune, 0.14);
+      0.46 * s * tune, "bandpass", 0.9, bus);
+    this.burstAt(when, 0.035, 2300 + Math.random() * 1700,
+      0.19 * s * tune, "highpass", 0.8, bus);
+    this.burstAt(when, 0.16 + Math.random() * 0.08,
+      240 + Math.random() * 160, 0.20 * s * tune, "lowpass", 0.7, bus);
+    this.thumpAt(when, thumpHz + Math.random() * 38, 0.36 * s * tune, 0.18, bus);
+    this.thumpAt(when, 58 + Math.random() * 14, 0.22 * s * tune, 0.26, bus);
     if (s > 0.72) {
       // Big bang gets a short echo tail off the roadside.
-      this.burstAt(when + 0.09 + Math.random() * 0.05, 0.07,
-        480 + Math.random() * 420, 0.07 * s, "bandpass", 0.7);
+      this.burstAt(when + 0.09 + Math.random() * 0.05, 0.09,
+        480 + Math.random() * 420, 0.12 * s, "bandpass", 0.7, bus);
+      this.thumpAt(when + 0.11, thumpHz * 0.8, 0.10 * s * tune, 0.16, bus);
     }
   }
 
@@ -783,6 +854,14 @@ export class SynthAudio {
       now, 0.07
     );
     this.tirePan.pan.setTargetAtTime(clamp(state.slipAngle * 1.1, -0.55, 0.55), now, 0.09);
+    if (this.brakeHissGain) {
+      const heat = Math.max(0, ...(state.brakeHeat ?? [0, 0, 0, 0]));
+      const hiss = running
+        ? clamp((heat - 0.55) / 0.45, 0, 1) * 0.05
+          * (0.55 + 0.45 * clamp(1 - speed / 30, 0, 1))
+        : 0.0001;
+      this.brakeHissGain.gain.setTargetAtTime(Math.max(0.0001, hiss), now, 0.12);
+    }
 
     // Wind grows with speed squared, road follows surface coarseness.
     this.windGain.gain.setTargetAtTime(

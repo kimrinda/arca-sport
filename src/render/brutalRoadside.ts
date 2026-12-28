@@ -1908,8 +1908,8 @@ export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
   });
   const puddleMaterial = new THREE.MeshStandardMaterial({
-    roughness: 0.03, metalness: 0.05, envMapIntensity: 2.2,
-    transparent: true, opacity: 0.50, depthWrite: false,
+    color: 0x24333c, roughness: 0.05, metalness: 0.0, envMapIntensity: 0.9,
+    transparent: true, opacity: 0.38, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5
   });
   const flowerMaterial = new THREE.MeshStandardMaterial({

@@ -95,9 +95,9 @@ export const CAR_SPECS: CarSpec[] = [
     drift: 6.8,
     stability: 0.92,
     colors: [
-      { name: "Storm Silver", hex: 0xb8bcc2 },
+      { name: "Storm Silver", hex: 0x9aa1a8 },
       { name: "Midnight Indigo", hex: 0x232a4a },
-      { name: "Crimson Gale", hex: 0x621518 },
+      { name: "Crimson Gale", hex: 0x4d0d14 },
       { name: "Pearl White", hex: 0xf2f0ea },
       { name: "Graphite", hex: 0x3a3d42 },
       { name: "Solar Amber", hex: 0xd98a1f },

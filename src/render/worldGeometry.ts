@@ -807,6 +807,65 @@ export function discGeo(radius: number, seed: number, wobble = 0.35): THREE.Buff
   return geo;
 }
 
+// Proper puddle: irregular elongated outline following a shallow
+// depression, dished centre, dark wet halo ring outside the water
+// edge, and vertex alpha so the rim feathers into the asphalt
+// instead of ending in a hard half round fan. Centre carries a
+// pale sky tint for the environment reflection to work on; the
+// halo is near black wet asphalt. Elongated along local X, which
+// callers align with the road direction.
+export function puddleGeo(radius: number, seed: number): THREE.BufferGeometry {
+  const rng = mulberry(seed);
+  const segments = 26;
+  const phaseA = rng() * Math.PI * 2;
+  const phaseB = rng() * Math.PI * 2;
+  const phaseC = rng() * Math.PI * 2;
+  // Ring radii as fractions, with per ring height and RGBA.
+  const rings: Array<{ f: number; y: number; c: [number, number, number, number] }> = [
+    { f: 0.0, y: -0.008, c: [0.42, 0.55, 0.66, 0.82] },
+    { f: 0.52, y: -0.006, c: [0.34, 0.47, 0.58, 0.78] },
+    { f: 0.80, y: -0.003, c: [0.20, 0.30, 0.38, 0.66] },
+    { f: 1.0, y: 0.0, c: [0.08, 0.11, 0.13, 0.42] },
+    { f: 1.22, y: 0.001, c: [0.03, 0.035, 0.04, 0.20] },
+    { f: 1.45, y: 0.002, c: [0.03, 0.035, 0.04, 0.0] }
+  ];
+  const outline = (a: number): number =>
+    radius * (1
+      + Math.sin(a * 2 + phaseA) * 0.20
+      + Math.sin(a * 3 + phaseB) * 0.14
+      + Math.sin(a * 5 + phaseC) * 0.07);
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const uvs: number[] = [];
+  const vertex = (ring: number, i: number): void => {
+    const a = (i / segments) * Math.PI * 2;
+    const r = outline(a) * rings[ring].f;
+    // Elongate along the road, narrow across it.
+    const x = Math.cos(a) * r * 1.65;
+    const z = Math.sin(a) * r * 0.72;
+    positions.push(x, rings[ring].y, z);
+    colors.push(...rings[ring].c);
+    uvs.push(0.5 + x / (radius * 3.4), 0.5 + z / (radius * 3.4));
+  };
+  for (let ring = 0; ring < rings.length - 1; ring++) {
+    for (let i = 0; i < segments; i++) {
+      const next = (i + 1) % segments;
+      if (ring === 0) {
+        vertex(0, 0); vertex(ring + 1, next); vertex(ring + 1, i);
+      } else {
+        vertex(ring, i); vertex(ring, next); vertex(ring + 1, next);
+        vertex(ring, i); vertex(ring + 1, next); vertex(ring + 1, i);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
+  geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(colors), 4));
+  geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uvs), 2));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 // ---------------------------------------------------------------------------
 // Alpha card vegetation. Trunks are real branched cylinders with bark
 // texture; crowns are layered cutout cards with a fake up facing normal and

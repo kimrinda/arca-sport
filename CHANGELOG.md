@@ -2,6 +2,55 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.15.0] - 2026-12-29
+
+Playtest pass on judder, edge sink, puddles, volume settings, GPU
+load, brake heat, exhaust explosion sound, and the Kaze GT design.
+
+### Fixed
+
+- Track height and banking now interpolate between spline samples.
+  Returning the nearest sample height made the road a staircase on
+  grades, with contact patches jumping about 0.25 m every 1.34 m,
+  which read as tyres sinking and freeing in a repeat judder. The
+  driven road relief profile is also halved so the visual crown and
+  ruts agree with the physics height at the contact patch.
+- Edge sink: corridor margin grows, the terrain cap slope starts
+  past the guardrail line, and apron banks cap lower, so grass
+  slopes no longer lean into the corridor and swallow the nose.
+- Puddles are rebuilt small and elongated along the ruts with a
+  dished centre, sky tint, and a dark wet halo feathering into the
+  asphalt, replacing pale half round fans that read as floating.
+- The frame cap default actually applies now. Parsing a missing
+  stored value produced 0, the uncapped value, so fresh players ran
+  at full display refresh. The default is 60 FPS, raisable in pause
+  settings. High also drops the wasted default framebuffer MSAA,
+  tightens shadow and draw distance, and trims vegetation, grass,
+  and particle density.
+
+### Added
+
+- Volume settings for master, engine, exhaust, tire, and ambience,
+  with sliders in the menu and pause sheets, persisted locally.
+  Exhaust afterfire runs on its own bus.
+- Brake heat per wheel from braking energy. Discs glow dull red to
+  orange, hot brakes smoke through the wheel arch and hiss, and
+  everything cools with airflow and time.
+- Exhaust explosions are louder: crack transient, chest thump, sub
+  drop, and echo tail on big bangs, held by the master limiter and
+  owned by the exhaust volume slider.
+
+### Changed
+
+- Kaze GT redesign in original Japanese GT coupe language: blunt
+  nose with a higher hood line, narrower and shorter greenhouse
+  with a painted roof and thick C pillar sail, longer deck, four
+  separate round tail lamp pods with no linking blade, integrated
+  ducktail with no pedestal wing, deeper door to haunch
+  differential, and calmer paint reflection. No badges or copied
+  body design. The authored car also shifts back 0.12 m so its
+  visual axles match the simulation axles.
+
 ## [0.14.0] - 2026-12-29
 
 Contact and GPU budget pass after playtest found the car sinking into

@@ -317,19 +317,26 @@ class Spline {
 // a few centimetres on the driven surface.
 function profileDelta(abs: number, s: number, curvature: number): number {
   if (abs <= ROAD_HALF_WIDTH) {
-    let y = 0.06 * (1 - (abs / ROAD_HALF_WIDTH) ** 2);
+    // Amplitude budget: the physics height is the spline plus
+    // 0.04 m and the tyre bottom sits near spline plus 0.06 m, so
+    // the whole driven profile must stay inside about plus or
+    // minus 0.02 m or tyres visibly sink into the crown and float
+    // over the ruts. Crown, ruts and settlement are halved from
+    // the first relief pass for exactly that reason; the shading
+    // carries the read, not the geometry depth.
+    let y = 0.028 * (1 - (abs / ROAD_HALF_WIDTH) ** 2);
     const rutDepth = 0.75 + fbm(s * 0.045, 3.7) * 0.55
       + Math.min(0.35, Math.abs(curvature) * 9);
-    y -= 0.042 * rutDepth * gauss(abs - 1.95, 0.38);
-    y -= 0.042 * rutDepth * gauss(abs - 3.6, 0.38);
-    y -= 0.05 * smoothstep(4.95, ROAD_HALF_WIDTH, abs);
+    y -= 0.020 * rutDepth * gauss(abs - 1.95, 0.38);
+    y -= 0.020 * rutDepth * gauss(abs - 3.6, 0.38);
+    y -= 0.024 * smoothstep(4.95, ROAD_HALF_WIDTH, abs);
     // Settlement undulation: long dips and heaves per lane so the
     // foreground catches light in runs instead of one flat plane.
-    y += (fbm(s * 0.055, abs * 0.85 + 4.2) - 0.5) * 0.045;
-    y += (fbm(s * 0.21, abs * 1.3 - 2.0) - 0.5) * 0.022;
-    y += (fbm(s * 0.85, abs * 1.9) - 0.5) * 0.012;
+    y += (fbm(s * 0.055, abs * 0.85 + 4.2) - 0.5) * 0.020;
+    y += (fbm(s * 0.21, abs * 1.3 - 2.0) - 0.5) * 0.010;
+    y += (fbm(s * 0.85, abs * 1.9) - 0.5) * 0.006;
     // Edge crumble: the outer half metre breaks up and down.
-    y += (fbm(s * 0.65, abs * 2.4 + 8.0) - 0.5) * 0.05
+    y += (fbm(s * 0.65, abs * 2.4 + 8.0) - 0.5) * 0.024
       * smoothstep(4.8, ROAD_HALF_WIDTH, abs);
     return y;
   }
@@ -372,7 +379,7 @@ class RoadReliefBuilder {
   constructor(spline: Spline, options: RoadReliefOptions) {
     this.spline = spline;
     this.options = options;
-    this.lift = options.lift ?? 0.015;
+    this.lift = options.lift ?? 0.004;
   }
 
   // World position on the relief surface. Feather fades the profile
@@ -392,12 +399,12 @@ class RoadReliefBuilder {
       + this.lift + extraLift;
     const x = frame.x + frame.nx * offset;
     const z = frame.z + frame.nz * offset;
-    if (this.options.heightAt && abs > 7.4) {
+    if (this.options.heightAt && abs > 8.6) {
       // Ground the outer strip onto real terrain. The drainage carve
       // only wins where the terrain is low; on a cut bank the strip
       // rides the bank instead of slicing through it.
       const ground = this.options.heightAt(x, z) + 0.04;
-      const blend = smoothstep(7.4, 10.4, abs);
+      const blend = smoothstep(8.6, 11.0, abs);
       y = lerp(y, Math.max(y, ground), blend);
       if (abs > 10.6) y = lerp(y, ground - 0.30, smoothstep(10.6, 11.2, abs));
     }
@@ -992,35 +999,56 @@ function buildPolish(
       prev = ids;
     }
   }
-  // Puddles: irregular discs seated in rut and edge low spots.
-  const puddles = Math.max(4, Math.round((endS - startS) / 30));
+  // Puddles seated in rut and edge low spots. Small, elongated
+  // along the rut, dished centre, dark wet halo feathering into
+  // the asphalt. The old pass was a 14 segment fan up to 12 m long
+  // with a pale opaque centre, which read as a floating half round
+  // shape from the chase camera.
+  const puddles = Math.max(3, Math.round((endS - startS) / 42));
+  const rings: Array<{ f: number; lift: number; c: [number, number, number, number] }> = [
+    { f: 0.0, lift: 0.004, c: [0.40, 0.53, 0.64, 0.80] },
+    { f: 0.52, lift: 0.005, c: [0.32, 0.45, 0.56, 0.76] },
+    { f: 0.80, lift: 0.007, c: [0.18, 0.28, 0.36, 0.64] },
+    { f: 1.0, lift: 0.009, c: [0.07, 0.10, 0.12, 0.40] },
+    { f: 1.24, lift: 0.010, c: [0.03, 0.035, 0.04, 0.18] },
+    { f: 1.48, lift: 0.011, c: [0.03, 0.035, 0.04, 0.0] }
+  ];
   for (let i = 0; i < puddles; i++) {
     const s = startS + 14 + rng() * (endS - startS - 28);
     const rut = [-3.6, -1.95, 1.95, 3.6, -4.9, 4.9][Math.floor(rng() * 6)];
-    const radius = 0.8 + rng() * 1.35;
-    const stretch = 1.5 + rng() * 1.3;
-    const frame = builder.frameAt(s);
-    const center = builder.point(frame, rut, 1, 0.012);
-    const centerId = parts.polish.vertex(
-      center, 0.5, 0.5, [0.10, 0.13, 0.16, 0.88]
-    );
-    const rim: number[] = [];
-    const segments = 14;
-    for (let k = 0; k < segments; k++) {
-      const angle = (k / segments) * Math.PI * 2;
-      const wobble = 0.72 + fbm(Math.cos(angle) * 1.7 + i * 9.1,
-        Math.sin(angle) * 1.7) * 0.55;
-      const ds = Math.cos(angle) * radius * stretch * wobble;
-      const doff = Math.sin(angle) * radius * wobble;
-      const f2 = builder.frameAt(s + ds);
-      const p = builder.point(f2, rut + doff, 1, 0.012);
-      rim.push(parts.polish.vertex(
-        p, 0.5 + Math.cos(angle) * 0.5, 0.5 + Math.sin(angle) * 0.5,
-        [0.10, 0.13, 0.16, 0]
-      ));
+    const radius = 0.42 + rng() * 0.5;
+    const stretch = 1.5 + rng() * 0.9;
+    const phaseA = rng() * Math.PI * 2;
+    const phaseB = rng() * Math.PI * 2;
+    const segments = 22;
+    const ringIds: number[][] = [];
+    for (let ring = 0; ring < rings.length; ring++) {
+      const ids: number[] = [];
+      for (let k = 0; k < segments; k++) {
+        const angle = (k / segments) * Math.PI * 2;
+        const wobble = 1 + Math.sin(angle * 2 + phaseA) * 0.20
+          + Math.sin(angle * 3 + phaseB) * 0.13;
+        const ds = Math.cos(angle) * radius * stretch * wobble * rings[ring].f;
+        const doff = Math.sin(angle) * radius * 0.72 * wobble * rings[ring].f;
+        const f2 = builder.frameAt(s + ds);
+        const p = builder.point(f2, rut + doff, 1, rings[ring].lift);
+        ids.push(parts.polish.vertex(
+          p, 0.5 + Math.cos(angle) * 0.5 * rings[ring].f,
+          0.5 + Math.sin(angle) * 0.5 * rings[ring].f, rings[ring].c));
+      }
+      ringIds.push(ids);
     }
-    for (let k = 0; k < segments; k++) {
-      parts.polish.tri(centerId, rim[(k + 1) % segments], rim[k]);
+    for (let ring = 0; ring < rings.length - 1; ring++) {
+      for (let k = 0; k < segments; k++) {
+        const next = (k + 1) % segments;
+        if (ring === 0) {
+          parts.polish.tri(ringIds[0][0], ringIds[1][next], ringIds[1][k]);
+        } else {
+          parts.polish.quad(
+            ringIds[ring][k], ringIds[ring][next],
+            ringIds[ring + 1][next], ringIds[ring + 1][k]);
+        }
+      }
     }
     parts.counts.puddles++;
   }

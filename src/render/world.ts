@@ -56,6 +56,7 @@ import {
   composeMatrix,
   coneGeo,
   discGeo,
+  puddleGeo,
   displacedBlob,
   farImpostorGeo,
   fbm2,
@@ -323,7 +324,10 @@ export function terrainHeight(x: number, z: number): number {
   // an upper switchback can never slice across the lower road.
   const nearest = nearestTrackCoarse(x, z);
   if (nearest.distance < 27) {
-    const cap = nearest.sample.y - 0.16 + Math.max(0, nearest.distance - 9) * 0.24;
+    // The cap slope starts past the corridor and the guardrail
+    // line. Starting at 9 m let coarse terrain triangles lean a
+    // grass bank into the corridor edge and swallow the nose.
+    const cap = nearest.sample.y - 0.16 + Math.max(0, nearest.distance - 11.5) * 0.30;
     height = Math.min(height, cap);
   }
   // Crest and coast descent landform. The inland side (negative
@@ -722,7 +726,8 @@ export class World {
       roughness: 0.6, metalness: 0.1, envMapIntensity: 0.4
     });
     this.puddleMaterial = new THREE.MeshStandardMaterial({
-      color: 0x2c3e47, roughness: 0.06, metalness: 0.0, transparent: true, opacity: 0.30,
+      color: 0xffffff, vertexColors: true, roughness: 0.05, metalness: 0.0,
+      transparent: true, opacity: 1.0,
       depthWrite: false,
       envMapIntensity: 1.1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
     });
@@ -1621,7 +1626,7 @@ export class World {
           let y: number;
           if (abs < 7.6) y = roadY - 0.17;
           else if (abs < 9) y = Math.min(Math.max(groundY + 0.05, roadY - 0.42), roadY - 0.10);
-          else if (abs < 11) y = Math.min(Math.max(groundY + 0.05, roadY - 0.85), roadY + 0.55);
+          else if (abs < 11) y = Math.min(Math.max(groundY + 0.05, roadY - 0.85), roadY + 0.22);
           else y = groundY + 0.05;
           const i = r * totalCols + side * colsPerSide + cIdx;
           positions[i * 3] = x;
@@ -1885,8 +1890,9 @@ export class World {
       const sample = sampleAtFraction(fraction);
       const x = sample.x + sample.nx * offset;
       const z = sample.z + sample.nz * offset;
-      const y = this.roadHeightAt(sample, offset) + 0.03;
-      puddleBatch.add(discGeo(radius, Math.floor(fraction * 10000)), composeMatrix(x, y, z, rng() * Math.PI), white);
+      const y = this.roadHeightAt(sample, offset) + 0.012;
+      puddleBatch.add(puddleGeo(radius * 0.62, Math.floor(fraction * 10000)),
+        composeMatrix(x, y, z, -sample.heading), white);
     }
     const paintMaterial = new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.82, metalness: 0,
@@ -4514,12 +4520,12 @@ export class World {
       for (const [fraction, offset, radius] of puddleSpots) {
         const sample = sampleAtFraction(fraction);
         puddleBatch.add(
-          discGeo(radius, Math.floor(fraction * 20000), 0.42),
+          puddleGeo(radius * 0.8, Math.floor(fraction * 20000)),
           composeMatrix(
             sample.x + sample.nx * offset,
-            this.roadHeightAt(sample, offset) + 0.038,
+            this.roadHeightAt(sample, offset) + 0.014,
             sample.z + sample.nz * offset,
-            rng() * Math.PI
+            -sample.heading
           ),
           white
         );
@@ -7127,7 +7133,7 @@ export class World {
     const reflectionTier = quality.reflectionTier ?? (quality.name === "low" ? 0 : quality.name === "medium" ? 1 : 2);
     this.seaUniforms.uDetail.value = reflectionTier;
     this.puddleMaterial.envMapIntensity = 0.45 + reflectionTier * 0.45;
-    this.puddleMaterial.opacity = reflectionTier === 0 ? 0.30 : 0.42;
+    this.puddleMaterial.opacity = reflectionTier === 0 ? 0.8 : 1.0;
     this.sliceAsphaltMaterial.envMapIntensity = 0.14 + reflectionTier * 0.12;
     this.cliffMaterial.envMapIntensity = 0.24 + reflectionTier * 0.05;
     this.facadeMaterial.envMapIntensity = 0.17 + reflectionTier * 0.05;

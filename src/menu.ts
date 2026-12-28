@@ -5,6 +5,7 @@
 // loading bar then stays up until the game reports truly ready.
 import "./style.css";
 import { CAR_SPECS, getCarSpec, type CarId } from "./sim/cars.js";
+import { bindVolumeSliders } from "./volumes.js";
 
 export interface DriveIntent {
   car: CarId;
@@ -130,6 +131,7 @@ if (!staging) {
     ? (stored as string)
     : window.matchMedia("(pointer: coarse)").matches ? "low" : "high";
   refreshShellGarage();
+  bindVolumeSliders();
   const cycle = (step: number) => {
     if (window.__arcaGameBooted) return;
     const index = CAR_SPECS.findIndex((entry) => entry.id === selected.id);

@@ -24,7 +24,7 @@ export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
   },
   medium: {
     name: "medium", targetWidth: 1600, minWidth: 960, shadowMap: 1024,
-    shadowDistance: 108, vegetationScale: 0.72, particleScale: 0.62,
+    shadowDistance: 96, vegetationScale: 0.72, particleScale: 0.62,
     anisotropy: 4, grassScale: 0.64, drawDistance: 430,
     reflectionTier: 1, postTier: 1
   },
@@ -39,9 +39,9 @@ export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
   // little sooner and the 2048 map covers a tighter span, which
   // sharpens contact shadows instead of thinning the frame.
   high: {
-    name: "high", targetWidth: 1920, minWidth: 1152, shadowMap: 1536,
-    shadowDistance: 124, vegetationScale: 0.88, particleScale: 0.72,
-    anisotropy: 4, grassScale: 0.85, drawDistance: 500,
+    name: "high", targetWidth: 1920, minWidth: 1152, shadowMap: 1280,
+    shadowDistance: 105, vegetationScale: 0.80, particleScale: 0.65,
+    anisotropy: 4, grassScale: 0.75, drawDistance: 440,
     reflectionTier: 1, postTier: 2
   },
   ultra: {

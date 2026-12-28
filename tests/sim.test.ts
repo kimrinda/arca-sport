@@ -703,9 +703,9 @@ test("desktop quality profiles carry grass, draw distance, and tier fields", () 
   assert.ok(low.shadowDistance < medium.shadowDistance && medium.shadowDistance < high.shadowDistance && high.shadowDistance < ultra.shadowDistance);
   assert.equal(ultra.shadowMap, 2048);
   // High is the default desktop tier and is budgeted under the
-  // reference frame cost, so it carries a 1536 shadow map over a
+  // reference frame cost, so it carries a 1280 shadow map over a
   // tight distance and anisotropy 4.
-  assert.equal(high.shadowMap, 1536);
+  assert.equal(high.shadowMap, 1280);
   assert.equal(high.anisotropy, 4);
 });
 
@@ -1294,4 +1294,65 @@ test("loading retry only on a no progress stall and withdraws on progress", () =
   assert.equal(state.done, true);
   assert.equal(state.retryVisible, false);
   assert.equal(state.label, "Circuit ready");
+});
+
+test("track height is continuous along the centreline, no staircase judder", () => {
+  // Regression: queryTrack used to return the nearest sample height
+  // with no interpolation, so on a grade the contact patches stepped
+  // up to 0.30 m every 1.34 m and the tyres sank and freed in a
+  // repeat judder on flat looking asphalt. Walking the centreline in
+  // 5 cm steps must now be smooth everywhere, steepest descent
+  // included: no single step may jump more than the grade allows.
+  for (const fraction of [0.05, 0.43, 0.605, 0.80, 0.93]) {
+    let previous: number | null = null;
+    let maxJump = 0;
+    for (let d = 0; d < 300; d += 0.05) {
+      // Interpolate the walk position between samples; stepping to
+      // nearest sample positions would jump the probe itself.
+      const station = (fraction * TRACK_LENGTH + d) % TRACK_LENGTH;
+      const spacing = TRACK_LENGTH / TRACK_SAMPLES.length;
+      const index = Math.floor(station / spacing) % TRACK_SAMPLES.length;
+      const next = TRACK_SAMPLES[(index + 1) % TRACK_SAMPLES.length];
+      const a = TRACK_SAMPLES[index];
+      const t = (station - index * spacing) / spacing;
+      const query = queryTrack(
+        a.x + (next.x - a.x) * t, a.z + (next.z - a.z) * t, index);
+      if (previous !== null) {
+        maxJump = Math.max(maxJump, Math.abs(query.height - previous));
+      }
+      previous = query.height;
+    }
+    assert.ok(maxJump < 0.02,
+      `fraction ${fraction} height jump ${maxJump.toFixed(4)} m in 5 cm`);
+  }
+});
+
+test("brake heat builds under sustained braking and cools after", () => {
+  const hot = dyno("kaze-gt", 6,
+    (_t, car) => car.forwardSpeed > 8
+      ? { ...idle, brake: 1 }
+      : { ...idle, throttle: 1 }, 55);
+  const peak = Math.max(...hot.brakeHeat);
+  assert.ok(peak > 0.55, `brake heat peak ${peak.toFixed(2)}`);
+  assert.ok(hot.brakeHeat[0] >= hot.brakeHeat[2],
+    "front discs run hotter than rears under pedal braking");
+  const before = Math.max(...hot.brakeHeat);
+  for (let i = 0; i < 120 * 20; i++) {
+    stepCar(hot, { ...idle, throttle: 0.4 }, 1 / 120, "kaze-gt");
+  }
+  assert.ok(Math.max(...hot.brakeHeat) < before * 0.6,
+    `brake heat cools ${before.toFixed(2)} to ${Math.max(...hot.brakeHeat).toFixed(2)}`);
+});
+
+test("volume settings default sane and clamp to the slider range", async () => {
+  const { DEFAULT_AUDIO_VOLUMES, clampVolume, loadVolumes } =
+    await import("../src/volumes.js");
+  assert.equal(DEFAULT_AUDIO_VOLUMES.master, 0.95);
+  assert.equal(clampVolume(2), 1.5);
+  assert.equal(clampVolume(-1), 0);
+  assert.equal(clampVolume(Number.NaN), 1);
+  const loaded = loadVolumes();
+  for (const value of Object.values(loaded)) {
+    assert.ok(value >= 0 && value <= 1.5);
+  }
 });
