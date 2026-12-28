@@ -19,6 +19,7 @@
   },
   "include": [
     "src/sim",
+    "src/loadingState.ts",
     "src/render/carView.ts",
     "tests"
   ]

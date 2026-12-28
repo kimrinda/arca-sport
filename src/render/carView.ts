@@ -5607,7 +5607,22 @@ export class CarView {
 
   private loadAuthoredKaze(): void {
     const generation = ++this.authoredGeneration;
-    if (typeof window === "undefined" || String(this.spec.id) !== "kaze-gt") return;
+    // Publish hero readiness for the loading gate. Procedural cars are
+    // built synchronously and ready now; the Kaze GT is ready when its
+    // authored model lands or when the procedural fallback settles
+    // after a load failure. Gating on the authored Kaze dataset alone
+    // locked every other car, and a failed Kaze load, out of the game.
+    const publishHero = (ready: boolean): void => {
+      if (typeof document === "undefined" || this.ghost) return;
+      document.body.dataset.arcaHeroCarReady = ready ? "1" : "0";
+      document.body.dataset.arcaHeroCarId = String(this.spec.id);
+    };
+    if (typeof window === "undefined") return;
+    if (String(this.spec.id) !== "kaze-gt") {
+      publishHero(true);
+      return;
+    }
+    publishHero(false);
     const lodFile = this.ghost || this.detailLevel === 2
       ? "kaze-gt-lod2.glb"
       : this.detailLevel === 1
@@ -5636,8 +5651,13 @@ export class CarView {
         document.body.dataset.arcaKazeMaterials = JSON.stringify(
           kazeMaterialAudit(authored.bodyRoot));
       }
+      publishHero(true);
       void colorHex;
     }).catch((error: unknown) => {
+      if (generation !== this.authoredGeneration) return;
+      // The procedural fallback is the hero car now. Settle the gate
+      // instead of leaving loading waiting on a model that failed.
+      publishHero(true);
       if (typeof console !== "undefined") {
         console.warn("Authored Kaze GT failed to load, procedural fallback remains.", error);
       }

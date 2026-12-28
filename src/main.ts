@@ -42,8 +42,9 @@ import {
 } from "./render/tireEffects.js";
 import { setAuthoredStartupRenderer } from "./render/authoredAssets.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
+import { LoadingGate } from "./loadingState.js";
 
-const VERSION = "0.13.0";
+const VERSION = "0.13.1";
 const params = new URLSearchParams(window.location.search);
 const driveIntent = (window as unknown as {
   __arcaIntent?: { car: string; color: number; mode: string; sector: number; quality: string };
@@ -408,11 +409,14 @@ function configurePost(): void {
 const loadingPanel = $("loading");
 const loadingBar = $("loading-bar");
 const loadingLabel = $("loading-label");
+const loadingReadyButton = $("loading-ready") as HTMLButtonElement;
+const loadingRetryButton = $("loading-retry") as HTMLButtonElement;
 let loadingDone = false;
 let texturePct = 0;
 let texturesReadyAt = 0;
-let loadingFallback = false;
 const loadingStartedAt = performance.now();
+const loadingGate = new LoadingGate({ stallMs: 45000, startedAt: loadingStartedAt });
+let loadingTimer = 0;
 // Real transferred bytes so far, from resource timing. Same origin
 // static hosting reports transferSize; cached entries report near
 // zero, which is the honest repeat visit number.
@@ -423,69 +427,72 @@ function transferBytesSoFar(): number {
   }
   return total;
 }
+// Ready and Retry handlers attach exactly once, before any snapshot
+// can fire the transition, so the ready state always has a working
+// action. The ready click is the user gesture pointer lock needs.
+loadingReadyButton.addEventListener("click", () => {
+  if (!loadingGate.acceptReady()) return;
+  loadingReadyButton.disabled = true;
+  loadingPanel.classList.add("hidden");
+  loadingPanel.setAttribute("aria-hidden", "true");
+  document.body.dataset.arcaLoadingPhase = "driving";
+  void startGame();
+});
+loadingRetryButton.addEventListener("click", () => {
+  loadingRetryButton.disabled = true;
+  window.location.reload();
+});
 // The loading card is plain DOM with extracted CSS, so it paints before
 // this module runs and stays up through the synchronous world build.
 // Textures own the first 70 percent of the bar, authored placement
-// waves (published on body dataset by world.ts) own the rest, so the
-// label keeps moving with real counts instead of sitting at a texture
-// percentage while the circuit fills in behind a frozen looking card.
-// The panel lifts when textures are done and either authored placement
-// is final or a six second grace period passes, whichever comes first:
-// a slow authored wave must never lock the garage behind the card.
+// waves (published on body dataset by world.ts) own the rest. The
+// gate in loadingState.ts decides ready: textures done, authored
+// placement final after wave 3, selected hero car present. Wave 4 is
+// variant refinement and keeps streaming behind the driving budget;
+// waiting on it, or on an authored model only one car has, was the
+// static full bar with a Circuit ready label and no way in.
 function refreshLoading(): void {
   if (loadingDone) return;
-  const placed = Number(document.body.dataset.arcaAuthoredAssets ?? 0);
-  const total = Number(document.body.dataset.arcaAuthoredTotal ?? 0);
-  const authoredFinal = document.body.dataset.arcaAuthoredFinal === "1";
-  const authoredPct = authoredFinal ? 100
-    : total > 0 ? Math.min(99, Math.round((placed / total) * 100)) : 0;
-  const pct = Math.round(texturePct * 0.7 + authoredPct * 0.3);
-  loadingBar.style.width = `${pct}%`;
-  if (texturePct < 100) {
-    loadingLabel.textContent = `Loading circuit textures ${texturePct}%`;
-  } else if (!authoredFinal && total > 0) {
-    loadingLabel.textContent = `Placing circuit ${placed} of ${total}`;
-  } else {
-    loadingLabel.textContent = "Circuit ready";
-  }
-  const heroReady = Boolean(document.body.dataset.arcaAuthoredKaze) &&
-    document.body.dataset.arcaAuthoredWave4Done === "1";
-  if (texturePct >= 100 && authoredFinal && heroReady) {
-    loadingDone = true;
-    startupScheduler.setBudgetMs(2.5);
-    void precompileStaged(renderer, scene, camera,
-      { batchSize: 6, label: "shader-precompile-menu" });
-    // Honest bar: only a truly final load shows 100 percent. A grace
-    // or fallback lift keeps the real percentage and says detail is
-    // still streaming, instead of claiming ready at 100.
-    const streaming = false;
-    loadingBar.style.width = "100%";
-    loadingLabel.textContent = "Circuit ready";
-    document.body.dataset.arcaTexturesReady = "1";
-    document.body.dataset.arcaLoadingLiftMs =
-      String(Math.round(performance.now() - loadingStartedAt));
-    document.body.dataset.arcaLoadingStreamPending = streaming ? "1" : "0";
-    document.body.dataset.arcaTransferBytesAtLift =
-      String(transferBytesSoFar());
-    document.body.dataset.arcaReadyMs =
-      String(Math.round(performance.now() - loadingStartedAt));
-    if (driveIntent && !params.get("view")) {
-      // The bar stayed until truly ready. One click here is the user
-      // gesture pointer lock needs, then driving starts immediately.
-      const readyButton = $("loading-ready") as HTMLButtonElement;
-      readyButton.classList.remove("hidden");
-      readyButton.focus();
-      readyButton.addEventListener("click", () => {
-        loadingPanel.classList.add("hidden");
-        loadingPanel.setAttribute("aria-hidden", "true");
-        void startGame();
-      }, { once: true });
-    } else if (params.get("view") !== "loading") {
-      window.setTimeout(() => {
-        loadingPanel.classList.add("hidden");
-        loadingPanel.setAttribute("aria-hidden", "true");
-      }, params.get("view") ? 0 : 420);
-    }
+  const state = loadingGate.update({
+    texturePct,
+    placed: Number(document.body.dataset.arcaAuthoredAssets ?? 0),
+    total: Number(document.body.dataset.arcaAuthoredTotal ?? 0),
+    authoredFinal: document.body.dataset.arcaAuthoredFinal === "1",
+    heroReady: document.body.dataset.arcaHeroCarReady === "1" ||
+      Boolean(document.body.dataset.arcaAuthoredKaze)
+  }, performance.now());
+  loadingBar.style.width = `${state.pct}%`;
+  loadingLabel.textContent = state.label;
+  document.body.dataset.arcaLoadingPhase = state.phase;
+  document.body.dataset.arcaLoadingPct = String(state.pct);
+  // Retry only for a genuine no progress stall. Progress resuming or
+  // ready landing withdraws it; a timeout never overwrites ready.
+  loadingRetryButton.classList.toggle("hidden", !state.retryVisible);
+  document.body.dataset.arcaLoadingFallback = state.retryVisible ? "1" : "0";
+  if (!state.done) return;
+  loadingDone = true;
+  window.clearInterval(loadingTimer);
+  startupScheduler.setBudgetMs(2.5);
+  void precompileStaged(renderer, scene, camera,
+    { batchSize: 6, label: "shader-precompile-menu" });
+  document.body.dataset.arcaTexturesReady = "1";
+  document.body.dataset.arcaLoadingLiftMs =
+    String(Math.round(performance.now() - loadingStartedAt));
+  document.body.dataset.arcaLoadingStreamPending =
+    document.body.dataset.arcaAuthoredWave4Done === "1" ? "0" : "1";
+  document.body.dataset.arcaTransferBytesAtLift =
+    String(transferBytesSoFar());
+  document.body.dataset.arcaReadyMs =
+    String(Math.round(performance.now() - loadingStartedAt));
+  if (driveIntent && !params.get("view")) {
+    loadingReadyButton.disabled = false;
+    loadingReadyButton.classList.remove("hidden");
+    loadingReadyButton.focus();
+  } else if (params.get("view") !== "loading") {
+    window.setTimeout(() => {
+      loadingPanel.classList.add("hidden");
+      loadingPanel.setAttribute("aria-hidden", "true");
+    }, params.get("view") ? 0 : 420);
   }
 }
 function setLoadingProgress(done: number, total: number, label = "circuit textures"): void {
@@ -507,24 +514,7 @@ window.addEventListener("arca-texture-progress", (event) => {
   const detail = (event as CustomEvent<{ done: number; total: number; label?: string }>).detail;
   if (detail) setLoadingProgress(detail.done, detail.total, detail.label);
 });
-const loadingTimer = window.setInterval(() => {
-  refreshLoading();
-  if (loadingDone) window.clearInterval(loadingTimer);
-}, 250);
-// Hard fallback: never trap the player behind the card if a texture or
-// authored event is lost. Thirty seconds matches the old behavior.
-window.setTimeout(() => {
-  // Never lift before ready. A stuck load surfaces retry instead of
-  // dropping the player into a half placed circuit.
-  if (!loadingDone) {
-    loadingFallback = true;
-    document.body.dataset.arcaLoadingFallback = "1";
-    loadingLabel.textContent = "Still loading. Slow connection or a stalled asset.";
-    const retry = $("loading-retry") as HTMLButtonElement;
-    retry.classList.remove("hidden");
-    retry.addEventListener("click", () => window.location.reload(), { once: true });
-  }
-}, 90000);
+loadingTimer = window.setInterval(refreshLoading, 250);
 // Record transferred bytes once authored placement is final, so first
 // load proof can split menu usable bytes from full stream bytes.
 const authoredFinalTimer = window.setInterval(() => {
@@ -849,9 +839,12 @@ async function startGame(): Promise<void> {
   // per frame so it can never starve render or input again.
   startupScheduler.setBudgetMs(1.5);
   lockForDrive();
-  await audio.start();
-  audio.setMuted(audio.muted);
-  audio.uiClick();
+  // Audio must never gate entering the game: a suspended context
+  // whose resume promise never settles would leave the ready click
+  // dead. Start it beside the transition, not in front of it.
+  void audio.start()
+    .then(() => { audio.setMuted(audio.muted); audio.uiClick(); })
+    .catch(() => { /* silent run beats a stuck ready screen */ });
   resetRun();
   mode = "playing";
   document.body.classList.add("playing");
@@ -1610,10 +1603,12 @@ let shotFramesAfterReady = 0;
 
 function frame(now: number): void {
   frameCount++;
-  // Authored ready means final: every progressive wave placed (or
-  // failed and inventoried), plus the authored Kaze. First placement
-  // is wave1 and must never satisfy a gate capture.
-  const authoredLoaded = Boolean(document.body.dataset.arcaAuthoredKaze &&
+  // Authored ready means final: placement final after wave 3 (or
+  // failed and inventoried), plus the selected hero car present.
+  // First placement is wave1 and must never satisfy a gate capture.
+  const authoredLoaded = Boolean(
+    (document.body.dataset.arcaHeroCarReady === "1" ||
+      document.body.dataset.arcaAuthoredKaze) &&
     document.body.dataset.arcaAuthoredFinal === "1");
   const shotWaitMs = performance.now() - shotStartedAt;
   if (shotMode && !(loadingDone && authoredLoaded) && shotWaitMs < shotTimeoutMs) {
@@ -1621,6 +1616,17 @@ function frame(now: number): void {
     // costs seconds and starves the GLB parsing it is waiting for.
     // Progressive waves still place; the settle frames after final
     // present the completed frame.
+    lastTime = now;
+    requestAnimationFrame(frame);
+    return;
+  }
+  // While the Drive loading card is up, do not render the scene
+  // behind it. Full scene frames compete with texture upload and
+  // authored wave merges on the main thread and can starve placement
+  // for minutes on slow CPUs; the card is the whole screen anyway.
+  // The loading timer keeps the bar and stall watchdog moving, and
+  // rendering starts at the ready state.
+  if (driveIntent && !loadingDone && !shotMode) {
     lastTime = now;
     requestAnimationFrame(frame);
     return;

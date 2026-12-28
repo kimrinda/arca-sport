@@ -113,7 +113,10 @@ async function bootGame(intent: DriveIntent | null): Promise<void> {
     document.body.dataset.arcaEngineLoadedMs = String(Math.round(performance.now()));
   } catch (error) {
     label.textContent = "Loading failed. Check connection and retry.";
+    document.body.dataset.arcaLoadingPhase = "failed";
+    $("loading-ready").classList.add("hidden");
     const retry = $("loading-retry") as HTMLButtonElement;
+    retry.disabled = false;
     retry.classList.remove("hidden");
     retry.addEventListener("click", () => window.location.reload(), { once: true });
     console.error(error);

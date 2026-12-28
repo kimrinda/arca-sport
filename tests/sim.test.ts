@@ -42,6 +42,7 @@ import {
   sampleIndexAtDistance
 } from "../src/sim/track.js";
 import { carViewInventory } from "../src/render/carView.js";
+import { LoadingGate, evaluateLoading } from "../src/loadingState.js";
 
 const idle: CarInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false };
 
@@ -1156,4 +1157,71 @@ test("sustained full throttle for 10 seconds stays finite and fast in every car"
     assert.ok(car.forwardSpeed > 20, `${spec.id} speed ${car.forwardSpeed}`);
     assert.ok(elapsedMs < 2000, `${spec.id} 1200 steps took ${elapsedMs}ms`);
   }
+});
+
+test("loading gate goes Drive, progress, ready, click, driving", () => {
+  const gate = new LoadingGate({ stallMs: 45000, startedAt: 0 });
+  let state = gate.update(
+    { texturePct: 0, placed: 0, total: 947, authoredFinal: false, heroReady: false }, 0);
+  assert.equal(state.phase, "textures");
+  assert.equal(state.done, false);
+  assert.equal(gate.acceptReady(), false, "click before ready must not drive");
+  state = gate.update(
+    { texturePct: 100, placed: 500, total: 947, authoredFinal: false, heroReady: true }, 5000);
+  assert.equal(state.phase, "placing");
+  assert.ok(state.pct < 100);
+  assert.match(state.label, /Placing circuit 500 of 947/);
+  state = gate.update(
+    { texturePct: 100, placed: 947, total: 947, authoredFinal: true, heroReady: true }, 9000);
+  assert.equal(state.done, true);
+  assert.equal(state.pct, 100);
+  assert.equal(state.label, "Circuit ready");
+  assert.equal(state.retryVisible, false);
+  assert.equal(gate.acceptReady(), true, "ready click starts driving");
+  assert.equal(gate.state(9000).driving, true);
+  assert.equal(gate.acceptReady(), false, "ready click fires once");
+});
+
+test("loading never shows static Circuit ready before the transition", () => {
+  // The 0.13.0 stuck screen: textures done and authored final, but the
+  // hero condition unmet. Bar and label must not claim ready.
+  const waiting = evaluateLoading(
+    { texturePct: 100, placed: 947, total: 947, authoredFinal: true, heroReady: false });
+  assert.equal(waiting.ready, false);
+  assert.ok(waiting.pct < 100, `pct ${waiting.pct}`);
+  assert.notEqual(waiting.label, "Circuit ready");
+  assert.equal(waiting.phase, "hero");
+  // Wave 4 refinement is not part of the snapshot at all: authored
+  // final plus hero present is ready even while refinement streams.
+  const ready = evaluateLoading(
+    { texturePct: 100, placed: 947, total: 947, authoredFinal: true, heroReady: true });
+  assert.equal(ready.ready, true);
+  assert.equal(ready.pct, 100);
+});
+
+test("loading retry only on a no progress stall and withdraws on progress", () => {
+  const gate = new LoadingGate({ stallMs: 45000, startedAt: 0 });
+  const stuck = { texturePct: 80, placed: 100, total: 947, authoredFinal: false, heroReady: false };
+  let state = gate.update(stuck, 0);
+  assert.equal(state.retryVisible, false);
+  state = gate.update(stuck, 44999);
+  assert.equal(state.retryVisible, false, "no retry before the stall window");
+  state = gate.update(stuck, 45000);
+  assert.equal(state.retryVisible, true, "retry after 45 s without progress");
+  assert.match(state.label, /Still loading/);
+  // Progress resumes: retry withdraws and the stage label returns.
+  state = gate.update({ ...stuck, texturePct: 90 }, 46000);
+  assert.equal(state.retryVisible, false);
+  assert.match(state.label, /Loading circuit textures 90%/);
+  // Retry success path: the load completes and ready wins over retry.
+  state = gate.update(
+    { texturePct: 100, placed: 947, total: 947, authoredFinal: true, heroReady: true }, 47000);
+  assert.equal(state.done, true);
+  assert.equal(state.retryVisible, false);
+  assert.equal(state.label, "Circuit ready");
+  // A late clock check can never overwrite the ready state.
+  state = gate.state(47000 + 10 * 60 * 1000);
+  assert.equal(state.done, true);
+  assert.equal(state.retryVisible, false);
+  assert.equal(state.label, "Circuit ready");
 });

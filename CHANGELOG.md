@@ -2,6 +2,40 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.13.1] - 2026-12-28
+
+Loading gate fix. No new features, assets, or layout changes.
+
+### Fixed
+
+- The loading screen could sit at a full bar with a static Circuit
+  ready label and no way into the game, then offer Retry loading in a
+  loop. The bar and label were computed from textures and authored
+  placement, but the ready transition also waited on wave 4 variant
+  refinement and on an authored model dataset that only the Kaze GT
+  publishes. Wave 4 merges can run for minutes after the network goes
+  idle, and selecting any other car, or a failed Kaze model load,
+  never published the dataset at all.
+- Ready now means textures done, authored placement final after
+  wave 3, and the selected hero car present. Wave 4 refinement keeps
+  streaming behind the driving scheduler budget. Hero readiness
+  publishes for every car, including the procedural fallback when an
+  authored load fails.
+- The bar reaches 100 percent and the label says Circuit ready only
+  in the ready state, with the Ready button shown, enabled, and
+  focused. Before that the bar caps at 99 percent with a stage label.
+- Retry loading appears only after 45 seconds with zero progress,
+  withdraws when progress resumes or ready lands, and can no longer
+  overwrite the ready state.
+- Loading state machine tests cover Drive, progress, ready, click,
+  driving, the static ready regression, stalled retry, and retry
+  recovery.
+- The scene no longer renders behind the Drive loading card, so full
+  scene frames cannot starve texture upload and authored placement
+  on the main thread. Audio startup no longer gates entering the
+  game, so a suspended audio context cannot leave the ready click
+  dead.
+
 ## [0.13.0] - 2026-12-28
 
 Mountain pass sector batch: steep climb, high rock cliff on one side,
