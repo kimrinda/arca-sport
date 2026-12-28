@@ -5,18 +5,21 @@ volcanic circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.12.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.13.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
 hardware and touch devices. The full game download is about 86
-MB. Textures and authored models stream in progressively over canvas and
-procedural fallbacks, so the garage appears before every asset has
-arrived, but a fast connection helps on first load.
+MB. First open is a light menu over a scene image. Pressing Drive shows
+a real loading bar that stays until the circuit is truly ready, so a
+fast connection helps on first load.
 
 Pick a car in the garage, then attack **Karang Selatan**, a 2.4 km closed
 circuit that starts at a small harbor, crosses a tied arch estuary bridge,
-climbs basalt switchbacks through coffee and pine highland, rounds a
-lighthouse hairpin, and drops back to the rocky coast.
+then climbs a steep mountain pass through basalt switchbacks, coffee
+ledges, and pine highland to a 118 m crest and lighthouse hairpin. One
+side is a high fractured rock wall close to the shoulder, the other
+falls into a deep ravine toward valley and sea, before the road drops
+steeply back to the rocky coast.
 
 ![Kaze GT in the coffee highland sector](docs/images/coffee.jpg)
 
@@ -47,7 +50,7 @@ and lighting treatment.
   linked direction changes that raise the combo multiplier. Barrier
   contact breaks the combo.
 - **Free Run:** no results screen, just drive the circuit.
-- **Practice:** start at the harbor, highland, or lighthouse sector.
+- **Practice:** start at the harbor, mountain pass, or crest descent sector.
 - Results after every timed lap: lap and sector times, drift score, top
   speed, offroad time, contacts, and your local records for that car.
 - Input recording is stored with your best lap in a compact run length
@@ -96,7 +99,26 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.12.0 is a light menu and honest loading pass. First open loads only a small menu shell over a scene capture image, about 12 KB of JavaScript, with no 3D world, models, or texture packs. Pressing Drive lazy loads the game chunk and shows a real loading bar that stays until textures, authored placement, and the hero car are truly ready, then one click starts driving with pointer lock. It builds on the 0.11.0 modified exhaust, drift smoke, and tire mark pass.
+Version 0.13.0 is the mountain pass release. The pass sector runs about
+1.30 km from the switchbacks through coffee, hairpin, crest, and coast
+descent. Road elevation rises from about 2 m at the harbor to 118 m at
+the crest. Smoothed grade reaches about 18.7 percent on the climb and
+22.8 percent on the descent, and slope force in the simulation follows
+the same spline the road ribbon renders. Terrain cross section is now
+one sided mountain road: fractured cliff with strata, ledges, drip
+stains, lichen, talus, and selective retaining close to one shoulder,
+deep ravine with gullies, scree, valley forest, and a river line far
+below on the other. Cliff and ravine swap sides across the crest
+saddle. Farmhouses sit on ledge shelves above the drop, the lighthouse
+keeps its spur pad, guardrail follows the ravine lip through the pass
+and only joins the cliff side at the hairpin and sharp corners, and
+corridor collision still scrapes and deflects instead of dropping the
+car. AI braking now accounts for slope, so descent braking points move
+earlier instead of arriving hot. No new assets, textures, models, or
+audio ship with the sector; the merged gate terrain and seamless nature
+pack carry the new geometry.
+
+It builds on the 0.12.0 light menu and honest loading pass. First open loads only a small menu shell over a scene capture image, about 12 KB of JavaScript, with no 3D world, models, or texture packs. Pressing Drive lazy loads the game chunk and shows a real loading bar that stays until textures, authored placement, and the hero car are truly ready, then one click starts driving with pointer lock. It builds on the 0.11.0 modified exhaust, drift smoke, and tire mark pass.
 Every car now stores exhaust energy under load and spends it as pops,
 bangs, and flames on lift off, downshift, loaded upshift cut, limiter,
 launch wheelspin, and overrun crackle, with a different tune per engine:
@@ -187,9 +209,9 @@ npm run dev
 npm run build
 ```
 
-Forty six tests cover car spec separation, AI full laps for all four cars,
+Forty eight tests cover car spec separation, AI full laps for all four cars,
 drift initiation and catch, braking and top speed ordering, rear wheel
-drive versus all wheel drive behavior, gear shifts, exhaust bang triggers and per car character, track
+drive versus all wheel drive behavior, gear shifts, exhaust bang triggers and per car character, mountain pass elevation and grade, track
 query, lap sectors, drift scoring, ghost sampling, input recording round
 trip, run record sorting, deterministic simulation, render scale math,
 texture manifest and licence ledger coverage, and car triangle and draw
@@ -204,7 +226,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.11.0 is a desktop alpha, not a clean alpha. Known limits: the
+Version 0.13.0 is a desktop alpha, not a clean alpha. Known limits: the
 download is large for a browser game, first load streams tens of megabytes
 of textures and models, texture residency is still high without GPU
 compressed textures, the authored presentation covers the harbor, coffee,

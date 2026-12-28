@@ -326,37 +326,37 @@ export function terrainHeight(x: number, z: number): number {
     const cap = nearest.sample.y - 0.16 + Math.max(0, nearest.distance - 9) * 0.24;
     height = Math.min(height, cap);
   }
-  // Hairpin sector landform. The natural massif stands 40 m or more above
-  // the road on BOTH sides, which read as a smooth brown canyon. Reshape
-  // the corridor into a one sided road cut: the inland side (negative
-  // lateral) rises in broad terraces the cliff overlay can dress, while
-  // the coast side (positive lateral, lighthouse and sea) falls away as
-  // an open bank. The profile fades in and out along the lap so the
+  // Crest and coast descent landform. The inland side (negative
+  // lateral) rises as a high cliff close to the shoulder, while the
+  // coast side (positive lateral, lighthouse and sea) falls into a
+  // deep ravine. The profile fades in and out along the lap so the
   // switchback and coast sections keep their own grading, and it fades
   // with distance so the far hill stays a hill, just lower and greener.
   const sectorFraction = nearest.sample.s / TRACK_LENGTH;
-  // Coffee corridor landform. The massif used to stand 24 to 52 m tall on
-  // BOTH sides and the overlay terraced both walls, which read as a
-  // manicured grass canyon and buried the farmhouse lead behind risers.
-  // Now the corridor is asymmetric forest: the right side (positive
-  // lateral, screen right at the staging view) keeps a high coffee
-  // terrace massif with noise varied bench heights and gully carves,
-  // while the left side falls to a low canopy slope with building
-  // clearings flattened around the farmhouse fractions so the lead
+  // Coffee mountain pass landform. The right side (positive lateral)
+  // is a high fractured rock wall with coffee terraces on its ledges.
+  // The left side drops into a ravine, with farmhouse clearings
+  // flattened into local ledge shelves above the drop so the lead
   // house sits in a clearing the road can see into. The gate terrain
   // overlay and authored planting both probe this function, so the
   // whole sector regrades together. Road ribbon, guardrail and spline
   // are untouched: the profile starts past the shoulder at 7.5 m.
   const coffeeSector = smoothstep(0.360, 0.392, sectorFraction) *
     smoothstep(0.494, 0.460, sectorFraction);
-  if (coffeeSector > 0 && nearest.distance > 7.5 && nearest.distance < 172) {
+  if (coffeeSector > 0 && nearest.distance > 7.5 && nearest.distance < 190) {
     const d = nearest.distance;
     const rightSide = nearest.lateral > 0;
+    // Mountain pass cross section. The right side is now a high rock
+    // wall close behind the shoulder, not a distant terrace hill. The
+    // left side drops into a ravine, with farmhouse clearings below
+    // carving local ledge shelves back into the face.
     const profile: Array<[number, number]> = rightSide
-      ? [[7.5, -0.25], [10, 0.2], [13, 1.6], [17, 3.6], [22, 6.2], [28, 9.6],
-         [36, 13.8], [48, 19.0], [65, 25.0], [90, 32.0], [125, 40.0]]
-      : [[7.5, -0.3], [11, -0.1], [15, 0.7], [20, 1.6], [27, 2.9], [36, 4.8],
-         [48, 7.4], [65, 11.0], [90, 16.0], [125, 23.0]];
+      ? [[7.5, -0.25], [9.5, 0.7], [11.5, 2.6], [14, 5.8], [17, 9.6],
+         [21, 14.2], [26, 19.4], [33, 25.2], [44, 32.0], [60, 39.0],
+         [82, 46.0], [112, 54.0], [140, 60.0]]
+      : [[7.5, -0.35], [9.5, -1.4], [11.5, -3.8], [14, -7.6], [17, -12.4],
+         [21, -18.2], [26, -24.8], [33, -32.0], [44, -41.0], [60, -50.0],
+         [82, -60.0], [112, -70.0], [140, -76.0]];
     let rel = profile[profile.length - 1][1];
     for (let i = 0; i < profile.length - 1; i++) {
       const [d0, h0] = profile[i];
@@ -379,8 +379,12 @@ export function terrainHeight(x: number, z: number): number {
       rel -= Math.max(0, fbm2(x * 0.030 + 9, z * 0.030, 2) - 0.60) * 15 *
         smoothstep(16, 34, d) * (1 - smoothstep(72, 122, d));
     } else {
-      rel += (fbm2(x * 0.016 - 5, z * 0.016 + 8, 3) - 0.5) * 2.6 *
-        smoothstep(16, 46, d);
+      // Ravine ribs and gully carves so the drop is a fractured face
+      // with ledges, not one smooth chute under the guardrail.
+      rel += (fbm2(x * 0.016 - 5, z * 0.016 + 8, 3) - 0.5) * 4.2 *
+        smoothstep(13, 42, d);
+      rel -= Math.max(0, fbm2(x * 0.034 + 11, z * 0.034 - 7, 2) - 0.58) * 13 *
+        smoothstep(14, 30, d) * (1 - smoothstep(70, 118, d));
     }
     // Building clearings and benches: flatten a pad at house depth so
     // foundations sit on ground the frame can read, not inside a riser.
@@ -396,19 +400,25 @@ export function terrainHeight(x: number, z: number): number {
         smoothstep(40, 27, d) * smoothstep(9, 14, d);
       if (w > 0.01) rel = lerp(rel, padRel + (d - 21) * 0.05, w * 0.86);
     }
-    const weight = coffeeSector * (1 - smoothstep(122, 170, d));
+    const weight = coffeeSector * (1 - smoothstep(138, 188, d));
     height = lerp(height, nearest.sample.y + rel, weight);
   }
   const sector = smoothstep(0.448, 0.495, sectorFraction) *
-    smoothstep(0.768, 0.718, sectorFraction);
-  if (sector > 0 && nearest.distance > 7.5 && nearest.distance < 155) {
+    smoothstep(0.888, 0.832, sectorFraction);
+  if (sector > 0 && nearest.distance > 7.5 && nearest.distance < 190) {
     const d = nearest.distance;
     const cutSide = nearest.lateral < 0;
+    // Crest and coast descent cross section: inland cliff rises
+    // steeply within metres of the shoulder, coast side falls into a
+    // deep ravine toward valley and sea. This is the visual danger
+    // the corridor collision deliberately keeps playable.
     const profile: Array<[number, number]> = cutSide
-      ? [[7.5, -0.25], [10, 0.1], [13, 1.7], [17, 3.9], [22, 6.9], [28, 10.6],
-         [36, 14.6], [48, 19.2], [65, 24.5], [90, 30.5], [125, 38]]
-      : [[7.5, -0.3], [11, -0.9], [15, -2.1], [20, -3.9], [27, -6.4], [36, -9.8],
-         [48, -14.5], [65, -20.5], [90, -29.5], [125, -42]];
+      ? [[7.5, -0.25], [9.5, 0.8], [11.5, 3.2], [14, 7.0], [17, 11.4],
+         [21, 16.4], [26, 21.8], [33, 27.6], [44, 34.2], [60, 41.0],
+         [82, 48.0], [112, 56.0], [140, 62.0]]
+      : [[7.5, -0.35], [9.5, -1.8], [11.5, -4.8], [14, -9.4], [17, -15.0],
+         [21, -21.6], [26, -28.8], [33, -36.6], [44, -46.0], [60, -55.0],
+         [82, -65.0], [112, -75.0], [140, -82.0]];
     let rel = profile[profile.length - 1][1];
     for (let i = 0; i < profile.length - 1; i++) {
       const [d0, h0] = profile[i];
@@ -421,7 +431,11 @@ export function terrainHeight(x: number, z: number): number {
     // Rolling noise so neither slope is a ruled surface, stronger where
     // the backdrop hill takes over from the dressed overlay.
     rel += (fbm2(x * 0.018 + 7, z * 0.018 - 3, 3) - 0.5) *
-      (cutSide ? 3.4 : 2.6) * smoothstep(15, 44, d);
+      (cutSide ? 4.4 : 4.8) * smoothstep(12, 42, d);
+    if (!cutSide) {
+      rel -= Math.max(0, fbm2(x * 0.032 - 13, z * 0.032 + 5, 2) - 0.57) * 15 *
+        smoothstep(13, 29, d) * (1 - smoothstep(72, 122, d));
+    }
     if (cutSide) {
       // Broad terrace benches on the cut face. The overlay ribbon adds
       // the fine ledges; this keeps the terrain behind it stepped too.
@@ -429,7 +443,7 @@ export function terrainHeight(x: number, z: number): number {
       rel = lerp(rel, stepped, 0.36 * smoothstep(12, 24, d) * (1 - smoothstep(58, 98, d)));
     }
     const target = nearest.sample.y + rel;
-    const weight = sector * (1 - smoothstep(108, 152, d));
+    const weight = sector * (1 - smoothstep(138, 188, d));
     height = lerp(height, target, weight);
     // The lighthouse pad wins over the falling bank profile.
     height = lerp(height, LIGHTHOUSE_POS.y, smoothstep(34, 15, lhDist) * 0.9);

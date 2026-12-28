@@ -2,6 +2,50 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.13.0] - 2026-12-28
+
+Mountain pass sector batch: steep climb, high rock cliff on one side,
+ravine on the other, steep descent.
+
+### Changed
+
+- Karang Selatan elevation profile rebuilt around a mountain pass.
+  The pass sector runs about 1.30 km from switchbacks through coffee,
+  lighthouse hairpin, crest, and coast descent. Road elevation rises
+  from about 2 m at the harbor to 118 m at the crest, with smoothed
+  grade about 18.7 percent on the climb and 22.8 percent on the
+  descent. Slope force, braking zones, ghost, minimap, practice
+  sectors, recover, and wrong way all follow the same spline.
+- Terrain cross section is now one sided mountain road. One shoulder
+  sits under a high fractured rock wall with strata, ledges, drip
+  stains, lichen, talus, rockfall, and selective retaining. The other
+  shoulder drops into a deep ravine with gullies, scree, valley
+  forest, and a river line far below. Cliff and ravine swap sides
+  across the crest saddle. Coffee farmhouses sit on ledge shelves
+  above the drop and the lighthouse keeps its spur pad.
+- Guardrail follows the ravine lip continuously through the pass and
+  only joins the cliff side at the hairpin and sharp corners. The
+  pass corridor narrows from 8.8 m to 7.65 m, 7.35 m at the hairpin,
+  while corridor collision still scrapes and deflects instead of
+  dropping the car into the ravine.
+- AI braking accounts for slope gravity, so descent braking points
+  move earlier and climb braking eases. AI full laps still finish in
+  every car.
+- Practice sectors renamed S2 Mountain Pass and S3 Crest Descent.
+  Staging views added for pass climb, hairpin, crest, descent, and
+  cockpit.
+- No new assets, textures, models, or audio. Merged gate terrain and
+  the existing seamless nature pack carry the cliff and ravine, so
+  startup shell, Drive ready gate, and texture residency do not
+  regress.
+
+### Known limits
+
+- Desktop alpha, not a clean alpha. Mountain pass read, cliff and
+  ravine depth, descent braking feel, frame rate, and audio balance
+  still need desktop playtesting. Software rendering captures are
+  staging evidence only.
+
 ## [0.12.0] - 2026-12-28
 
 Light menu and honest loading batch from playtest feedback that Chrome

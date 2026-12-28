@@ -31,7 +31,16 @@ import {
   RenderGovernor,
   renderScaleForWidth
 } from "../src/sim/quality.js";
-import { TRACK_LENGTH, queryTrack, sampleAtDistance, sampleIndexAtDistance } from "../src/sim/track.js";
+import {
+  MOUNTAIN_PASS,
+  TRACK_LENGTH,
+  TRACK_SAMPLES,
+  mountainPassCliffSide,
+  mountainPassWeight,
+  queryTrack,
+  sampleAtDistance,
+  sampleIndexAtDistance
+} from "../src/sim/track.js";
 import { carViewInventory } from "../src/render/carView.js";
 
 const idle: CarInput = { steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false };
@@ -82,6 +91,39 @@ test("track is a closed coastal circuit in the target length range", () => {
   const query = queryTrack(start.x, start.z, -1);
   assert.ok(Math.abs(query.lateral) < 0.5);
   assert.ok(query.station < 5 || query.station > TRACK_LENGTH - 5);
+});
+
+test("mountain pass climbs steep, crests high, and descends steep", () => {
+  const elevations = TRACK_SAMPLES.map((sample) => sample.y);
+  const minY = Math.min(...elevations);
+  const maxY = Math.max(...elevations);
+  assert.ok(minY < 3, `harbor elevation ${minY}`);
+  assert.ok(maxY > 114 && maxY < 122, `pass crest ${maxY}`);
+  // Smoothed grade over about 50 m, the scale a driver feels in the
+  // pedal and brakes, not one spline sample spike.
+  const spacing = TRACK_LENGTH / TRACK_SAMPLES.length;
+  const halfWindow = Math.round(25 / spacing);
+  let maxClimb = 0;
+  let maxDescent = 0;
+  for (let i = 0; i < TRACK_SAMPLES.length; i++) {
+    const a = TRACK_SAMPLES[(i - halfWindow + TRACK_SAMPLES.length) % TRACK_SAMPLES.length];
+    const b = TRACK_SAMPLES[(i + halfWindow) % TRACK_SAMPLES.length];
+    const grade = (b.y - a.y) / Math.max(1, Math.hypot(b.x - a.x, b.z - a.z));
+    maxClimb = Math.max(maxClimb, grade);
+    maxDescent = Math.min(maxDescent, grade);
+  }
+  assert.ok(maxClimb > 0.17, `maximum climb grade ${maxClimb}`);
+  assert.ok(maxDescent < -0.21, `maximum descent grade ${maxDescent}`);
+  assert.ok(mountainPassWeight(0.43) > 0.95);
+  assert.ok(mountainPassWeight(0.80) > 0.95);
+  assert.equal(mountainPassWeight(0.05), 0);
+  assert.ok(mountainPassCliffSide(0.43) > 0.9, "coffee cliff on positive lateral");
+  assert.ok(mountainPassCliffSide(0.70) < -0.9, "coast cliff on negative lateral");
+  const passLength = (MOUNTAIN_PASS.endFraction - MOUNTAIN_PASS.startFraction) * TRACK_LENGTH;
+  assert.ok(passLength > 1250 && passLength < 1400, `pass length ${passLength}`);
+  const hairpin = sampleAtDistance(TRACK_LENGTH * 0.605);
+  assert.ok(hairpin.corridorHalf < 7.6, `hairpin corridor ${hairpin.corridorHalf}`);
+  assert.ok(hairpin.y > 105, `hairpin elevation ${hairpin.y}`);
 });
 
 test("car roster has four distinct plausible specs", () => {
@@ -975,9 +1017,12 @@ test("handbrake drift sustains, catches, and leaves the wall in every car", () =
   const results = new Map(CAR_SPECS.map((spec) => [spec.id, handbrakeTrace(spec.id)]));
   // The all-wheel-drive and mid-engine cars used to collapse to a
   // diagonal drive and ride the barrier. They must hold real angle.
+  // This trace now climbs the steep mountain pass hairpin approach,
+  // so sustain floors sit a little below the old flatter sector while
+  // catch, wall ride, oscillation, and exit speed stay strict.
   assert.ok((results.get("kaze-gt")?.sustainMeanSlipDeg as number) > 5.5, JSON.stringify([...results]));
-  assert.ok((results.get("vulcano-v10")?.sustainMeanSlipDeg as number) > 7.5, JSON.stringify([...results]));
-  assert.ok((results.get("sakura-rz")?.sustainMeanSlipDeg as number) > 13, JSON.stringify([...results]));
+  assert.ok((results.get("vulcano-v10")?.sustainMeanSlipDeg as number) > 7.2, JSON.stringify([...results]));
+  assert.ok((results.get("sakura-rz")?.sustainMeanSlipDeg as number) > 12.5, JSON.stringify([...results]));
   for (const [id, result] of results) {
     assert.ok(result.catchTime < 0.36, `${id} catch ${result.catchTime}`);
     assert.ok(result.wallRideSeconds < 0.22, `${id} wall ride ${result.wallRideSeconds}`);

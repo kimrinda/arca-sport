@@ -1728,7 +1728,7 @@ export function buildBrutalVegetation(
           if (vMapUv.x > 0.99 && (vMapUv.y > 0.99 || vMapUv.y < 0.01)) {
             diffuseColor.a = 1.0;
             #ifdef USE_COLOR
-              diffuseColor.rgb = vColor;
+              diffuseColor.rgb = vColor.rgb;
             #endif
           }
         #endif`);

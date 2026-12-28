@@ -1,5 +1,12 @@
 import * as THREE from "three";
-import { TRACK_LENGTH, TRACK_SAMPLES, type TrackSample } from "../sim/track.js";
+import {
+  MOUNTAIN_PASS,
+  TRACK_LENGTH,
+  TRACK_SAMPLES,
+  mountainPassCliffSide,
+  mountainPassWeight,
+  type TrackSample
+} from "../sim/track.js";
 import type { QualityName } from "../sim/quality.js";
 import {
   applyGroundBlend,
@@ -114,7 +121,11 @@ export interface GateTerrainOverlay {
 const SECTORS = {
   spawnHarbor: { start: -0.058, end: 0.142 },
   coffee: { start: 0.368, end: 0.487 },
-  hairpin: { start: 0.474, end: 0.737 }
+  hairpin: { start: 0.474, end: 0.737 },
+  mountainPass: {
+    start: MOUNTAIN_PASS.startFraction,
+    end: MOUNTAIN_PASS.endFraction
+  }
 } as const;
 
 type RGB = [number, number, number];
@@ -547,7 +558,8 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   const builders: Record<string, BuilderSet> = {
     spawnHarbor: newBuilderSet(),
     coffee: newBuilderSet(),
-    hairpin: newBuilderSet()
+    hairpin: newBuilderSet(),
+    mountainPass: newBuilderSet()
   };
 
   const rocks: InstanceSpec[] = [];
@@ -2585,6 +2597,180 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
           const { x, z } = pointXZ(st, side, dist);
           addRock(x, terrainHeight(x, z) + 0.12, z, 0.3 + rng() * 0.8);
         }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Mountain pass cliff and ravine skin. The base terrain now carves
+  // the cross section, but its 6.7 m cells cannot hold a near vertical
+  // face beside the shoulder. This merged ribbon follows the spline
+  // at corridor density: one side rises as a fractured rock wall,
+  // the other falls into a deep ravine. Sides swap across the crest
+  // saddle, farmhouses keep ledge shelves, and the lighthouse spur
+  // stays a pad above the coast drop. Existing cliff material and
+  // seamless nature pack carry it, so no new draw family, texture,
+  // model, or residency lands with the sector.
+  // ---------------------------------------------------------------------
+  {
+    const set = builders.mountainPass;
+    const stations = stationsIn(
+      SECTORS.mountainPass.start, SECTORS.mountainPass.end, 2.6);
+    const columns = [8.3, 9.3, 10.6, 12.2, 14.2, 16.8, 20, 24, 29, 35,
+      43, 53, 66, 82, 102];
+    const cliffProfile = [-0.2, 0.5, 1.8, 4.2, 7.4, 11.2, 15.8, 20.8,
+      26, 31.5, 37, 43, 49, 55, 62];
+    const ravineProfile = [-0.3, -1.2, -3.2, -6.4, -10.6, -15.6, -21.5,
+      -28, -35, -42.5, -50, -57, -64, -70, -76];
+    const farmhouseLedges: Array<[number, number]> = [
+      [0.398, 1.0], [0.436, 1.1], [0.449, 1.1], [0.464, 1.7]
+    ];
+    for (const side of [-1, 1]) {
+      const rows: Vtx[][] = stations.map((st) => {
+        const passWeight = mountainPassWeight(st.frac);
+        const role = side * mountainPassCliffSide(st.frac);
+        const cliffBlend = (role + 1) / 2;
+        return columns.map((dist, columnIndex) => {
+          let rel = lerp(
+            ravineProfile[columnIndex], cliffProfile[columnIndex], cliffBlend);
+          rel *= 0.30 + passWeight * 0.70;
+          // Fracture displacement: ledges step in and out along the
+          // face, gullies bite down the ravine, and no column stays a
+          // ruled ribbon at chase distance.
+          const fracture = fbm2(st.s * 0.035 + side * 9.1, dist * 0.11, 3);
+          const rib = fbm2(st.s * 0.012 - side * 4.7, dist * 0.045, 2);
+          rel += (fracture - 0.5) * (2.2 + dist * 0.055) *
+            smoothstep(9, 20, dist);
+          rel += (rib - 0.5) * 3.2 * smoothstep(14, 38, dist);
+          if (role < -0.35) {
+            rel -= Math.max(0, fbm2(st.s * 0.045 + 17, dist * 0.03, 2) - 0.58) *
+              10 * smoothstep(12, 28, dist) * (1 - smoothstep(58, 96, dist));
+          }
+          // Farmhouse ledges on the coffee ravine side.
+          if (side < 0) {
+            for (const [fraction, pad] of farmhouseLedges) {
+              const along = st.s - fraction * trackLength;
+              const w = Math.exp(-((along / 31) ** 2)) *
+                smoothstep(42, 30, dist) * smoothstep(10, 15, dist);
+              if (w > 0.01) rel = lerp(rel, pad + (dist - 22) * 0.04, w * 0.88);
+            }
+          }
+          // Lighthouse spur pad above the coast ravine.
+          if (side > 0) {
+            const along = st.s - 0.605 * trackLength;
+            const w = Math.exp(-((along / 38) ** 2)) *
+              smoothstep(54, 36, dist) * smoothstep(16, 24, dist);
+            if (w > 0.01) rel = lerp(rel, -2.5 + (dist - 34) * 0.03, w * 0.86);
+          }
+          const lateralJitter = (fracture - 0.5) *
+            (0.35 + dist * 0.018) * smoothstep(9, 18, dist);
+          const { x, z } = pointXZ(st, side, dist + lateralJitter);
+          const strataPhase = ((rel / 2.9) % 1 + 1) % 1;
+          const strataBand = 0.5 + 0.5 * Math.sin(
+            rel * 1.08 + fbm2(st.s * 0.02, dist * 0.05, 2) * 4.6);
+          const drip = Math.max(0,
+            fbm2(st.s * 0.075 + side * 21, dist * 0.012, 2) - 0.60) * 1.7;
+          const lichen = Math.max(0,
+            fbm2(x * 0.045 - 8, z * 0.045 + 3, 2) - 0.62) * 1.5;
+          const moss = clamp(
+            smoothstep(18, 42, dist) * 0.45 + lichen * 0.35, 0, 0.72);
+          let color = mixRgb(
+            pal(PAL.strataDark, "cliff"), pal(PAL.strataLight, "cliff"),
+            clamp(strataBand * 0.72 + fracture * 0.28, 0, 1));
+          color = mixRgb(color, pal(PAL.rockOutcrop, "cliff"),
+            clamp(Math.abs(role) * 0.42, 0, 0.42));
+          color = mixRgb(color, pal(PAL.moss, "cliff"), moss * 0.48);
+          color = mixRgb(color, pal(PAL.darkWet, "cliff"), clamp(drip, 0, 0.52));
+          if (role < -0.2 && dist > 43) {
+            // Valley floor register: forest and wet ground far below,
+            // so depth reads by value as well as geometry.
+            color = mixRgb(color, pal(PAL.groveDark, "cliff"),
+              smoothstep(43, 82, dist) * 0.58);
+          }
+          const ao = clamp(
+            0.62 + smoothstep(8, 30, dist) * 0.34 - drip * 0.16, 0.48, 1);
+          return {
+            x,
+            y: st.y + rel + 0.10,
+            z,
+            c: scaleRgb(color, ao),
+            u: st.s / 3.1,
+            v: (dist + rel) / 3.1,
+            g: [dist, clamp(0.38 + drip * 0.5 + moss * 0.25, 0, 1), ao,
+              clamp(role * 0.8, -1, 1)] as const,
+            sp: [0, moss * 0.55, strataPhase, 0] as const
+          };
+        });
+      });
+      set.cliff.addStrip(rows, side < 0);
+
+      // Valley river ribbon at the ravine toe. It follows the drop
+      // side only and sits far below the road, giving the eye a
+      // bright water line to measure depth against.
+      const riverRows: Vtx[][] = [];
+      for (const st of stations) {
+        const role = side * mountainPassCliffSide(st.frac);
+        if (role > -0.55 || mountainPassWeight(st.frac) < 0.45) continue;
+        const row: Vtx[] = [57, 63].map((dist) => {
+          const { x, z } = pointXZ(st, side, dist);
+          return {
+            x,
+            y: st.y - 56.5 + fbm2(st.s * 0.01, side * 3, 2) * 1.6,
+            z,
+            c: scaleRgb(pal(PAL.darkWet, "dark"), 2.05),
+            u: st.s / 5.2,
+            v: dist / 5.2,
+            g: [dist, 1, 0.72, -0.6] as const,
+            sp: [-0.8, 0.2, 0.3, 0] as const
+          };
+        });
+        riverRows.push(row);
+      }
+      if (riverRows.length > 2) set.dark.addStrip(riverRows, side < 0);
+    }
+
+    // Talus, rockfall, ledge tufts, and selective retaining. Counts
+    // scale with quality and merge into existing instanced meshes.
+    const dressingStations = stationsIn(
+      SECTORS.mountainPass.start + 0.012,
+      SECTORS.mountainPass.end - 0.012, 5.2);
+    for (const st of dressingStations) {
+      const cliffSide = mountainPassCliffSide(st.frac) > 0 ? 1 : -1;
+      const ravineSide = -cliffSide;
+      const rockfall = Math.round((1 + rng() * 2.4) * q.density);
+      for (let i = 0; i < rockfall; i++) {
+        const dist = 8.8 + Math.pow(rng(), 1.4) * 3.4;
+        const p = pointXZ(st, cliffSide, dist);
+        const px = p.x + st.tx * (rng() - 0.5) * 4.6;
+        const pz = p.z + st.tz * (rng() - 0.5) * 4.6;
+        addRock(px, terrainHeight(px, pz) + 0.16, pz,
+          0.24 + Math.pow(rng(), 1.5) * 1.05);
+      }
+      if (rng() < 0.72 * q.density) {
+        const dist = 9.0 + rng() * 2.6;
+        const p = pointXZ(st, ravineSide, dist);
+        addRock(p.x, terrainHeight(p.x, p.z) + 0.12, p.z,
+          0.20 + Math.pow(rng(), 1.6) * 0.72);
+      }
+      if (rng() < 0.58 * q.density) {
+        const dist = 13 + rng() * 18;
+        const p = pointXZ(st, cliffSide, dist);
+        addTuft(p.x, terrainHeight(p.x, p.z) + 0.08, p.z,
+          0.62 + rng() * 0.85);
+      }
+      if (rng() < 0.42 * q.density) {
+        const dist = 14 + rng() * 22;
+        const p = pointXZ(st, ravineSide, dist);
+        addTuft(p.x, terrainHeight(p.x, p.z) + 0.08, p.z,
+          0.55 + rng() * 0.8);
+      }
+      // Retaining only where the cliff toe needs holding, never one
+      // continuous canal wall down the pass.
+      const retainGate = fbm2(st.s * 0.018 + 31, cliffSide * 7.7, 2);
+      if (retainGate > 0.62 && rng() < 0.8) {
+        const p = pointXZ(st, cliffSide, 8.75);
+        addBlock(p.x, st.y + 0.28, p.z,
+          Math.atan2(st.tx, st.tz) + Math.PI / 2, 1.05);
       }
     }
   }

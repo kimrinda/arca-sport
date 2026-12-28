@@ -43,7 +43,7 @@ import {
 import { setAuthoredStartupRenderer } from "./render/authoredAssets.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 
-const VERSION = "0.12.0";
+const VERSION = "0.13.0";
 const params = new URLSearchParams(window.location.search);
 const driveIntent = (window as unknown as {
   __arcaIntent?: { car: string; color: number; mode: string; sector: number; quality: string };
@@ -586,7 +586,8 @@ const ghostRecorder = new GhostRecorder();
 let inputFrames: CarInput[] = [];
 
 let mode: AppMode = "menu";
-let cameraMode = params.get("view") === "cockpit" ? 3 : 0;
+let cameraMode = params.get("view") === "cockpit" ||
+  params.get("view") === "passcockpit" ? 3 : 0;
 const CAMERA_NAMES = ["Chase camera", "Far chase camera", "Hood camera", "Cockpit camera", "Bumper camera"];
 const CAMERA_VIEWS = ["exterior", "exterior", "hood", "cockpit", "bumper"] as const;
 let accumulator = 0;
@@ -1478,12 +1479,15 @@ function placeStagingView(): void {
     spawn: 0, harbor: 0.055, bridge: 0.205, forest: 0.52, switchback: 0.52,
     approach: 0.548, hairpin: 0.605, apex: 0.605, drift: 0.605, exit: 0.668,
     coast: 0.86, cockpit: 0.605, touch: 0.585, results: 0, garage: 0,
-    coffee: 0.43, highland: 0.43, menu: 0, loading: 0
+    coffee: 0.43, highland: 0.43, menu: 0, loading: 0,
+    passclimb: 0.43, passhairpin: 0.605, passcrest: 0.68,
+    passdescent: 0.80, passcockpit: 0.70
   };
   const fraction = fractions[view] ?? 0;
   resetCarToStation(car, TRACK_LENGTH * fraction);
   const sample = sampleAtDistance(TRACK_LENGTH * fraction);
-  if (view === "drift" || view === "hairpin" || view === "apex") {
+  if (view === "drift" || view === "hairpin" || view === "apex" ||
+      view === "passhairpin") {
     car.yaw = sample.heading + 0.46;
     car.vx = Math.cos(sample.heading) * 23;
     car.vz = Math.sin(sample.heading) * 23;

@@ -1,6 +1,6 @@
 # Technique notes
 
-How Arca Sport 0.12.0 Desktop Alpha is built, and which general techniques
+How Arca Sport 0.13.0 Desktop Alpha is built, and which general techniques
 it uses. Code, car and circuit designs, authored models, signs, and audio
 synthesis are original to this project. Photographic surface textures and
 the sky HDRI are CC0 1.0, recorded per file in
@@ -10,7 +10,7 @@ layout, or brand identity is used.
 ## Scope discipline
 
 One circuit, one sun direction, one lighting condition, four cars, desktop
-browser first. Version 0.12.0 spends the asset budget on authored models
+browser first. Version 0.13.0 spends the asset budget on authored models
 and photographic ground in the harbor, coffee highland, spawn, and
 lighthouse hairpin sectors instead of spreading a thin upgrade over the
 whole circuit. Cost is moved into offline authoring, precomputation,
@@ -56,9 +56,17 @@ CC0 color, normal, and roughness sets. All textures load asynchronously
 over canvas fallbacks and swap in place, so geometry never waits on the
 network and a missing file degrades instead of breaking a material.
 
-The coffee corridor is regraded landform, not dressing: asymmetric
-terraces on one side, canopy slope and a farmhouse clearing on the other,
-with retaining toes, gullies, talus, and drainage. Forest carpet
+The mountain pass is regraded landform, not dressing. One spline
+elevation profile climbs from about 2 m to a 118 m crest, with smoothed
+grades near 18.7 percent up and 22.8 percent down. Terrain cross
+section and a merged corridor skin put fractured cliff, strata ledges,
+drip stains, lichen, talus, and selective retaining close to one
+shoulder, and a deep gullied ravine with scree, valley forest, and a
+river line far below on the other. Sides swap across the crest saddle.
+Coffee terraces and farmhouses sit on ledge shelves, the lighthouse
+keeps a spur pad, guardrail follows the ravine lip, and corridor
+collision scrapes and deflects instead of dropping the car. AI braking
+includes slope gravity. Forest carpet
 instancing covers backdrop slopes in a single draw. Harbor street fabric
 composes warehouse, quay, containers, cranes, poles, wires, and props
 along the road.
@@ -137,10 +145,12 @@ start on Low.
 The 0.10.0 nature pass deletes superseded texture generations. Dist is
 about 86.1 MB, first load critical estimate about 22.1 MB, deferred
 stream about 68.7 MB, and texture residency ceiling about 0.62 GB.
-These are budget measurements, not device frame rate claims. Startup is staged: a small critical texture set gates the loading
-card, heavy dressing, merges, texture uploads, and shader compiles run
-under a frame budget behind a usable garage, and deferred textures
-stream in route order. Building color and ORM maps ship as KTX2 ETC1S
+These are budget measurements, not device frame rate claims. Startup
+is staged: first open is a light menu shell over a scene image with no
+3D world load, Drive lazy loads the game chunk behind a real loading
+bar, and the bar stays until textures, authored placement, and the hero
+car are truly ready. Heavy dressing, merges, texture uploads, and
+shader compiles run under a frame budget scheduler. Building color and ORM maps ship as KTX2 ETC1S
 with a lazily loaded Basis transcoder, which cuts texture residency
 ceiling by about 38 percent at a small download cost.
 

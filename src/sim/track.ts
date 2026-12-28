@@ -29,25 +29,65 @@ export interface TrackQuery {
 
 interface ControlPoint { x: number; y: number; z: number }
 
-// Original closed circuit: harbor, estuary bridge, basalt switchbacks,
-// coffee and pine highland, lighthouse hairpin, then the rocky coast.
+// Original closed circuit: harbor, estuary bridge, then a steep
+// mountain pass through basalt switchbacks, coffee and pine highland,
+// and the lighthouse hairpin, then a steep rocky coast descent. The
+// pass crest sits near 118 m so climb and descent grades, slope force,
+// braking zones, cliff, and ravine all read as one mountain road.
 const CONTROL: ControlPoint[] = [
   { x: -220, y: 3, z: 200 },
   { x: -41, y: 2, z: 218 },
   { x: 148, y: 3, z: 204 },
-  { x: 311, y: 7, z: 125 },
-  { x: 413, y: 15, z: -14 },
-  { x: 385, y: 29, z: -179 },
-  { x: 246, y: 49, z: -292 },
-  { x: 84, y: 69, z: -264 },
-  { x: -39, y: 89, z: -350 },
-  { x: -204, y: 99, z: -316 },
-  { x: -334, y: 87, z: -176 },
-  { x: -353, y: 63, z: -14 },
-  { x: -411, y: 39, z: 130 },
-  { x: -392, y: 24, z: 252 },
-  { x: -302, y: 8, z: 234 }
+  { x: 311, y: 6, z: 125 },
+  { x: 413, y: 13, z: -14 },
+  { x: 385, y: 27, z: -179 },
+  { x: 246, y: 52, z: -292 },
+  { x: 84, y: 78, z: -264 },
+  { x: -39, y: 104, z: -350 },
+  { x: -204, y: 118, z: -316 },
+  { x: -334, y: 98, z: -176 },
+  { x: -353, y: 68, z: -14 },
+  { x: -411, y: 40, z: 130 },
+  { x: -392, y: 23, z: 252 },
+  { x: -302, y: 7, z: 234 }
 ];
+
+// Mountain pass sector in lap fraction. The climb runs through the
+// switchbacks and coffee highland, the crest and lighthouse hairpin
+// sit near fraction 0.60 to 0.70, and the descent drops down the
+// rocky coast. Render terrain, guardrail, and tests share this range
+// so cliff side, ravine side, and corridor width cannot drift apart.
+export const MOUNTAIN_PASS = {
+  startFraction: 0.335,
+  crestFraction: 0.66,
+  endFraction: 0.875,
+  // The cliff and ravine swap sides across the crest saddle. Before
+  // the swap the coffee terrace wall is on positive lateral and the
+  // ravine on negative lateral. After it the inland cliff is on
+  // negative lateral and the coast ravine on positive lateral.
+  sideSwapStart: 0.478,
+  sideSwapEnd: 0.518
+} as const;
+
+export function mountainPassWeight(fraction: number): number {
+  const f = ((fraction % 1) + 1) % 1;
+  const rise = Math.min(1, Math.max(0,
+    (f - MOUNTAIN_PASS.startFraction) / 0.035));
+  const fall = Math.min(1, Math.max(0,
+    (MOUNTAIN_PASS.endFraction - f) / 0.035));
+  const t = Math.min(rise, fall);
+  return t * t * (3 - 2 * t);
+}
+
+/** Positive when the cliff is on positive lateral, negative after swap. */
+export function mountainPassCliffSide(fraction: number): number {
+  const f = ((fraction % 1) + 1) % 1;
+  const t = Math.min(1, Math.max(0,
+    (f - MOUNTAIN_PASS.sideSwapStart) /
+    (MOUNTAIN_PASS.sideSwapEnd - MOUNTAIN_PASS.sideSwapStart)));
+  const smooth = t * t * (3 - 2 * t);
+  return 1 - smooth * 2;
+}
 
 const SAMPLE_COUNT = 1800;
 
@@ -80,7 +120,14 @@ export function surfaceAtFraction(fraction: number, lateral: number): SurfaceKin
 
 function corridorAtFraction(fraction: number): number {
   if (fraction > 0.16 && fraction < 0.255) return 6.45;
-  if (fraction > 0.545 && fraction < 0.64) return 7.15;
+  // The mountain pass shoulder is narrow: cliff toe and ravine lip sit
+  // close enough to read at chase distance, while corridor collision
+  // still scrapes and deflects instead of dropping the car.
+  const pass = mountainPassWeight(fraction);
+  if (pass > 0) {
+    const hairpin = fraction > 0.545 && fraction < 0.64 ? 7.35 : 7.65;
+    return 8.8 + (hairpin - 8.8) * pass;
+  }
   return 8.8;
 }
 

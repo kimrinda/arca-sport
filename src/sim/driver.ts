@@ -32,7 +32,9 @@ function sampleIndexAt(station: number): number {
 }
 
 /** Smoothed peak curvature magnitude around a station, cheap array reads only. */
-function curvatureNear(station: number): { curvature: number; signed: number; surface: SurfaceKind } {
+function curvatureNear(station: number): {
+  curvature: number; signed: number; surface: SurfaceKind; slope: number;
+} {
   const count = TRACK_SAMPLES.length;
   const center = sampleIndexAt(station);
   let curvature = 0;
@@ -45,7 +47,12 @@ function curvatureNear(station: number): { curvature: number; signed: number; su
       signed = sample.curvature;
     }
   }
-  return { curvature, signed, surface: TRACK_SAMPLES[center].surface };
+  return {
+    curvature,
+    signed,
+    surface: TRACK_SAMPLES[center].surface,
+    slope: TRACK_SAMPLES[center].slope
+  };
 }
 
 /**
@@ -55,7 +62,7 @@ function curvatureNear(station: number): { curvature: number; signed: number; su
  */
 function targetSpeedAhead(state: CarState, spec: CarSpec, speed: number): number {
   const lateralBudget = 11.4 * spec.gripScale * (0.84 + spec.stability * 0.16);
-  const brakeDecel = 7.6 * spec.brakeScale;
+  const baseBrakeDecel = 7.6 * spec.brakeScale;
   const topSpeed = (spec.topSpeedKmh / 3.6) * 0.97;
   const horizon = clamp(55 + speed * 3.4, 70, 240);
   let target = topSpeed;
@@ -63,6 +70,13 @@ function targetSpeedAhead(state: CarState, spec: CarSpec, speed: number): number
     const ahead = curvatureNear(state.station + distance);
     const grip = SURFACE_GRIP[ahead.surface];
     const cornerSpeed = Math.sqrt((lateralBudget * grip) / Math.max(0.0008, ahead.curvature));
+    // Mountain pass braking: gravity helps on the climb and fights the
+    // brakes on the descent. Without this the AI carried flat road
+    // braking points into a 20 percent plus downhill and arrived hot.
+    const brakeDecel = Math.max(
+      3.2,
+      baseBrakeDecel + 9.81 * ahead.slope * 0.72
+    );
     const reachable = Math.sqrt(
       cornerSpeed * cornerSpeed + 2 * brakeDecel * Math.max(0, distance - 5)
     );

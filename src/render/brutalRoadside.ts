@@ -1,5 +1,11 @@
 import * as THREE from "three";
-import { TRACK_LENGTH, TRACK_SAMPLES, type TrackSample } from "../sim/track.js";
+import {
+  MOUNTAIN_PASS,
+  TRACK_LENGTH,
+  TRACK_SAMPLES,
+  mountainPassCliffSide,
+  type TrackSample
+} from "../sim/track.js";
 import { inRoadReliefCorridor } from "./roadRelief.js";
 
 // Roadside rebuild for the authored gate corridors: continuous W beam
@@ -31,7 +37,7 @@ import { inRoadReliefCorridor } from "./roadRelief.js";
 // panels continue and meet this ribbon at butt joints.
 
 export const GUARDRAIL_CONTINUOUS_RANGES: Array<[number, number]> = [
-  [0.345, 0.745],
+  [MOUNTAIN_PASS.startFraction, MOUNTAIN_PASS.endFraction],
   [0.90, 1.15]
 ];
 
@@ -775,10 +781,17 @@ function makeInstanced(
 function railSidesAt(sample: TrackSample, fraction: number): number[] {
   const outside = Math.abs(sample.curvature) > 0.0012 ? (sample.curvature > 0 ? -1 : 1) : 0;
   const sides: number[] = [];
-  if (fraction > 0.535 && fraction < 0.65) {
-    sides.push(-1, 1);
-  } else if (fraction > 0.375 && fraction < 0.4805) {
-    sides.push(-1, 1);
+  if (fraction >= MOUNTAIN_PASS.startFraction &&
+      fraction < MOUNTAIN_PASS.endFraction) {
+    // Mountain pass: the ravine lip always carries rail. The cliff
+    // side stays open rock except at the hairpin and genuinely sharp
+    // corners, where a scrape needs a visible barrier to deflect from.
+    const cliffSide = mountainPassCliffSide(fraction) > 0 ? 1 : -1;
+    sides.push(-cliffSide);
+    if ((fraction > 0.535 && fraction < 0.65) ||
+        Math.abs(sample.curvature) > 0.0062) {
+      sides.push(cliffSide);
+    }
   } else if (fraction > 0.27 && fraction < 0.54) {
     if (outside !== 0 && Math.abs(sample.curvature) > 0.0028) sides.push(outside);
     if (Math.abs(sample.curvature) > 0.0075) sides.push(-outside);
