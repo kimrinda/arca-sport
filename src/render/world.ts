@@ -6802,6 +6802,9 @@ export class World {
       }))
     ]);
     this.authoredProgress = "final";
+    if (typeof document !== "undefined") {
+      document.body.dataset.arcaAuthoredWave4Done = "1";
+    }
     syncPlaced();
     this.authoredGateGroup.userData.authoredAssetCount = this.authoredPlaced;
     this.authoredGateGroup.userData.authoredFailures = this.authoredFailures;

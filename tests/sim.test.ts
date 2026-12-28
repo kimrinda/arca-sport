@@ -1098,3 +1098,17 @@ test("exhaust character differs per car and stays quiet at idle", () => {
     assert.ok(idleCar.exhaustFlame < 0.05, `${spec.id} idle flame`);
   }
 });
+
+test("sustained full throttle for 10 seconds stays finite and fast in every car", () => {
+  for (const spec of CAR_SPECS) {
+    const car = createCarState(spec);
+    const started = performance.now();
+    for (let i = 0; i < 1200; i++) {
+      stepCar(car, { steer: 0, throttle: 1, brake: 0, handbrake: false, nitro: false }, 1 / 120, spec);
+    }
+    const elapsedMs = performance.now() - started;
+    assert.ok(Number.isFinite(car.x) && Number.isFinite(car.z) && Number.isFinite(car.yaw), spec.id);
+    assert.ok(car.forwardSpeed > 20, `${spec.id} speed ${car.forwardSpeed}`);
+    assert.ok(elapsedMs < 2000, `${spec.id} 1200 steps took ${elapsedMs}ms`);
+  }
+});

@@ -2,6 +2,23 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.12.0] - 2026-12-28
+
+Light menu and honest loading batch from playtest feedback that Chrome
+lagged on first open.
+
+### Changed
+
+- First open loads only a light menu shell, about 12 KB of JavaScript
+  plus CSS and a scene capture background image. No 3D world, authored
+  models, texture packs, or audio graph load before Drive.
+- Pressing Drive lazy loads the game chunk and shows a real loading
+  bar over the same image. The bar stays until circuit textures,
+  authored placement, and the hero car are truly ready. No grace lift
+  and no fake 100 percent. A stalled load surfaces retry instead.
+- When ready, one click starts driving, which is also the user
+  gesture pointer lock needs for mouse look.
+
 ## [0.11.0] - 2026-12-28
 
 Modified exhaust, drift smoke, and tire mark batch for all four cars.

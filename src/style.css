@@ -450,3 +450,17 @@ body.driving-dragging, body.driving-dragging * { cursor: grabbing !important; }
   .garage .look-settings { margin-top: 8px; padding-top: 8px; }
   .garage .look-hint { display: none; }
 }
+
+/* Light menu shell: scene capture image, no 3D world before Drive. */
+#menu-bg {
+  position: absolute; inset: 0; display: none;
+  background: linear-gradient(180deg, rgba(5,14,20,0.10), rgba(5,14,20,0.55)),
+    url("/arca-sport/menu-bg.webp") center / cover no-repeat;
+}
+body.shell-menu #menu-bg { display: block; }
+body.shell-menu #game { visibility: hidden; }
+body.shell-menu.playing #menu-bg, body.shell-menu.playing #loading { display: none; }
+body.shell-menu.playing #game { visibility: visible; }
+#loading { background: linear-gradient(180deg, rgba(5,14,20,0.18), rgba(5,14,20,0.72)),
+  url("/arca-sport/menu-bg.webp") center / cover no-repeat; }
+#loading .primary { margin-top: 18px; }

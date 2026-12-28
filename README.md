@@ -5,7 +5,7 @@ volcanic circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.11.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.12.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
 hardware and touch devices. The full game download is about 86
@@ -96,7 +96,7 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.11.0 is a modified exhaust, drift smoke, and tire mark pass.
+Version 0.12.0 is a light menu and honest loading pass. First open loads only a small menu shell over a scene capture image, about 12 KB of JavaScript, with no 3D world, models, or texture packs. Pressing Drive lazy loads the game chunk and shows a real loading bar that stays until textures, authored placement, and the hero car are truly ready, then one click starts driving with pointer lock. It builds on the 0.11.0 modified exhaust, drift smoke, and tire mark pass.
 Every car now stores exhaust energy under load and spends it as pops,
 bangs, and flames on lift off, downshift, loaded upshift cut, limiter,
 launch wheelspin, and overrun crackle, with a different tune per engine:

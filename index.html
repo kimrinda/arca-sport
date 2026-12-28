@@ -12,7 +12,7 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <meta property="og:image" content="https://kimrinda.github.io/arca-sport/og.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
-    <title>Arca Sport 0.11.0 Desktop Alpha</title>
+    <title>Arca Sport 0.12.0 Desktop Alpha</title>
     <style>
       /* Critical loading paint: the card must be visible before the module
          bundle runs the synchronous world build. Full styles live in
@@ -35,15 +35,18 @@
   </head>
   <body>
     <main id="app">
+      <div id="menu-bg" aria-hidden="true"></div>
       <canvas id="game"></canvas>
       <div id="vignette" aria-hidden="true"></div>
-      <section id="loading" aria-live="polite">
+      <section id="loading" class="hidden" aria-live="polite">
         <div class="loading-card">
           <div class="menu-kicker">KARANG SELATAN · DESKTOP ALPHA</div>
           <h1>ARCA SPORT</h1>
           <div class="loading-track"><div id="loading-bar"></div></div>
-          <div id="loading-label">Loading circuit textures 0%</div>
-          <div class="loading-note">Desktop recommended. High is the default desktop profile, Ultra is opt in.</div>
+          <div id="loading-label">Loading game engine</div>
+          <button id="loading-ready" class="primary hidden" type="button">Ready. Click to drive</button>
+          <button id="loading-retry" class="primary hidden" type="button">Retry loading</button>
+          <div class="loading-note">Assets load only after Drive. This bar stays until the circuit is truly ready.</div>
         </div>
       </section>
 
@@ -226,8 +229,8 @@
       </section>
 
       <div id="toast" class="hidden"></div>
-      <div id="version">v0.11.0 Desktop Alpha</div>
+      <div id="version">v0.12.0 Desktop Alpha</div>
     </main>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/menu.ts"></script>
   </body>
 </html>

@@ -43,8 +43,11 @@ import {
 import { setAuthoredStartupRenderer } from "./render/authoredAssets.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 
-const VERSION = "0.11.0";
+const VERSION = "0.12.0";
 const params = new URLSearchParams(window.location.search);
+const driveIntent = (window as unknown as {
+  __arcaIntent?: { car: string; color: number; mode: string; sector: number; quality: string };
+}).__arcaIntent;
 if (params.get("shot") === "1") document.body.classList.add("shot-mode");
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -120,6 +123,8 @@ function saveRecords(): void {
 }
 
 function storedQuality(): QualityName {
+  const fromIntent = driveIntent?.quality;
+  if (fromIntent === "low" || fromIntent === "medium" || fromIntent === "high" || fromIntent === "ultra") return fromIntent;
   const fromUrl = params.get("quality");
   if (fromUrl === "low" || fromUrl === "medium" || fromUrl === "high" || fromUrl === "ultra") return fromUrl;
   const stored = localStorage.getItem("arca-sport-quality");
@@ -245,6 +250,9 @@ function applyReflectionTexture(): void {
 }
 function updateReflectionProbe(nowSeconds: number): void {
   if (params.get("shot") === "1" && params.get("refl") !== "1") return;
+  // Never spend a scene render on the probe while frames are already
+  // long: that was part of the drive away hang spiral.
+  if (renderMs > 14) return;
   const tier = QUALITY_PROFILES[quality].reflectionTier;
   if (tier < 2 || desktopSettings.reflections === "off" || params.get("refl") === "0") return;
   if (reflectionFace >= 6) {
@@ -440,8 +448,9 @@ function refreshLoading(): void {
   } else {
     loadingLabel.textContent = "Circuit ready";
   }
-  const graceOver = texturesReadyAt > 0 && performance.now() - texturesReadyAt > 6000;
-  if ((texturePct >= 100 && (authoredFinal || graceOver)) || loadingFallback) {
+  const heroReady = Boolean(document.body.dataset.arcaAuthoredKaze) &&
+    document.body.dataset.arcaAuthoredWave4Done === "1";
+  if (texturePct >= 100 && authoredFinal && heroReady) {
     loadingDone = true;
     startupScheduler.setBudgetMs(2.5);
     void precompileStaged(renderer, scene, camera,
@@ -449,18 +458,29 @@ function refreshLoading(): void {
     // Honest bar: only a truly final load shows 100 percent. A grace
     // or fallback lift keeps the real percentage and says detail is
     // still streaming, instead of claiming ready at 100.
-    const streaming = !authoredFinal;
-    loadingBar.style.width = streaming ? `${pct}%` : "100%";
-    loadingLabel.textContent = streaming
-      ? "Circuit ready, detail still streaming"
-      : "Circuit ready";
+    const streaming = false;
+    loadingBar.style.width = "100%";
+    loadingLabel.textContent = "Circuit ready";
     document.body.dataset.arcaTexturesReady = "1";
     document.body.dataset.arcaLoadingLiftMs =
       String(Math.round(performance.now() - loadingStartedAt));
     document.body.dataset.arcaLoadingStreamPending = streaming ? "1" : "0";
     document.body.dataset.arcaTransferBytesAtLift =
       String(transferBytesSoFar());
-    if (params.get("view") !== "loading") {
+    document.body.dataset.arcaReadyMs =
+      String(Math.round(performance.now() - loadingStartedAt));
+    if (driveIntent && !params.get("view")) {
+      // The bar stayed until truly ready. One click here is the user
+      // gesture pointer lock needs, then driving starts immediately.
+      const readyButton = $("loading-ready") as HTMLButtonElement;
+      readyButton.classList.remove("hidden");
+      readyButton.focus();
+      readyButton.addEventListener("click", () => {
+        loadingPanel.classList.add("hidden");
+        loadingPanel.setAttribute("aria-hidden", "true");
+        void startGame();
+      }, { once: true });
+    } else if (params.get("view") !== "loading") {
       window.setTimeout(() => {
         loadingPanel.classList.add("hidden");
         loadingPanel.setAttribute("aria-hidden", "true");
@@ -494,14 +514,17 @@ const loadingTimer = window.setInterval(() => {
 // Hard fallback: never trap the player behind the card if a texture or
 // authored event is lost. Thirty seconds matches the old behavior.
 window.setTimeout(() => {
-  // Lift the card without faking the percentage: the fallback flag
-  // opens the garage and the dataset records that it fired.
+  // Never lift before ready. A stuck load surfaces retry instead of
+  // dropping the player into a half placed circuit.
   if (!loadingDone) {
     loadingFallback = true;
     document.body.dataset.arcaLoadingFallback = "1";
-    refreshLoading();
+    loadingLabel.textContent = "Still loading. Slow connection or a stalled asset.";
+    const retry = $("loading-retry") as HTMLButtonElement;
+    retry.classList.remove("hidden");
+    retry.addEventListener("click", () => window.location.reload(), { once: true });
   }
-}, 30000);
+}, 90000);
 // Record transferred bytes once authored placement is final, so first
 // load proof can split menu usable bytes from full stream bytes.
 const authoredFinalTimer = window.setInterval(() => {
@@ -512,13 +535,13 @@ const authoredFinalTimer = window.setInterval(() => {
   }
 }, 500);
 
-let selectedSpec: CarSpec = getCarSpec(params.get("car") ?? "kaze-gt");
+let selectedSpec: CarSpec = getCarSpec(driveIntent?.car ?? params.get("car") ?? localStorage.getItem("arca-sport-car") ?? "kaze-gt");
 const storedColor = localStorage.getItem(`arca-sport-color-${selectedSpec.id}`);
 let colorIndex = Math.max(0, Math.min(selectedSpec.colors.length - 1,
-  Number(params.get("color") ?? storedColor ?? (selectedSpec.id === "kaze-gt" ? 2 : 0)) || 0));
-let runMode: RunMode = (["time", "drift", "free", "practice"].includes(params.get("mode") ?? "")
-  ? params.get("mode") as RunMode : "time");
-let practiceSector = Math.max(0, Math.min(2, Number(params.get("sector") ?? 0) || 0));
+  Number(driveIntent?.color ?? params.get("color") ?? storedColor ?? (selectedSpec.id === "kaze-gt" ? 2 : 0)) || 0));
+let runMode: RunMode = (["time", "drift", "free", "practice"].includes(driveIntent?.mode ?? params.get("mode") ?? "")
+  ? (driveIntent?.mode ?? params.get("mode")) as RunMode : "time");
+let practiceSector = Math.max(0, Math.min(2, Number(driveIntent?.sector ?? params.get("sector") ?? 0) || 0));
 
 const carView = new CarView(selectedSpec, selectedSpec.colors[colorIndex].hex, false);
 const ghostView = new CarView(selectedSpec, 0x9fd8e8, true);
@@ -821,6 +844,9 @@ function resetRun(): void {
 }
 
 async function startGame(): Promise<void> {
+  // Driving budget is hard: any residual streaming work gets 1.5 ms
+  // per frame so it can never starve render or input again.
+  startupScheduler.setBudgetMs(1.5);
   lockForDrive();
   await audio.start();
   audio.setMuted(audio.muted);

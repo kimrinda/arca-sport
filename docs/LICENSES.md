@@ -1,6 +1,6 @@
 # Asset and licence ledger
 
-Arca Sport 0.11.0 ships original code, authored models, original signs and
+Arca Sport 0.12.0 ships original code, authored models, original signs and
 audio synthesis, plus photographic surface textures and one sky HDRI
 under CC0 1.0 Universal. No attribution is required for CC0 material;
 sources are recorded here anyway so every shipped file can be traced.
@@ -196,6 +196,7 @@ rock, and bark generations were deleted in 0.10.0 and do not ship.
 | `public/assets/slice/sign-atlas.webp` | 2048x1024 | 337,956 | Original procedural painting from `tools/generate_slice_textures.py`: place, lighthouse, hairpin, chevron, and kilometer boards |
 | `public/favicon.svg` | vector | 286 | Original project mark, hand authored inline SVG shapes only (one rounded rectangle, one filled path, one stroked path). The file embeds no raster image, font, or third party path data. The individual author and creation date are not recorded in the repository and are unknown |
 | `public/og.jpg` | 1200x630 | 156,071 | Social preview crop of the project's own coffee sector capture, same content licence as the game |
+| `public/menu-bg.webp` | 1280x720 | 146,716 | Menu and loading background, WebP encode of the project own coffee sector capture in docs/images/coffee.jpg |
 | `public/assets/desktop/manifest.json`, `public/assets/desktop-v4/nature/manifest.json`, `public/assets/slice/manifest.json` | data | small | Generated pack manifests recording roles, dimensions, bytes, and hashes |
 
 The other 0.3.0 slice textures were retired in 0.4.0 because the

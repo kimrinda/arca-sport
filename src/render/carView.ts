@@ -6312,7 +6312,9 @@ export class Effects {
     const dustColor = state.surface === "grass" ? [0.52, 0.60, 0.38]
       : state.surface === "dirt" ? [0.58, 0.44, 0.30]
       : [0.70, 0.62, 0.48];
-    while (this.dustAcc >= 1) {
+    let dustGuard = 0;
+    while (this.dustAcc >= 1 && dustGuard < 24) {
+      dustGuard++;
       this.dustAcc -= 1;
       this.spawnSide = -this.spawnSide;
       const front = Math.random() < 0.35;
@@ -6336,7 +6338,9 @@ export class Effects {
     if (state.nitroActive) {
       this.nitroAcc += 115 * step * this.particleScale;
       const tips = exhaustLayout(d, this.profile);
-      while (this.nitroAcc >= 1) {
+      let nitroGuard = 0;
+      while (this.nitroAcc >= 1 && nitroGuard < 24) {
+        nitroGuard++;
         this.nitroAcc -= 1;
         const tip = tips[Math.floor(Math.random() * tips.length)];
         const [x, z] = world(d.tailX - 0.12, tip.z);
