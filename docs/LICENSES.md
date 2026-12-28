@@ -1,6 +1,6 @@
 # Asset and licence ledger
 
-Arca Sport 0.10.0 ships original code, authored models, original signs and
+Arca Sport 0.11.0 ships original code, authored models, original signs and
 audio synthesis, plus photographic surface textures and one sky HDRI
 under CC0 1.0 Universal. No attribution is required for CC0 material;
 sources are recorded here anyway so every shipped file can be traced.
@@ -230,3 +230,9 @@ building normal maps remain WebP. The pack manifest records the
 per file encoding. Texture tier resizing and re-encoding in
 `tools/texture_tier.py` changes dimensions and encoding only, not
 provenance.
+
+## 0.11.0 exhaust, smoke, and marks
+
+No new shipped assets. Flames, sparks, smoke, and tire marks are
+original procedural geometry and shaders, and afterfire is original
+synthesized audio. No samples, recordings, or third party effects.

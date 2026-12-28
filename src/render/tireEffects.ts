@@ -137,7 +137,7 @@ export const SURFACE_GRAMMAR: Record<SurfaceKind, SurfaceGrammar> = {
   asphalt: {
     kind: "asphalt", loose: false,
     grip: { mu: 1.66, drag: 0.16, stiffness: 13.5 },
-    mark: { r: 0.045, g: 0.05, b: 0.058, opacity: 0.62, widthScale: 1.0, minSkid: 0.16, rut: 0, lifetime: 30 },
+    mark: { r: 0.032, g: 0.036, b: 0.042, opacity: 0.8, widthScale: 1.02, minSkid: 0.1, rut: 0, lifetime: 48 },
     spray: { r: 0.42, g: 0.43, b: 0.45, rollRate: 0, roosterRate: 10, launchRate: 26, clodShare: 0.06, throwScale: 0.55 },
     splatterRate: 0,
     audio: { squeal: 1, scrub: 0.8, rumble: 1, scrubHz: 0, patter: 0 }
@@ -145,7 +145,7 @@ export const SURFACE_GRAMMAR: Record<SurfaceKind, SurfaceGrammar> = {
   concrete: {
     kind: "concrete", loose: false,
     grip: { mu: 1.56, drag: 0.18, stiffness: 12.8 },
-    mark: { r: 0.085, g: 0.088, b: 0.095, opacity: 0.55, widthScale: 1.0, minSkid: 0.18, rut: 0, lifetime: 26 },
+    mark: { r: 0.06, g: 0.063, b: 0.07, opacity: 0.72, widthScale: 1.02, minSkid: 0.12, rut: 0, lifetime: 40 },
     spray: { r: 0.5, g: 0.5, b: 0.48, rollRate: 0, roosterRate: 14, launchRate: 34, clodShare: 0.1, throwScale: 0.65 },
     splatterRate: 0.004,
     audio: { squeal: 0.88, scrub: 0.95, rumble: 1.55, scrubHz: 0, patter: 0.06 }
@@ -313,10 +313,10 @@ interface QualityBudget {
 }
 
 const BUDGETS: Record<QualityName, QualityBudget> = {
-  low: { markSegments: 700, sprayParticles: 500, markSpacing: 0.85, sprayScale: 0.45 },
-  medium: { markSegments: 1400, sprayParticles: 900, markSpacing: 0.65, sprayScale: 0.75 },
-  high: { markSegments: 2400, sprayParticles: 1500, markSpacing: 0.55, sprayScale: 1 },
-  ultra: { markSegments: 3600, sprayParticles: 2200, markSpacing: 0.45, sprayScale: 1.35 }
+  low: { markSegments: 900, sprayParticles: 500, markSpacing: 0.8, sprayScale: 0.45 },
+  medium: { markSegments: 1900, sprayParticles: 900, markSpacing: 0.58, sprayScale: 0.75 },
+  high: { markSegments: 3300, sprayParticles: 1500, markSpacing: 0.44, sprayScale: 1 },
+  ultra: { markSegments: 4800, sprayParticles: 2200, markSpacing: 0.38, sprayScale: 1.35 }
 };
 
 function budgetFor(quality: QualityName | { name: QualityName }): QualityBudget {
@@ -357,12 +357,19 @@ const MARK_FRAGMENT = [
   "varying vec2 vUv;",
   "void main() {",
   "  float across = abs(vUv.y * 2.0 - 1.0);",
-  "  float edge = smoothstep(1.0, 0.68, across);",
-  "  float groove = 0.88 + 0.12 * sin(across * 12.566);",
-  "  float tread = 0.95 + 0.05 * sin(vUv.x * 31.416);",
-  "  float a = vColor.a * edge * groove * tread;",
+  // Feathered deposit edge: darkest rubber in the middle of the
+  // contact patch, tearing out to nothing at the shoulders.
+  "  float edge = smoothstep(1.0, 0.55, across);",
+  "  float deposit = 0.72 + 0.28 * smoothstep(0.85, 0.15, across);",
+  "  float groove = 0.86 + 0.14 * sin(across * 18.85);",
+  "  float tread = 0.93 + 0.07 * sin(vUv.x * 47.12 + across * 3.0);",
+  "  float a = vColor.a * edge * deposit * groove * tread;",
   "  if (a < 0.004) discard;",
-  "  gl_FragColor = vec4(vColor.rgb, a);",
+  // Slight warm sheen in the fresh centre reads as hot rubber
+  // against cool asphalt without turning the mark glossy.
+  "  vec3 col = vColor.rgb * (0.82 + 0.18 * across);",
+  "  col += vec3(0.018, 0.012, 0.006) * smoothstep(0.5, 0.0, across) * vColor.a;",
+  "  gl_FragColor = vec4(col, a);",
   "}"
 ].join("\n");
 
@@ -394,6 +401,7 @@ export class TireMarkSystem {
   private readonly prevY = new Float64Array(4);
   private readonly prevZ = new Float64Array(4);
   private readonly ribbonLive = new Uint8Array(4);
+  private readonly ribbonGrace = new Float32Array(4);
 
   constructor(scene: THREE.Object3D | null, quality: QualityName | { name: QualityName }) {
     const budget = budgetFor(quality);
@@ -449,6 +457,7 @@ export class TireMarkSystem {
     this.baseAlpha.fill(0);
     this.colors.fill(0);
     this.ribbonLive.fill(0);
+    this.ribbonGrace.fill(0);
     this.activeSegments = 0;
     this.colorAttr.needsUpdate = true;
   }
@@ -471,11 +480,24 @@ export class TireMarkSystem {
       const slip = wheelSlipAmount(state, wheel);
       const slipTerm = clamp01((slip - grammar.mark.minSkid) / Math.max(0.05, 1 - grammar.mark.minSkid));
       const rutTerm = grammar.mark.rut * clamp01((speed - 3.5) / 14);
-      const intensity = Math.max(slipTerm, rutTerm);
-      if (intensity <= 0.02 || speed < 1.6) {
-        this.ribbonLive[w] = 0;
+      // Launch wheelspin, handbrake lock, and hard braking lay rubber
+      // even at walking speed, so a burnout or donut leaves the same
+      // dark pair a drift does. Rolling slowly with no slip does not.
+      const spinTerm = wheel.driven
+        ? clamp01((state.wheelSlip - 0.14) / 0.86) * clamp01(speed / 3 + 0.35)
+        : 0;
+      const lockTerm = !wheel.front
+        ? clamp01((state.handbrakeLock ?? 0) - 0.25) * clamp01(speed / 6)
+        : clamp01(((state.brakePedal ?? 0) - 0.78) * 2.4) * clamp01(speed / 18);
+      const intensity = Math.max(slipTerm, rutTerm, spinTerm, lockTerm);
+      if (intensity <= 0.02 || speed < 0.45) {
+        // Brief intensity dips mid drift keep the ribbon connected
+        // for a beat instead of stamping a gap in the mark.
+        this.ribbonGrace[w] -= step;
+        if (this.ribbonGrace[w] <= 0) this.ribbonLive[w] = 0;
         continue;
       }
+      this.ribbonGrace[w] = 0.22;
       if (!this.ribbonLive[w]) {
         this.prevX[w] = wheel.x;
         this.prevY[w] = wheel.y;
@@ -495,10 +517,11 @@ export class TireMarkSystem {
         continue;
       }
       if (dist < this.spacing) continue;
-      const loadTerm = clamp(0.55 + wheel.load * 0.45, 0.5, 1.25);
-      const alpha = grammar.mark.opacity * Math.pow(intensity, 0.8) * loadTerm;
+      const loadTerm = clamp(0.58 + wheel.load * 0.44, 0.52, 1.28);
+      const alpha = Math.min(0.92,
+        grammar.mark.opacity * Math.pow(intensity, 0.72) * loadTerm);
       const width = wheel.width * grammar.mark.widthScale *
-        (0.86 + wheel.load * 0.16) * (1 + slipTerm * 0.18);
+        (0.9 + wheel.load * 0.14) * (1 + slipTerm * 0.14);
       this.emitSegment(
         this.prevX[w], this.prevY[w], this.prevZ[w],
         wheel.x, wheel.y, wheel.z,
@@ -557,7 +580,7 @@ export class TireMarkSystem {
       if (age >= this.life[i]) continue;
       const next = age + dt;
       this.age[i] = next;
-      const fadeStart = this.life[i] * 0.72;
+      const fadeStart = this.life[i] * 0.8;
       if (next < fadeStart) continue;
       const fade = clamp01(1 - (next - fadeStart) / (this.life[i] - fadeStart));
       const alpha = this.baseAlpha[i] * fade * fade;

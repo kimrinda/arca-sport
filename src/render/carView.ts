@@ -4231,6 +4231,8 @@ interface BuiltCar {
   flameGroup: THREE.Group;
   flameOuter: THREE.MeshBasicMaterial;
   flameInner: THREE.MeshBasicMaterial;
+  flameCore: THREE.MeshBasicMaterial;
+  flameLight: THREE.PointLight;
   materials: MaterialSet;
   dims: Dims;
   profile: Profile;
@@ -4479,29 +4481,48 @@ function buildCarInner(
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
   });
   const flameInner = new THREE.MeshBasicMaterial({
-    color: 0xffe6a8, transparent: true, opacity: 0.85,
+    color: 0xffb03a, transparent: true, opacity: 0.78,
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
   });
-  materials.all.push(flameOuter, flameInner);
+  const flameCore = new THREE.MeshBasicMaterial({
+    color: 0xfff3c4, transparent: true, opacity: 0.95,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+  });
+  materials.all.push(flameOuter, flameInner, flameCore);
   const flameCollector = new Collector();
   for (const tip of exhaustLayout(dims, profile)) {
-    const outer = new THREE.ConeGeometry(tip.r * 0.82, 0.36, 14, 1, true);
+    // Three nested tongues per tip: broad orange outer, amber inner,
+    // near white core at the pipe mouth. Origin stays at the tip
+    // plane so scale stretches the flame backward, never into the
+    // bumper. Trap tips squash the tongue to the tip shape.
+    const outer = new THREE.ConeGeometry(tip.r * 0.95, 0.52, 14, 1, true);
     outer.applyMatrix4(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
-    outer.translate(-0.18, tip.y, tip.z);
+    outer.scale(1, tip.scaleY, tip.scaleZ);
+    outer.translate(-0.26, tip.y, tip.z);
     flameCollector.add("outer", outer);
-    const inner = new THREE.ConeGeometry(tip.r * 0.48, 0.23, 12, 1, true);
+    const inner = new THREE.ConeGeometry(tip.r * 0.62, 0.38, 12, 1, true);
     inner.applyMatrix4(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
-    inner.translate(-0.115, tip.y, tip.z);
+    inner.scale(1, tip.scaleY, tip.scaleZ);
+    inner.translate(-0.19, tip.y, tip.z);
     flameCollector.add("inner", inner);
+    const core = new THREE.ConeGeometry(tip.r * 0.34, 0.22, 10, 1, true);
+    core.applyMatrix4(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
+    core.scale(1, tip.scaleY, tip.scaleZ);
+    core.translate(-0.11, tip.y, tip.z);
+    flameCollector.add("core", core);
   }
   const flameMeshes = flameCollector.build(
-    { outer: flameOuter, inner: flameInner }, flameGroup, new Set());
+    { outer: flameOuter, inner: flameInner, core: flameCore }, flameGroup, new Set());
   for (const mesh of flameMeshes.values()) mesh.renderOrder = 7;
+  const flameLight = new THREE.PointLight(0xff8a3a, 0, 5.5, 2.2);
+  flameLight.position.set(-0.35, dims.ride + 0.3, 0);
+  flameGroup.add(flameLight);
   chassis.add(flameGroup);
 
   return {
     bodyRoot, chassis, cabinGroup, interiorGroup, glassMesh, glowMesh, headlinerMesh, wheels,
-    steeringSpin, flameGroup, flameOuter, flameInner, materials, dims, profile
+    steeringSpin, flameGroup, flameOuter, flameInner, flameCore, flameLight,
+    materials, dims, profile
   };
 }
 
@@ -5384,11 +5405,16 @@ function buildAuthoredKaze(
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
   });
   const flameInner = new THREE.MeshBasicMaterial({
-    color: 0xffe6a8, transparent: true, opacity: 0.85,
+    color: 0xffb03a, transparent: true, opacity: 0.78,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+  });
+  const flameCore = new THREE.MeshBasicMaterial({
+    color: 0xfff3c4, transparent: true, opacity: 0.95,
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
   });
   allMaterials.add(flameOuter);
   allMaterials.add(flameInner);
+  allMaterials.add(flameCore);
   const anchors = ["ExhaustFlameL", "ExhaustFlameR", "ExhaustFlameFL", "ExhaustFlameFR"]
     .map((name) => findAuthoredNode(model, [name]))
     .filter((node): node is THREE.Object3D => Boolean(node));
@@ -5406,14 +5432,23 @@ function buildAuthoredKaze(
     }
   }
   for (const point of flamePoints) {
-    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.36, 14, 1, true), flameOuter);
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.52, 14, 1, true), flameOuter);
     outer.rotation.z = Math.PI / 2;
-    outer.position.copy(point).x -= 0.18;
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.031, 0.23, 12, 1, true), flameInner);
+    outer.position.copy(point).x -= 0.26;
+    outer.renderOrder = 7;
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.38, 12, 1, true), flameInner);
     inner.rotation.z = Math.PI / 2;
-    inner.position.copy(point).x -= 0.115;
-    flameGroup.add(outer, inner);
+    inner.position.copy(point).x -= 0.19;
+    inner.renderOrder = 7;
+    const core = new THREE.Mesh(new THREE.ConeGeometry(0.021, 0.22, 10, 1, true), flameCore);
+    core.rotation.z = Math.PI / 2;
+    core.position.copy(point).x -= 0.11;
+    core.renderOrder = 7;
+    flameGroup.add(outer, inner, core);
   }
+  const flameLight = new THREE.PointLight(0xff8a3a, 0, 5.5, 2.2);
+  flameLight.position.set(dims.tailX - 0.45, dims.ride + 0.3, 0);
+  flameGroup.add(flameLight);
   chassis.add(flameGroup);
 
   const materials: MaterialSet = {
@@ -5429,6 +5464,7 @@ function buildAuthoredKaze(
   return {
     bodyRoot, chassis, cabinGroup, interiorGroup, glassMesh, glowMesh: null,
     headlinerMesh, wheels, steeringSpin, flameGroup, flameOuter, flameInner,
+    flameCore, flameLight,
     materials, dims, profile, authored: true, cockpitRoofMaterials
   };
 }
@@ -5775,27 +5811,38 @@ export class CarView {
       built.materials.head.emissiveIntensity = authored ? 0.24 : 0.45;
     }
 
-    // Exhaust flame: pops from the sim if present, blue flame on nitro.
-    const popRaw = (state as unknown as { exhaustPop?: unknown }).exhaustPop;
-    const popIntensity = typeof popRaw === "number"
-      ? clamp(popRaw, 0, 1) : popRaw ? 1 : 0;
-    if (popIntensity > this.flameIntensity) this.flameIntensity = popIntensity;
-    else this.flameIntensity *= Math.exp(-step * 13);
-    const nitroFlame = state.nitroActive ? 0.62 * (0.88 + 0.12 * Math.sin(this.time * 71)) : 0;
-    const shown = Math.max(this.flameIntensity, nitroFlame);
-    const blue = nitroFlame > this.flameIntensity;
+    // Exhaust flame from the sim energy model. Bangs flash hard and
+    // short, overrun crackle licks smaller, boost holds a short blue
+    // tongue. Per car tune scales length: V10 longest, Alpen shortest.
+    const flameTarget = clamp(state.exhaustFlame ?? state.exhaustPop ?? 0, 0, 1);
+    if (flameTarget > this.flameIntensity) this.flameIntensity = flameTarget;
+    else this.flameIntensity = Math.max(flameTarget, this.flameIntensity * Math.exp(-step * 11));
+    const nitroFlame = state.nitroActive
+      ? (0.42 + 0.3 * state.boostLevel) * (0.9 + 0.1 * Math.sin(this.time * 71))
+      : 0;
+    const shown = clamp(Math.max(this.flameIntensity, nitroFlame), 0, 1);
+    const blue = nitroFlame > this.flameIntensity * 0.92 && state.nitroActive;
     if (blue !== this.flameBlue) {
       this.flameBlue = blue;
-      built.flameOuter.color.set(blue ? 0x2f7bff : 0xff7a26);
-      built.flameInner.color.set(blue ? 0xbfe6ff : 0xffe6a8);
+      built.flameOuter.color.set(blue ? 0x2f7bff : 0xff6a1a);
+      built.flameInner.color.set(blue ? 0x7fc4ff : 0xffb03a);
+      built.flameCore.color.set(blue ? 0xe8f6ff : 0xfff3c4);
+      built.flameLight.color.set(blue ? 0x4f9dff : 0xff8a3a);
     }
-    built.flameGroup.visible = shown > 0.03 && this.viewMode !== "bumper";
+    built.flameGroup.visible = shown > 0.025 && this.viewMode !== "bumper" && !this.ghost;
     if (built.flameGroup.visible) {
-      const flicker = 0.90 + 0.18 * Math.sin(this.time * 89) + 0.08 * Math.sin(this.time * 137);
+      const flicker = 0.88 + 0.2 * Math.sin(this.time * 97) + 0.09 * Math.sin(this.time * 151);
+      const tune = this.spec.exhaustFlame;
       built.flameGroup.scale.set(
-        0.35 + shown * 1.20 * flicker,
-        0.72 + shown * 0.48,
-        0.72 + shown * 0.48);
+        (0.3 + shown * 1.45 * flicker) * tune,
+        0.62 + shown * 0.58,
+        0.62 + shown * 0.58);
+      built.flameOuter.opacity = 0.28 + shown * 0.42;
+      built.flameInner.opacity = 0.4 + shown * 0.5;
+      built.flameCore.opacity = 0.55 + shown * 0.45;
+      built.flameLight.intensity = shown * shown * 26 * tune;
+    } else {
+      built.flameLight.intensity = 0;
     }
 
     // Contact shadow offset away from the sun azimuth, matching
@@ -5964,6 +6011,8 @@ class ParticlePool {
   private drag: Float32Array;
   private buoy: Float32Array;
   private gravity: Float32Array;
+  private seeds: Float32Array;
+  activeCount = 0;
 
   constructor(capacity: number, blending: THREE.Blending) {
     this.capacity = capacity;
@@ -5978,11 +6027,16 @@ class ParticlePool {
     this.drag = new Float32Array(capacity);
     this.buoy = new Float32Array(capacity);
     this.gravity = new Float32Array(capacity);
-    for (let i = 0; i < capacity; i++) this.positions[i * 3 + 1] = -100;
+    this.seeds = new Float32Array(capacity);
+    for (let i = 0; i < capacity; i++) {
+      this.positions[i * 3 + 1] = -100;
+      this.seeds[i] = (i * 0.6180339887) % 1;
+    }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage));
     geometry.setAttribute("aColor", new THREE.BufferAttribute(this.colors, 4).setUsage(THREE.DynamicDrawUsage));
     geometry.setAttribute("aSize", new THREE.BufferAttribute(this.sizes, 1).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute("aSeed", new THREE.BufferAttribute(this.seeds, 1));
     const material = new THREE.ShaderMaterial({
       uniforms: { uScale: { value: 640 } },
       transparent: true,
@@ -5991,21 +6045,34 @@ class ParticlePool {
       vertexShader: [
         "attribute vec4 aColor;",
         "attribute float aSize;",
+        "attribute float aSeed;",
         "uniform float uScale;",
         "varying vec4 vColor;",
+        "varying float vSeed;",
         "void main() {",
         "  vColor = aColor;",
+        "  vSeed = aSeed;",
         "  vec4 mv = modelViewMatrix * vec4(position, 1.0);",
-        "  gl_PointSize = clamp(aSize * uScale / max(1.0, -mv.z), 1.0, 220.0);",
+        "  gl_PointSize = clamp(aSize * uScale / max(1.0, -mv.z), 1.0, 340.0);",
         "  gl_Position = projectionMatrix * mv;",
         "}"
       ].join("\n"),
       fragmentShader: [
         "varying vec4 vColor;",
+        "varying float vSeed;",
         "void main() {",
-        "  float d = length(gl_PointCoord - vec2(0.5));",
-        "  float falloff = smoothstep(0.5, 0.08, d);",
-        "  float a = vColor.a * falloff;",
+        // Irregular billow edge from angular harmonics, so a smoke
+        // puff is a torn cloud, not a perfect radial disc. Seed
+        // rotates the lobes per particle.
+        "  vec2 pc = gl_PointCoord - vec2(0.5);",
+        "  float ang = atan(pc.y, pc.x) + vSeed * 6.2831;",
+        "  float lobe = 0.82 + 0.13 * sin(ang * 3.0 + vSeed * 17.0)",
+        "    + 0.09 * sin(ang * 5.0 - vSeed * 29.0)",
+        "    + 0.05 * sin(ang * 8.0 + vSeed * 41.0);",
+        "  float d = length(pc) / max(0.55, lobe);",
+        "  float falloff = smoothstep(0.52, 0.10, d);",
+        "  float core = smoothstep(0.34, 0.0, d) * 0.35;",
+        "  float a = vColor.a * clamp(falloff + core, 0.0, 1.0);",
         "  if (a < 0.004) discard;",
         "  gl_FragColor = vec4(vColor.rgb, a);",
         "}"
@@ -6040,8 +6107,10 @@ class ParticlePool {
   }
 
   update(dt: number): void {
+    let alive = 0;
     for (let i = 0; i < this.capacity; i++) {
       if (this.life[i] <= 0) continue;
+      alive++;
       this.life[i] -= dt;
       if (this.life[i] <= 0) {
         this.positions[i * 3 + 1] = -100;
@@ -6062,6 +6131,7 @@ class ParticlePool {
       const fadeOut = clamp(this.life[i] / Math.max(0.02, this.maxLife[i] * 0.45), 0, 1);
       this.colors[i * 4 + 3] = this.alpha[i] * fadeIn * fadeOut;
     }
+    this.activeCount = alive;
     const geometry = this.points.geometry;
     (geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     (geometry.attributes.aColor as THREE.BufferAttribute).needsUpdate = true;
@@ -6071,8 +6141,8 @@ class ParticlePool {
 
 export class Effects {
   readonly group = new THREE.Group();
-  private smoke = new ParticlePool(750, THREE.NormalBlending);
-  private sparks = new ParticlePool(320, THREE.AdditiveBlending);
+  private smoke = new ParticlePool(1500, THREE.NormalBlending);
+  private sparks = new ParticlePool(420, THREE.AdditiveBlending);
   private skidMesh: THREE.InstancedMesh;
   private skidCapacity = 420;
   private skidCursor = 0;
@@ -6087,11 +6157,16 @@ export class Effects {
   private popCooldown = 0;
   private spawnSide = 1;
   private specId = "";
+  private spec: CarSpec = resolveSpec(undefined);
+  /** Live particle counts for metrics and dataset. */
+  smokeActive = 0;
+  sparkActive = 0;
   private dims: Dims;
   private profile: Profile;
 
   constructor() {
     const spec = resolveSpec(undefined);
+    this.spec = spec;
     this.specId = String(spec.id);
     this.profile = profileFor(this.specId);
     this.dims = computeDims(spec, this.profile);
@@ -6126,6 +6201,7 @@ export class Effects {
     const id = typeof specOrId === "string" ? specOrId : String(specOrId.id);
     if (id === this.specId) return;
     const spec = resolveSpec(specOrId);
+    this.spec = spec;
     this.specId = String(spec.id);
     this.profile = profileFor(this.specId);
     this.dims = computeDims(spec, this.profile);
@@ -6153,31 +6229,80 @@ export class Effects {
     const loose = state.surface === "gravel" || state.surface === "dirt" || state.surface === "grass";
     const sizeScale = 0.85 + this.particleScale * 0.18;
 
-    // Tire smoke from slip, handbrake and burnouts.
+    // Thick asphalt drift smoke. Both rear tires emit, fronts join at
+    // deep slip, and each emission is a layered pair: a dense low core
+    // that hugs the contact patch and a larger billow that rises and
+    // spreads downwind. Rate follows slip angle, feedback skid,
+    // wheelspin, handbrake lock, and load, so a sustained drift builds
+    // a wall of smoke while a brief slide only puffs. Loose surfaces
+    // throw dust and mud through tireEffects instead, so white smoke
+    // is cut hard there.
+    const hardSurface = state.surface === "asphalt" ? 1 : state.surface === "concrete" ? 0.82 : 0.16;
+    const slipDeg = Math.abs(state.slipAngle) * 57.2958;
+    const driftAmount = clamp(
+      Math.max(
+        (state.feedbackSkid - 0.08) / 0.92,
+        clamp((slipDeg - 4) / 22, 0, 1) * clamp(speed / 14, 0, 1),
+        state.wheelSlip * clamp(1 - speed / 30, 0.25, 1),
+        state.handbrakeLock * clamp(speed / 12, 0, 1)
+      ),
+      0, 1
+    );
     let smokeRate = 0;
-    if (speed > 6 && state.feedbackSkid > 0.12) smokeRate = state.feedbackSkid * 68;
-    if (handbrake && speed > 4) smokeRate = Math.max(smokeRate, 75);
-    if (handbrake && speed <= 6 && Math.abs(state.forwardSpeed) > 1) smokeRate = Math.max(smokeRate, 50);
-    this.smokeAcc += smokeRate * step * this.particleScale;
-    while (this.smokeAcc >= 1) {
-      this.smokeAcc -= 1;
-      this.spawnSide = -this.spawnSide;
-      const front = state.feedbackSkid > 0.55 && Math.random() < 0.30;
-      const [x, z] = world(front ? d.frontX : d.rearX,
-        this.spawnSide * d.track / 2 + (Math.random() - 0.5) * 0.16);
-      const shade = 0.60 + Math.random() * 0.13;
-      this.smoke.spawn({
-        x, y: state.y + 0.16, z,
-        vx: -state.vx * 0.14 + rx * this.spawnSide * (0.4 + Math.random() * 0.7),
-        vy: 0.7 + Math.random() * 0.9,
-        vz: -state.vz * 0.14 + rz * this.spawnSide * (0.4 + Math.random() * 0.7),
-        life: 0.8 + Math.random() * 0.8,
-        size: (0.26 + Math.random() * 0.19) * sizeScale,
-        growth: 1.02, alpha: 0.16,
-        r: shade, g: shade * 0.99, b: shade * 0.97,
-        drag: 1.7, buoy: 0.9, gravity: 0
-      });
+    if (speed > 2.2 && driftAmount > 0.04) {
+      smokeRate = (26 + Math.pow(driftAmount, 1.35) * 330) *
+        hardSurface * this.spec.smokeScale * clamp(speed / 16, 0.35, 1.15);
     }
+    if (state.wheelSlip > 0.22 && speed < 14) {
+      smokeRate = Math.max(smokeRate, 150 * state.wheelSlip * hardSurface * this.spec.smokeScale);
+    }
+    this.smokeAcc += smokeRate * step * this.particleScale;
+    let smokeGuard = 0;
+    while (this.smokeAcc >= 1 && smokeGuard < 40) {
+      this.smokeAcc -= 1;
+      smokeGuard++;
+      this.spawnSide = -this.spawnSide;
+      const front = driftAmount > 0.45 && Math.random() < 0.34;
+      const side = this.spawnSide;
+      const [x, z] = world(
+        (front ? d.frontX : d.rearX) - 0.12,
+        side * d.track / 2 + (Math.random() - 0.5) * 0.22
+      );
+      // Sunlit top, shaded core: shade varies per puff and deepens
+      // with density so the cloud has volume instead of one flat grey.
+      const shade = 0.52 + Math.random() * 0.30 - driftAmount * 0.08;
+      const backX = -state.vx * 0.16 - fx * (0.5 + driftAmount * 1.6);
+      const backZ = -state.vz * 0.16 - fz * (0.5 + driftAmount * 1.6);
+      const outX = rx * side * (0.5 + Math.random() * 1.1 + driftAmount * 0.8);
+      const outZ = rz * side * (0.5 + Math.random() * 1.1 + driftAmount * 0.8);
+      // Dense core at the patch.
+      this.smoke.spawn({
+        x, y: state.y + 0.13 + Math.random() * 0.1, z,
+        vx: backX + outX, vy: 0.35 + Math.random() * 0.55, vz: backZ + outZ,
+        life: 0.9 + Math.random() * 0.9 + driftAmount * 0.7,
+        size: (0.34 + Math.random() * 0.26 + driftAmount * 0.22) * sizeScale,
+        growth: 1.5 + driftAmount * 0.9,
+        alpha: (0.20 + driftAmount * 0.17) * (front ? 0.75 : 1),
+        r: shade, g: shade * 0.995, b: shade * 0.985,
+        drag: 1.45, buoy: 0.55, gravity: 0
+      });
+      // Billow layer, larger and softer, only once the drift is real.
+      if (driftAmount > 0.22 && Math.random() < 0.72) {
+        const billowShade = shade + 0.10 + Math.random() * 0.1;
+        this.smoke.spawn({
+          x: x - fx * 0.25, y: state.y + 0.28 + Math.random() * 0.22, z: z - fz * 0.25,
+          vx: backX * 0.8 + outX * 1.25, vy: 0.75 + Math.random() * 0.9,
+          vz: backZ * 0.8 + outZ * 1.25,
+          life: 1.4 + Math.random() * 1.2 + driftAmount * 0.8,
+          size: (0.62 + Math.random() * 0.45 + driftAmount * 0.4) * sizeScale,
+          growth: 1.9 + driftAmount * 1.1,
+          alpha: 0.13 + driftAmount * 0.13,
+          r: billowShade, g: billowShade * 0.995, b: billowShade * 0.99,
+          drag: 1.15, buoy: 0.95, gravity: 0
+        });
+      }
+    }
+    if (this.smokeAcc > 6) this.smokeAcc = 6;
 
     // Dust kicked up on loose surfaces, tinted by the surface kind.
     // Loose surface dust retired: tireEffects mud spray owns it now,
@@ -6230,40 +6355,65 @@ export class Effects {
       }
     }
 
-    // Exhaust pop burst with sparks and a dark puff.
+    // Exhaust bang burst: sparks, flame lick particles, and a dark
+    // puff from every tip, scaled by the sim bang pulse and the car
+    // tune. Cooldown keeps crackle bursts discrete.
     this.popCooldown -= step;
-    const popRaw = (state as unknown as { exhaustPop?: unknown }).exhaustPop;
-    const popping = typeof popRaw === "number" ? popRaw > 0.25 : Boolean(popRaw);
-    if (popping && this.popCooldown <= 0) {
-      this.popCooldown = 0.14;
+    const bang = clamp(state.exhaustBang ?? 0, 0, 1);
+    const flame = clamp(state.exhaustFlame ?? state.exhaustPop ?? 0, 0, 1);
+    if (bang > 0.22 && this.popCooldown <= 0) {
+      this.popCooldown = 0.07;
+      const tune = this.spec.exhaustFlame;
       for (const tip of exhaustLayout(d, this.profile)) {
-        const [x, z] = world(d.tailX - 0.12, tip.z);
-        for (let i = 0; i < 7; i++) {
-          const back = 5 + Math.random() * 6;
-          const yellow = Math.random() < 0.5;
+        const [x, z] = world(d.tailX - 0.14, tip.z);
+        const sparkCount = Math.round((5 + bang * 11) * this.particleScale);
+        for (let i = 0; i < sparkCount; i++) {
+          const back = (6 + Math.random() * 9) * tune;
+          const heat = Math.random();
+          this.sparks.spawn({
+            x, y: state.y + tip.y + (Math.random() - 0.5) * 0.03, z,
+            vx: -fx * back + rx * (Math.random() - 0.5) * 2.6 + state.vx * 0.32,
+            vy: (Math.random() - 0.35) * 2.0,
+            vz: -fz * back + rz * (Math.random() - 0.5) * 2.6 + state.vz * 0.32,
+            life: 0.14 + Math.random() * 0.24,
+            size: (0.07 + Math.random() * 0.09) * (0.8 + bang * 0.5),
+            growth: -0.22, alpha: 0.95,
+            r: 1, g: heat < 0.35 ? 0.9 : heat < 0.75 ? 0.58 : 0.3,
+            b: heat < 0.35 ? 0.55 : 0.12,
+            drag: 0.7, buoy: 0, gravity: 4.2
+          });
+        }
+        // Flame lick particles stretch the cone tongue with motion.
+        const lickCount = Math.round((3 + flame * 7) * this.particleScale);
+        for (let i = 0; i < lickCount; i++) {
+          const back = (8 + Math.random() * 7) * tune;
+          const blue = state.nitroActive && Math.random() < 0.45;
           this.sparks.spawn({
             x, y: state.y + tip.y, z,
-            vx: -fx * back + rx * (Math.random() - 0.5) * 2.2 + state.vx * 0.3,
-            vy: (Math.random() - 0.3) * 1.8,
-            vz: -fz * back + rz * (Math.random() - 0.5) * 2.2 + state.vz * 0.3,
-            life: 0.16 + Math.random() * 0.20,
-            size: 0.08 + Math.random() * 0.08,
-            growth: -0.20, alpha: 0.92,
-            r: 1, g: yellow ? 0.82 : 0.45, b: yellow ? 0.35 : 0.12,
-            drag: 0.8, buoy: 0, gravity: 3.2
+            vx: -fx * back + rx * (Math.random() - 0.5) * 1.1 + state.vx * 0.35,
+            vy: (Math.random() - 0.5) * 0.8,
+            vz: -fz * back + rz * (Math.random() - 0.5) * 1.1 + state.vz * 0.35,
+            life: 0.12 + Math.random() * 0.16,
+            size: (0.16 + Math.random() * 0.16) * tune,
+            growth: 1.6, alpha: 0.75,
+            r: blue ? 0.35 : 1, g: blue ? 0.65 : 0.55 + Math.random() * 0.3,
+            b: blue ? 1 : 0.16,
+            drag: 1.1, buoy: 0.4, gravity: 0
           });
         }
         this.smoke.spawn({
           x, y: state.y + tip.y, z,
-          vx: -fx * 2.4 + state.vx * 0.3, vy: 0.35, vz: -fz * 2.4 + state.vz * 0.3,
-          life: 0.55, size: 0.20 * sizeScale, growth: 0.9, alpha: 0.30,
-          r: 0.32, g: 0.31, b: 0.30, drag: 1.6, buoy: 0.7, gravity: 0
+          vx: -fx * 3.2 + state.vx * 0.32, vy: 0.45, vz: -fz * 3.2 + state.vz * 0.32,
+          life: 0.5 + bang * 0.35, size: 0.2 * sizeScale, growth: 1.1, alpha: 0.26,
+          r: 0.3, g: 0.29, b: 0.28, drag: 1.6, buoy: 0.8, gravity: 0
         });
       }
     }
 
     this.smoke.update(step);
     this.sparks.update(step);
+    this.smokeActive = this.smoke.activeCount;
+    this.sparkActive = this.sparks.activeCount;
     // Skid quads retired: tireEffects ribbon marks own road marks now.
   }
 

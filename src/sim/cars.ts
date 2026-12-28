@@ -67,6 +67,14 @@ export interface CarSpec {
   boostCooldown: number;
   audioPitch: number;
   audioRoughness: number;
+  /** Modified exhaust tune: flame length and brightness scale. */
+  exhaustFlame: number;
+  /** Pop and bang strength scale for sim events and audio. */
+  exhaustBang: number;
+  /** Crackle density on overrun, 0 to 1. */
+  exhaustCrackle: number;
+  /** Tire smoke density scale. Drift cars smoke harder. */
+  smokeScale: number;
 }
 
 export const DEFAULT_CAR_ID: CarId = "kaze-gt";
@@ -128,7 +136,8 @@ export const CAR_SPECS: CarSpec[] = [
     boostDuration: 2.2,
     boostCooldown: 5.0,
     audioPitch: 0.92,
-    audioRoughness: 0.55
+    audioRoughness: 0.55,
+    exhaustFlame: 1.0, exhaustBang: 0.9, exhaustCrackle: 0.72, smokeScale: 0.95
   },
   {
     id: "alpen-rs",
@@ -186,7 +195,8 @@ export const CAR_SPECS: CarSpec[] = [
     boostDuration: 2.0,
     boostCooldown: 4.8,
     audioPitch: 1.0,
-    audioRoughness: 0.7
+    audioRoughness: 0.7,
+    exhaustFlame: 0.88, exhaustBang: 0.95, exhaustCrackle: 0.82, smokeScale: 1.0
   },
   {
     id: "sakura-rz",
@@ -244,7 +254,8 @@ export const CAR_SPECS: CarSpec[] = [
     boostDuration: 2.4,
     boostCooldown: 4.5,
     audioPitch: 1.08,
-    audioRoughness: 0.8
+    audioRoughness: 0.8,
+    exhaustFlame: 1.12, exhaustBang: 1.08, exhaustCrackle: 0.95, smokeScale: 1.28
   },
   {
     id: "vulcano-v10",
@@ -302,7 +313,8 @@ export const CAR_SPECS: CarSpec[] = [
     boostDuration: 1.8,
     boostCooldown: 5.5,
     audioPitch: 1.22,
-    audioRoughness: 1.0
+    audioRoughness: 1.0,
+    exhaustFlame: 1.3, exhaustBang: 1.28, exhaustCrackle: 0.88, smokeScale: 1.05
   }
 ];
 

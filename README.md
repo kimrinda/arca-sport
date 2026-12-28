@@ -5,7 +5,7 @@ volcanic circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.10.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.11.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
 hardware and touch devices. The full game download is about 86
@@ -96,7 +96,21 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.10.0 is a natural elements pass, from playtest feedback that
+Version 0.11.0 is a modified exhaust, drift smoke, and tire mark pass.
+Every car now stores exhaust energy under load and spends it as pops,
+bangs, and flames on lift off, downshift, loaded upshift cut, limiter,
+launch wheelspin, and overrun crackle, with a different tune per engine:
+the Vulcano V10 bangs hardest and flames longest, Sakura RZ crackles
+densest and smokes hardest, Kaze GT pops through its turbos, and Alpen
+RS stays sharp and short. Flames are three nested tongues per exhaust
+tip with sparks and a bounded local light flash, synced to layered
+synth afterfire. Asphalt drifting builds a thick two layer smoke cloud
+from both rear tires, fronts joining at deep slip, while dirt and gravel
+keep dust and mud. Tire marks are darker, feathered rubber deposits that
+persist about twice as long and now lay down on launch wheelspin,
+handbrake lock, hard braking, drift, and donuts without gaps mid slide.
+
+It builds on the 0.10.0 natural elements pass, from playtest feedback that
 cliffs, soil, grass, and trees read like blocky game textures. The audit
 found the cause was not texture resolution: tile seams ruled a grid every
 few metres, smooth soil photographs collapsed to flat color at chase
@@ -151,7 +165,7 @@ width, High 1920 px, Medium 1600 px, Low 1280 px. An adaptive governor
 steps render scale through 1, 0.85, 0.7, and 0.6 under sustained frame
 pressure and recovers when there is headroom. Touch devices start on Low.
 
-The 0.10.0 nature pass deletes superseded texture generations: dist
+The 0.10.0 nature pass deleted superseded texture generations: dist
 falls from about 93.3 MB to 86.1 MB, first load critical estimate from
 22.49 MB to about 22.1 MB, and texture residency ceiling from about
 0.80 GB to 0.62 GB. Coffee sector visible vegetation triangles fall in
@@ -173,9 +187,9 @@ npm run dev
 npm run build
 ```
 
-Forty four tests cover car spec separation, AI full laps for all four cars,
+Forty six tests cover car spec separation, AI full laps for all four cars,
 drift initiation and catch, braking and top speed ordering, rear wheel
-drive versus all wheel drive behavior, gear shifts and exhaust pops, track
+drive versus all wheel drive behavior, gear shifts, exhaust bang triggers and per car character, track
 query, lap sectors, drift scoring, ghost sampling, input recording round
 trip, run record sorting, deterministic simulation, render scale math,
 texture manifest and licence ledger coverage, and car triangle and draw
@@ -190,7 +204,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.10.0 is a desktop alpha, not a clean alpha. Known limits: the
+Version 0.11.0 is a desktop alpha, not a clean alpha. Known limits: the
 download is large for a browser game, first load streams tens of megabytes
 of textures and models, texture residency is still high without GPU
 compressed textures, the authored presentation covers the harbor, coffee,

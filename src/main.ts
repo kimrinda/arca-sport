@@ -43,7 +43,7 @@ import {
 import { setAuthoredStartupRenderer } from "./render/authoredAssets.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 
-const VERSION = "0.10.0";
+const VERSION = "0.11.0";
 const params = new URLSearchParams(window.location.search);
 if (params.get("shot") === "1") document.body.classList.add("shot-mode");
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -1509,6 +1509,25 @@ refreshGarage();
 // along the approach so captures show persistent road marks.
 {
   const fx = params.get("fx");
+  if (fx === "exhaust" || fx === "smoke") {
+    // Staging diagnostics for the 0.11.0 batch: a held bang flame and
+    // a pre-rolled drift smoke cloud, so captures show the effect
+    // without driving input on software rendering.
+    car.exhaustEnergy = 0.9;
+    car.exhaustFlame = 1;
+    car.exhaustBang = 1;
+    car.exhaustPop = 1;
+    renderCar = cloneCarState(car);
+    const sim = cloneCarState(renderCar);
+    sim.surface = "asphalt";
+    sim.skid = 0.92; sim.feedbackSkid = 0.92; sim.wheelSlip = 0.55;
+    sim.handbrakeLock = 0.5; sim.throttlePedal = 0.85; sim.slipAngle = 0.44;
+    sim.forwardSpeed = 19; sim.sideSpeed = -9;
+    sim.vx = Math.cos(sim.yaw) * 19; sim.vz = Math.sin(sim.yaw) * 19;
+    sim.exhaustFlame = 1; sim.exhaustBang = 1; sim.exhaustPop = 1;
+    const steps = fx === "smoke" ? 110 : 14;
+    for (let i = 0; i < steps; i++) effects.update(1 / 60, sim, true, selectedSpec);
+  }
   if (fx === "drift" || fx === "mud") {
     const sim = cloneCarState(renderCar);
     const sample = sampleAtDistance(sim.station);
@@ -1649,6 +1668,10 @@ function frame(now: number): void {
     }
     tireFx.setViewport(canvas.height, camera.fov);
     tireFx.update(rawDt, renderCar, wheelSamples);
+    document.body.dataset.arcaSmokeActive = String(effects.smokeActive);
+    document.body.dataset.arcaSparkActive = String(effects.sparkActive);
+    document.body.dataset.arcaMarkSegments = String(tireFx.stats.markSegments);
+    document.body.dataset.arcaExhaustBangs = String(car.exhaustBangCount);
     audio.setSurfaceSound({
       ...SURFACE_GRAMMAR[renderCar.surface].audio,
       sprayIntensity: tireFx.stats.sprayIntensity

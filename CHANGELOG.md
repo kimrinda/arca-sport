@@ -2,6 +2,46 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.11.0] - 2026-12-28
+
+Modified exhaust, drift smoke, and tire mark batch for all four cars.
+
+### Changed
+
+- Exhaust energy model in the simulation: unburnt fuel and exhaust
+  heat build under load at revs, faster on boost, and are spent by
+  discrete bang events on lift off, downshift, loaded upshift cut,
+  limiter, launch wheelspin, and overrun crackle, each with its own
+  cooldown. No constant flame, and idle stays quiet. Per car tune:
+  Vulcano V10 hardest and longest, Sakura RZ densest crackle, Kaze GT
+  turbo pops, Alpen RS sharp and short.
+- Flames render as three nested tongues per exhaust tip, near white
+  core, amber inner, orange outer, blue on nitro, with sparks, flame
+  lick particles, a dark puff, and one bounded local light flash per
+  car. Length and opacity follow the sim flame pulse and car tune.
+- Afterfire audio fires on the sim bang pulse rising edge, so crack,
+  thump, and echo tail land with the visible flame. Thump pitch
+  follows cylinder count and crack strength follows the car tune.
+- Asphalt drift smoke is a thick two layer cloud: dense core at the
+  contact patch plus a larger rising billow, emitted from both rear
+  tires with fronts joining at deep slip. Rate follows slip angle,
+  feedback skid, wheelspin, handbrake lock, speed, and per car smoke
+  scale, up to about 400 core and 300 billow particles per second at
+  full drift on High. Irregular seeded billow shading replaces the
+  perfect radial disc. Dirt, gravel, and grass keep dust, mud, and
+  debris instead of white smoke.
+- Tire marks are darker feathered rubber deposits with a hot centre
+  sheen, asphalt lifetime up from 30 to 48 seconds, and launch
+  wheelspin, handbrake lock, and hard braking now lay marks at low
+  speed. Brief intensity dips no longer stamp gaps mid drift. Mark
+  segment budgets rise per quality tier.
+
+### Known limits
+
+- Desktop alpha, not a clean alpha. Exhaust, smoke, and mark feel,
+  frame rate, and audio balance still need desktop playtesting.
+  Software rendering captures are staging evidence only.
+
 ## [0.10.0] - 2026-12-28
 
 Natural elements audit and fix batch, from desktop playtest feedback

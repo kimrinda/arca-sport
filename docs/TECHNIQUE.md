@@ -1,6 +1,6 @@
 # Technique notes
 
-How Arca Sport 0.10.0 Desktop Alpha is built, and which general techniques
+How Arca Sport 0.11.0 Desktop Alpha is built, and which general techniques
 it uses. Code, car and circuit designs, authored models, signs, and audio
 synthesis are original to this project. Photographic surface textures and
 the sky HDRI are CC0 1.0, recorded per file in
@@ -10,7 +10,7 @@ layout, or brand identity is used.
 ## Scope discipline
 
 One circuit, one sun direction, one lighting condition, four cars, desktop
-browser first. Version 0.10.0 spends the asset budget on authored models
+browser first. Version 0.11.0 spends the asset budget on authored models
 and photographic ground in the harbor, coffee highland, spawn, and
 lighthouse hairpin sectors instead of spreading a thin upgrade over the
 whole circuit. Cost is moved into offline authoring, precomputation,
@@ -163,3 +163,23 @@ ceiling by about 38 percent at a small download cost.
 - Manifests beside each pack record files, roles, dimensions, and hashes.
   [LICENSES.md](LICENSES.md) is the per file licence ledger, backed by
   `desktop-sources.json` for photographic source provenance.
+
+## Exhaust, smoke, and marks
+
+The simulation owns an exhaust energy state per car. Energy builds
+under load at revs and on boost, then discrete events spend it: lift
+off, downshift, loaded upshift cut, limiter, launch wheelspin, and
+overrun crackle, each gated by a cooldown and scaled by a per car
+tune for flame length, bang strength, and crackle density. The render
+layer reads the flame and bang pulses for three nested flame tongues
+per tip, sparks, and a bounded point light, and the synth audio fires
+afterfire on the bang rising edge, so sight and sound share one event.
+
+Drift smoke is two pooled point layers, a dense core and a billow,
+with seeded irregular billow shading in the fragment shader. Emission
+follows slip angle, feedback skid, wheelspin, handbrake lock, speed,
+surface, and per car smoke scale. Hard surfaces smoke thick, loose
+surfaces keep dust and mud. Tire marks are pooled ribbons with a
+feathered rubber deposit shader, per surface grammar, launch and lock
+terms, and a short grace window that keeps ribbons connected through
+brief intensity dips.

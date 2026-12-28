@@ -77,6 +77,17 @@ export interface CarState {
   boostLevel: number;
   /** 0 to 1 exhaust pop flare on lift-off and downshift, for audio and VFX. */
   exhaustPop: number;
+  /** Stored unburnt fuel and exhaust heat, built under load and spent
+   *  as pops, bangs, and flames on lift, shift, and limiter events. */
+  exhaustEnergy: number;
+  /** 0 to 1 visible flame intensity right now. */
+  exhaustFlame: number;
+  /** 0 to 1 bang event pulse, decays faster than the flame. */
+  exhaustBang: number;
+  /** Seconds until the next crackle or limiter pop may fire. */
+  exhaustCooldown: number;
+  /** Count of bang events since creation, for tests and metrics. */
+  exhaustBangCount: number;
   /** 0 to 1 driven wheel slip under power, for audio, smoke, and HUD. */
   wheelSlip: number;
   /** Share of drive torque at the front axle right now, 0 on rear-drive cars. */
@@ -166,6 +177,11 @@ export function createCarState(specOrId?: CarSpec | CarId | string): CarState {
     liftOff: 0,
     boostLevel: 0,
     exhaustPop: 0,
+    exhaustEnergy: 0,
+    exhaustFlame: 0,
+    exhaustBang: 0,
+    exhaustCooldown: 0,
+    exhaustBangCount: 0,
     wheelSlip: 0,
     frontDriveShare: spec.driveFrontShare,
     topSpeedKmh: 0,
@@ -234,6 +250,10 @@ export function resetCarToStation(
   state.liftOff = 0;
   state.boostLevel = 0;
   state.exhaustPop = 0;
+  state.exhaustEnergy = 0;
+  state.exhaustFlame = 0;
+  state.exhaustBang = 0;
+  state.exhaustCooldown = 0;
   state.wheelSlip = 0;
   state.frontDriveShare = spec.driveFrontShare;
   state.handbrakeLock = 0;
@@ -524,12 +544,11 @@ export function stepCar(
   // thrust on an upshift and shallower on a downshift, instead of the
   // old flat 65 percent cut that read as the engine dying every gear.
   const gear = selectGear(spec, state.gear, vForward);
+  let shiftEvent = 0;
   if (gear !== state.gear && state.gear > 0 && gear > 0) {
     state.shiftTimer = spec.shiftSeconds;
     state.shiftDirection = gear > state.gear ? 1 : -1;
-    if (gear < state.gear && pedal < 0.35 && speed > 8) {
-      state.exhaustPop = Math.min(1, state.exhaustPop + 0.8);
-    }
+    shiftEvent = state.shiftDirection;
   }
   state.gear = gear;
   state.shiftTimer = Math.max(0, state.shiftTimer - stepDt);
@@ -590,16 +609,82 @@ export function stepCar(
   } else {
     state.wheelSlip = Math.max(0, state.wheelSlip - stepDt * 3.5);
   }
-  // Exhaust pop is gated by revs so it feels earned: one burst on the
-  // lift event itself, then a lower overrun simmer while the pedal
-  // stays shut at high revs. It fades once back on power.
-  if (liftEvent && revs > 0.38 && vForward > 10) {
-    state.exhaustPop = Math.min(1, state.exhaustPop + 0.85);
-  } else if (pedal < 0.08 && revs > 0.42 && vForward > 14) {
-    state.exhaustPop = Math.min(0.6, state.exhaustPop + stepDt * 2.4);
-  } else {
-    state.exhaustPop = Math.max(0, state.exhaustPop - stepDt * 3.2);
+  // Modified exhaust model. Energy is unburnt fuel plus exhaust heat:
+  // it builds under load at revs, faster on boost, and is spent by
+  // discrete bang events instead of a constant flame. Lift off, a
+  // loaded upshift cut, a downshift blip, the limiter, launch
+  // wheelspin, and overrun crackle each spend it at their own rate,
+  // with a cooldown so the pipe crackles in bursts like a tuned car
+  // instead of machine gunning every sim step. Character comes from
+  // the spec tune: the V10 bangs hardest, Sakura crackles densest,
+  // Kaze pops through the turbos, Alpen stays sharp and shorter.
+  state.exhaustCooldown = Math.max(0, state.exhaustCooldown - stepDt);
+  const exhaustHeat = clamp((revs - 0.3) / 0.7, 0, 1);
+  const energyBuild =
+    pedal * exhaustHeat * (0.55 + 0.65 * state.engineLoad) *
+    (spec.turbo ? 1.08 : 1.18) * (1 + state.boostLevel * 0.55);
+  state.exhaustEnergy = clamp(
+    state.exhaustEnergy + energyBuild * stepDt * 1.85 -
+      stepDt * (pedal > 0.2 ? 0.10 : 0.17),
+    0, 1
+  );
+  let bangStrength = 0;
+  const spendBang = (strength: number, cooldown: number, spend = 0.34): void => {
+    const amount = clamp(strength * spec.exhaustBang, 0, 1.35);
+    if (amount < 0.12 || state.exhaustCooldown > 0) return;
+    bangStrength = Math.max(bangStrength, amount);
+    state.exhaustCooldown = cooldown;
+    state.exhaustBangCount++;
+    state.exhaustEnergy = clamp(state.exhaustEnergy - amount * spend, 0, 1);
+  };
+  if (liftEvent && revs > 0.34 && vForward > 8) {
+    spendBang(0.45 + exhaustHeat * 0.55 + state.exhaustEnergy * 0.35, 0.10);
   }
+  if (shiftEvent < 0 && speed > 7 && revs > 0.28) {
+    spendBang(0.42 + exhaustHeat * 0.5 + (pedal < 0.35 ? 0.18 : 0), 0.12);
+  } else if (shiftEvent > 0 && pedal > 0.45 && revs > 0.5) {
+    // Loaded upshift: the cut dumps fuel, one sharp bang and flame.
+    spendBang(0.38 + exhaustHeat * 0.42 + state.boostLevel * 0.22, 0.14, 0.22);
+  }
+  const onLimiter = pedal > 0.72 && revs > 0.965 && gear > 0;
+  if (onLimiter) {
+    spendBang(0.5 + state.exhaustEnergy * 0.3, 0.085, 0.14);
+  }
+  const launchSpin = pedal > 0.72 && speed < 9 && state.wheelSlip > 0.16;
+  if (launchSpin) {
+    spendBang(0.3 + state.wheelSlip * 0.45, 0.16, 0.18);
+  }
+  const overrun = pedal < 0.1 && revs > 0.32 && vForward > 11;
+  if (overrun && state.exhaustEnergy > 0.05) {
+    // Crackle pacing is the cooldown itself, density from the tune,
+    // strength varied by a deterministic odometer phase so replays
+    // and AI laps pop on the same steps. Crackle spends little
+    // energy per pop, so a hot pipe burbles for seconds, then dies.
+    const vary = 0.72 + 0.28 * Math.sin(state.odometer * 1.93 + state.exhaustBangCount * 2.39);
+    spendBang(
+      (0.2 + exhaustHeat * 0.4) * (0.5 + state.exhaustEnergy * 0.75) * vary,
+      0.085 + (1 - spec.exhaustCrackle) * 0.16,
+      0.13
+    );
+  }
+  if (bangStrength > 0) {
+    state.exhaustBang = Math.max(state.exhaustBang, clamp(bangStrength, 0, 1));
+    state.exhaustFlame = Math.max(
+      state.exhaustFlame,
+      clamp(bangStrength * spec.exhaustFlame, 0, 1)
+    );
+  }
+  // Flame licks a little longer than the bang pulse. Boost keeps a
+  // short blue tongue alive under power, never a constant torch.
+  const boostFlame = state.boostLevel * pedal * exhaustHeat * 0.34 * spec.exhaustFlame;
+  state.exhaustFlame = Math.max(
+    boostFlame,
+    state.exhaustFlame * Math.exp(-stepDt * 8.5)
+  );
+  state.exhaustBang *= Math.exp(-stepDt * 17);
+  if (state.exhaustBang < 0.01) state.exhaustBang = 0;
+  if (state.exhaustFlame < 0.01) state.exhaustFlame = 0;
+  state.exhaustPop = clamp(Math.max(state.exhaustFlame, state.exhaustBang), 0, 1);
 
   // Foot brake demand is shaped for analog triggers, mild at the top of
   // the travel and full at the stop. The cap rises from 11.5 to 13.2
@@ -1149,6 +1234,9 @@ export function interpolateCar(a: CarState, b: CarState, alpha: number): CarStat
   out.handbrakeLock = lerp(a.handbrakeLock, b.handbrakeLock, alpha);
   out.rpm = lerp(a.rpm, b.rpm, alpha);
   out.exhaustPop = lerp(a.exhaustPop, b.exhaustPop, alpha);
+  out.exhaustEnergy = lerp(a.exhaustEnergy, b.exhaustEnergy, alpha);
+  out.exhaustFlame = lerp(a.exhaustFlame, b.exhaustFlame, alpha);
+  out.exhaustBang = lerp(a.exhaustBang, b.exhaustBang, alpha);
   out.wheelSlip = lerp(a.wheelSlip, b.wheelSlip, alpha);
   out.throttlePedal = lerp(a.throttlePedal, b.throttlePedal, alpha);
   out.brakePedal = lerp(a.brakePedal, b.brakePedal, alpha);

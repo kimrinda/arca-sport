@@ -393,11 +393,12 @@ test("gear changes cut thrust briefly and lift-off pops the exhaust", () => {
   assert.ok(sawShift, "shift timer never ran");
   assert.ok(maxGear >= 4, `reached gear ${maxGear}`);
   assert.ok(car.forwardSpeed > 35);
+  // Lift off after a loaded pull: stored exhaust energy pops.
   let peakPop = 0;
-  dyno("alpen-rs", 1.2, (_t, state) => {
-    peakPop = Math.max(peakPop, state.exhaustPop);
-    return { ...idle, throttle: 0 };
-  }, car.forwardSpeed);
+  dyno("alpen-rs", 7.2, (t, state) => {
+    if (t >= 6) peakPop = Math.max(peakPop, state.exhaustPop);
+    return { ...idle, throttle: t >= 6 ? 0 : 1 };
+  });
   assert.ok(peakPop > 0.1, `exhaust pop ${peakPop}`);
 });
 
@@ -1048,5 +1049,52 @@ test("keyboard tap at top speed stays calm with the shipped input ramp", () => {
     const jerkRms = Math.sqrt(jerks.reduce((a, b) => a + b * b, 0) / jerks.length);
     assert.ok(jerkRms < 58, `${spec.id} keyboard tap yaw jerk RMS ${jerkRms}`);
     assert.ok(peakSlipDeg < 4.5, `${spec.id} keyboard tap peak slip ${peakSlipDeg}`);
+  }
+});
+
+test("modified exhaust bangs on lift, shift, and overrun in every car", () => {
+  for (const spec of CAR_SPECS) {
+    // Full throttle pull: loaded upshifts and launch spin must bang,
+    // and energy must build under load.
+    let peakFlame = 0;
+    let peakEnergy = 0;
+    const pulled = dyno(spec.id as CarId, 6, (_t, state) => {
+      peakFlame = Math.max(peakFlame, state.exhaustFlame);
+      peakEnergy = Math.max(peakEnergy, state.exhaustEnergy);
+      return { ...idle, throttle: 1 };
+    });
+    assert.ok(pulled.exhaustBangCount >= 2,
+      `${spec.id} pull bangs ${pulled.exhaustBangCount}`);
+    assert.ok(peakFlame > 0.3, `${spec.id} pull flame ${peakFlame}`);
+    assert.ok(peakEnergy > 0.35, `${spec.id} energy ${peakEnergy}`);
+    // Lift and coast in one run: the lift bang and overrun crackle
+    // fire from stored energy, bounded by cooldown, no machine gun.
+    let coastFlame = 0;
+    let bangsAtLift = -1;
+    const coasted = dyno(spec.id as CarId, 8.5, (t, state) => {
+      if (t >= 6) {
+        if (bangsAtLift < 0) bangsAtLift = state.exhaustBangCount;
+        coastFlame = Math.max(coastFlame, state.exhaustFlame);
+        return { ...idle, throttle: 0 };
+      }
+      return { ...idle, throttle: 1 };
+    });
+    assert.ok(coastFlame > 0.2, `${spec.id} lift flame ${coastFlame}`);
+    const coastBangs = coasted.exhaustBangCount - Math.max(0, bangsAtLift);
+    assert.ok(coastBangs >= 1, `${spec.id} coast bangs ${coastBangs}`);
+    assert.ok(coastBangs < 30, `${spec.id} coast bang rate ${coastBangs}`);
+  }
+});
+
+test("exhaust character differs per car and stays quiet at idle", () => {
+  const byId = new Map(CAR_SPECS.map((spec) => [String(spec.id), spec]));
+  assert.ok(byId.get("vulcano-v10")!.exhaustBang > byId.get("kaze-gt")!.exhaustBang);
+  assert.ok(byId.get("vulcano-v10")!.exhaustFlame > byId.get("alpen-rs")!.exhaustFlame);
+  assert.ok(byId.get("sakura-rz")!.exhaustCrackle > byId.get("kaze-gt")!.exhaustCrackle);
+  assert.ok(byId.get("sakura-rz")!.smokeScale > byId.get("kaze-gt")!.smokeScale);
+  for (const spec of CAR_SPECS) {
+    const idleCar = dyno(spec.id as CarId, 2, () => ({ ...idle, throttle: 0 }));
+    assert.equal(idleCar.exhaustBangCount, 0, `${spec.id} idle bangs`);
+    assert.ok(idleCar.exhaustFlame < 0.05, `${spec.id} idle flame`);
   }
 });

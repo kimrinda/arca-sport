@@ -99,6 +99,8 @@ export class SynthAudio {
   private started = false;
   private lastGear = 1;
   private lastPop = 0;
+  private lastBang = 0;
+  private bangCooldown = 0;
   private peakThrottle = 0;
   private liftCooldown = 0;
   private crackleTimer = 0;
@@ -506,10 +508,22 @@ export class SynthAudio {
   // One afterfire pop: crack on top, thump underneath, random pitch so
   // a series never sounds like the same sample retriggered.
   private afterfireAt(when: number, strength: number): void {
-    const s = clamp(strength, 0, 1.4);
-    this.burstAt(when, 0.055 + Math.random() * 0.04, 650 + Math.random() * 850, 0.26 * s, "bandpass", 0.9);
-    this.burstAt(when, 0.03, 2400 + Math.random() * 1600, 0.1 * s, "highpass");
-    this.thumpAt(when, 105 + Math.random() * 45, 0.2 * s, 0.13);
+    const s = clamp(strength, 0, 1.45);
+    // Character per car: cylinder count drops the thump, the tune
+    // scales the crack. V10 hits deepest, Alpen cracks sharpest,
+    // Sakura and Kaze pop through turbos with a breathier top.
+    const tune = this.spec.exhaustBang;
+    const thumpHz = clamp(150 - this.spec.cylinders * 5.2, 78, 128);
+    this.burstAt(when, 0.055 + Math.random() * 0.04,
+      620 + Math.random() * 820 * (this.spec.turbo ? 0.9 : 1.12),
+      0.27 * s * tune, "bandpass", 0.9);
+    this.burstAt(when, 0.03, 2300 + Math.random() * 1700, 0.105 * s * tune, "highpass");
+    this.thumpAt(when, thumpHz + Math.random() * 38, 0.21 * s * tune, 0.14);
+    if (s > 0.72) {
+      // Big bang gets a short echo tail off the roadside.
+      this.burstAt(when + 0.09 + Math.random() * 0.05, 0.07,
+        480 + Math.random() * 420, 0.07 * s, "bandpass", 0.7);
+    }
   }
 
   private afterfireSeries(count: number, strength: number, spread: number): void {
@@ -683,27 +697,28 @@ export class SynthAudio {
     ) {
       this.liftCooldown = 0.7;
       if (spec.turbo && this.spool > 0.32) this.blowOff(clamp(this.spool, 0, 1));
-      this.afterfireSeries(3 + Math.floor(Math.random() * 4), 0.55 + rpmNorm * 0.6, 0.55);
       this.spool *= 0.35;
       this.peakThrottle = effThrottle;
     }
 
-    // Overrun crackle while coasting down, paced by the sim pop flare.
-    if (overrun > 0.12 && state.exhaustPop > 0.25) {
-      this.crackleTimer -= step;
-      if (this.crackleTimer <= 0) {
-        const density = clamp(overrun * state.exhaustPop, 0, 1);
-        this.crackleTimer = lerp(0.3, 0.075, density) * (0.55 + Math.random() * 1.1);
-        this.afterfireAt(now + 0.01, 0.3 + density * 0.75 * (0.5 + Math.random() * 0.8));
+    // Pops and bangs fire on the sim bang pulse rising edge, so
+    // sound and flame land on the same event: lift, downshift,
+    // loaded upshift cut, limiter, launch, overrun crackle. Strength
+    // follows the pulse, density follows the car tune through the
+    // sim cooldown. A short audio cooldown stops frame rate from
+    // retriggering one pulse.
+    this.bangCooldown = Math.max(0, this.bangCooldown - step);
+    const bang = clamp(state.exhaustBang ?? 0, 0, 1);
+    if (running && bang > 0.24 && bang > this.lastBang + 0.1 && this.bangCooldown <= 0) {
+      this.bangCooldown = 0.055;
+      const strength = 0.35 + bang * 0.95;
+      this.afterfireAt(now + 0.008, strength);
+      if (bang > 0.68 && Math.random() < 0.55 * spec.exhaustCrackle + 0.2) {
+        this.afterfireAt(now + 0.07 + Math.random() * 0.09, strength * 0.55);
       }
-    } else {
-      this.crackleTimer = Math.min(this.crackleTimer, 0.05);
     }
-    const pop = state.exhaustPop;
-    if (running && pop > 0.8 && this.lastPop <= 0.8 && overrun <= 0.12) {
-      this.afterfireSeries(2, 0.7, 0.22);
-    }
-    this.lastPop = pop;
+    this.lastBang = bang;
+    this.lastPop = state.exhaustPop;
 
     // Gear change: cut the engine bus for the shift, clunk the linkage,
     // pop on a loaded upshift, crackle on a downshift.
@@ -718,12 +733,6 @@ export class SynthAudio {
       this.shiftGain.gain.setTargetAtTime(upshift ? 0.42 : 0.52, now, 0.01);
       this.shiftGain.gain.setTargetAtTime(1, now + cutSeconds, 0.024);
       this.shiftClunk(upshift ? 0.8 : 1);
-      if (upshift && load > 0.55 && rpmNorm > 0.55) {
-        this.afterfireSeries(1 + Math.floor(Math.random() * 2), 0.65, 0.16);
-      }
-      if (!upshift && rpmNorm > 0.32 && speed > 8) {
-        this.afterfireSeries(2 + Math.floor(Math.random() * 3), 0.6 + rpmNorm * 0.4, 0.4);
-      }
     }
     this.lastGear = state.gear;
 
