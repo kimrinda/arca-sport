@@ -40,6 +40,9 @@ import { getCarSpec, type CarId, type CarSpec } from "../sim/cars.js";
 import { cloneAuthoredModel, loadAuthoredModel } from "./authoredAssets.js";
 import { ENV_SUN_DIRECTION } from "./textures.js";
 
+const BLOB_BASE_QUATERNION = new THREE.Quaternion().setFromEuler(
+  new THREE.Euler(-Math.PI / 2, 0, 0));
+
 export type CarViewMode = "exterior" | "hood" | "cockpit" | "bumper";
 
 /** Detail tier: -1 Ultra, 0 High, 1 Medium, 2 Low. */
@@ -5497,7 +5500,11 @@ export class CarView {
   private roll = 0;
   private pitch = 0;
   private heave = 0;
+  private rollVelocity = 0;
+  private pitchVelocity = 0;
+  private heaveVelocity = 0;
   private steeringVisual = 0;
+  private steeringVelocity = 0;
   private flameIntensity = 0;
   private flameBlue = false;
   private time = 0;
@@ -5545,6 +5552,10 @@ export class CarView {
     this.roll = 0;
     this.pitch = 0;
     this.heave = 0;
+    this.rollVelocity = 0;
+    this.pitchVelocity = 0;
+    this.heaveVelocity = 0;
+    this.steeringVelocity = 0;
     this.flameIntensity = 0;
     this.refreshBlob();
   }
@@ -5771,25 +5782,49 @@ export class CarView {
     if (!visible) return;
 
     const built = this.built;
+    // The whole group rides the fitted road plane: yaw, then road
+    // roll, then road pitch in car local axes. The old yaw only
+    // group stayed level on an 18 percent descent, so the nose
+    // floated and the rear tyres sank by roughly half a metre
+    // across the wheelbase. Chassis pitch and roll below are only
+    // the small dynamic load offsets on top of the road plane.
     this.group.position.set(state.x, state.y + 0.02, state.z);
-    this.group.rotation.set(0, -state.yaw, 0);
+    this.group.rotation.order = "YXZ";
+    this.group.rotation.set(
+      clamp(state.groundRoll ?? 0, -0.22, 0.22),
+      -state.yaw,
+      clamp(state.groundPitch ?? 0, -0.30, 0.30)
+    );
 
     const suspension = state.suspension ?? [0, 0, 0, 0];
     const speed = Math.hypot(state.forwardSpeed, state.sideSpeed);
-    const heaveTarget = (suspension[0] + suspension[1] + suspension[2] + suspension[3]) / 4 * 0.45;
+    const heaveTarget = (suspension[0] + suspension[1] + suspension[2] + suspension[3]) / 4 * 0.25;
     const rollTarget = clamp(
-      state.sideSpeed * 0.016 + state.yawRate * speed * 0.0022
-        - ((suspension[1] + suspension[3]) - (suspension[0] + suspension[2])) * 0.16,
-      -0.09, 0.09);
+      state.sideSpeed * 0.012 + state.yawRate * speed * 0.0016,
+      -0.055, 0.055);
     const pitchTarget = clamp(
-      state.loadTransfer * 0.50
-        + ((suspension[0] + suspension[1]) - (suspension[2] + suspension[3])) / 2 * 0.30
-        - clamp(brake, 0, 1) * clamp(speed / 30, 0, 1) * 0.014,
-      -0.06, 0.06);
-    const blend = 1 - Math.exp(-step * 9);
-    this.heave += (heaveTarget - this.heave) * blend;
-    this.roll += (rollTarget - this.roll) * blend;
-    this.pitch += (pitchTarget - this.pitch) * blend;
+      state.loadTransfer * 0.34
+        - clamp(brake, 0, 1) * clamp(speed / 30, 0, 1) * 0.010,
+      -0.040, 0.040);
+    // Secondary motion timing: underdamped springs give the body
+    // anticipation, follow-through, and settle after load changes,
+    // while the group above stays locked to the fitted road plane
+    // so contact patches never float or sink for style. Overshoot
+    // is clamped to a few centimetres and degrees.
+    const spring = (
+      value: number, velocity: number, target: number,
+      omega: number, zeta: number, limit: number
+    ): [number, number] => {
+      const accel = omega * omega * (target - value) - 2 * zeta * omega * velocity;
+      const nextVelocity = clamp(velocity + accel * step, -limit * omega, limit * omega);
+      return [clamp(value + nextVelocity * step, -limit, limit), nextVelocity];
+    };
+    [this.heave, this.heaveVelocity] = spring(
+      this.heave, this.heaveVelocity, heaveTarget, 11, 0.58, 0.045);
+    [this.roll, this.rollVelocity] = spring(
+      this.roll, this.rollVelocity, rollTarget, 10, 0.60, 0.070);
+    [this.pitch, this.pitchVelocity] = spring(
+      this.pitch, this.pitchVelocity, pitchTarget, 9, 0.56, 0.052);
     const idleShake = Math.sin(this.time * 43) * 0.0012
       * clamp((state.rpm ?? 1000) / 6500, 0, 1) * (speed < 2 ? 1 : 0.35);
     built.chassis.position.y = this.heave + idleShake;
@@ -5797,7 +5832,7 @@ export class CarView {
     built.chassis.rotation.z = this.pitch;
 
     built.wheels.forEach((wheel, index) => {
-      wheel.steer.position.y = wheel.baseY + clamp((suspension[index] ?? 0) * 0.68, -0.075, 0.09);
+      wheel.steer.position.y = wheel.baseY + clamp((suspension[index] ?? 0) * 0.92, -0.080, 0.085);
       if (wheel.front) {
         const ackermann = 1 - wheel.side * Math.sign(state.steerAngle) * 0.10;
         wheel.steer.rotation.y = -state.steerAngle * ackermann;
@@ -5811,7 +5846,10 @@ export class CarView {
 
     if (built.steeringSpin) {
       const target = state.steerAngle * 2.45;
-      this.steeringVisual += (target - this.steeringVisual) * (1 - Math.exp(-step * 18));
+      const steerAccel = 18 * 18 * (target - this.steeringVisual)
+        - 2 * 0.78 * 18 * this.steeringVelocity;
+      this.steeringVelocity += steerAccel * step;
+      this.steeringVisual += this.steeringVelocity * step;
       built.steeringSpin.rotation.x = this.steeringVisual;
     }
 
@@ -5875,9 +5913,10 @@ export class CarView {
       state.y + 0.035,
       state.z - (ENV_SUN_DIRECTION[2] / sunHoriz) * 0.30
     );
-    // Plane length axis must line up with the car forward vector
-    // (cos yaw, sin yaw) in world XZ, which needs the negative sign here.
-    this.blobShadow.rotation.set(-Math.PI / 2, 0, -state.yaw);
+    // Contact shadow lies in the same road plane as the tyres.
+    // A flat blob on a steep grade buried its uphill half and
+    // floated the downhill half away from the contact patches.
+    this.blobShadow.quaternion.copy(this.group.quaternion).multiply(BLOB_BASE_QUATERNION);
     const blobScale = 1 + clamp(-this.heave, -0.04, 0.07);
     this.blobShadow.scale.set(blobScale, blobScale, 1);
   }
@@ -6073,7 +6112,7 @@ class ParticlePool {
         "  vColor = aColor;",
         "  vSeed = aSeed;",
         "  vec4 mv = modelViewMatrix * vec4(position, 1.0);",
-        "  gl_PointSize = clamp(aSize * uScale / max(1.0, -mv.z), 1.0, 340.0);",
+        "  gl_PointSize = clamp(aSize * uScale / max(1.0, -mv.z), 1.0, 232.0);",
         "  gl_Position = projectionMatrix * mv;",
         "}"
       ].join("\n"),
@@ -6161,8 +6200,8 @@ class ParticlePool {
 
 export class Effects {
   readonly group = new THREE.Group();
-  private smoke = new ParticlePool(1500, THREE.NormalBlending);
-  private sparks = new ParticlePool(420, THREE.AdditiveBlending);
+  private smoke = new ParticlePool(1050, THREE.NormalBlending);
+  private sparks = new ParticlePool(320, THREE.AdditiveBlending);
   private skidMesh: THREE.InstancedMesh;
   private skidCapacity = 420;
   private skidCursor = 0;
@@ -6270,11 +6309,11 @@ export class Effects {
     );
     let smokeRate = 0;
     if (speed > 2.2 && driftAmount > 0.04) {
-      smokeRate = (26 + Math.pow(driftAmount, 1.35) * 330) *
+      smokeRate = (20 + Math.pow(driftAmount, 1.35) * 205) *
         hardSurface * this.spec.smokeScale * clamp(speed / 16, 0.35, 1.15);
     }
     if (state.wheelSlip > 0.22 && speed < 14) {
-      smokeRate = Math.max(smokeRate, 150 * state.wheelSlip * hardSurface * this.spec.smokeScale);
+      smokeRate = Math.max(smokeRate, 105 * state.wheelSlip * hardSurface * this.spec.smokeScale);
     }
     this.smokeAcc += smokeRate * step * this.particleScale;
     let smokeGuard = 0;
@@ -6299,24 +6338,24 @@ export class Effects {
       this.smoke.spawn({
         x, y: state.y + 0.13 + Math.random() * 0.1, z,
         vx: backX + outX, vy: 0.35 + Math.random() * 0.55, vz: backZ + outZ,
-        life: 0.9 + Math.random() * 0.9 + driftAmount * 0.7,
+        life: 0.75 + Math.random() * 0.65 + driftAmount * 0.45,
         size: (0.34 + Math.random() * 0.26 + driftAmount * 0.22) * sizeScale,
-        growth: 1.5 + driftAmount * 0.9,
-        alpha: (0.20 + driftAmount * 0.17) * (front ? 0.75 : 1),
+        growth: 1.05 + driftAmount * 0.55,
+        alpha: (0.27 + driftAmount * 0.22) * (front ? 0.75 : 1),
         r: shade, g: shade * 0.995, b: shade * 0.985,
         drag: 1.45, buoy: 0.55, gravity: 0
       });
       // Billow layer, larger and softer, only once the drift is real.
-      if (driftAmount > 0.22 && Math.random() < 0.72) {
+      if (driftAmount > 0.22 && Math.random() < 0.46) {
         const billowShade = shade + 0.10 + Math.random() * 0.1;
         this.smoke.spawn({
           x: x - fx * 0.25, y: state.y + 0.28 + Math.random() * 0.22, z: z - fz * 0.25,
           vx: backX * 0.8 + outX * 1.25, vy: 0.75 + Math.random() * 0.9,
           vz: backZ * 0.8 + outZ * 1.25,
-          life: 1.4 + Math.random() * 1.2 + driftAmount * 0.8,
+          life: 1.0 + Math.random() * 0.8 + driftAmount * 0.5,
           size: (0.62 + Math.random() * 0.45 + driftAmount * 0.4) * sizeScale,
-          growth: 1.9 + driftAmount * 1.1,
-          alpha: 0.13 + driftAmount * 0.13,
+          growth: 1.25 + driftAmount * 0.65,
+          alpha: 0.18 + driftAmount * 0.17,
           r: billowShade, g: billowShade * 0.995, b: billowShade * 0.99,
           drag: 1.15, buoy: 0.95, gravity: 0
         });

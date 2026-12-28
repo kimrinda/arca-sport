@@ -2,6 +2,46 @@
 
 All notable changes to Arca Sport are documented here.
 
+## [0.14.0] - 2026-12-29
+
+Contact and GPU budget pass after playtest found the car sinking into
+the cliff, staying level on descents, and saturating a desktop GPU
+while drifting.
+
+### Fixed
+
+- The car body rides a road plane fitted to the four tyre contact
+  patches sampled on the spline. Grade pitches the body nose up on
+  climbs and nose down on descents, banking rolls it with the road,
+  and suspension travel is the residual above that plane. The contact
+  shadow lies in the road plane. Ghost cars sample the same plane.
+- Corridor collision holds the oriented body rectangle against the
+  cliff and ravine edges instead of clamping only the car center, so
+  a sideways body can no longer reach metres past the corridor into
+  the berm. Contact separation and scrub are softened so the wall
+  deflects a drift instead of stopping it dead.
+- Body pitch, roll, heave, steering wheel, and chase camera settle
+  through lightly underdamped springs, so load changes have weight
+  and follow-through while contact patches stay on the road plane.
+
+### Performance
+
+- High quality no longer pays for a dynamic reflection cube probe,
+  bloom, or stacked SMAA over MSAA. Ultra keeps all three with a
+  smaller probe, slower cadence, and frame time guards.
+- Shadow maps, shadow distance, caster radii, draw distance,
+  vegetation, grass, particle, and spray budgets are cut per tier,
+  and authored and building LOD switch closer. Render width targets
+  are unchanged, so the image does not drop to a low resolution read.
+- Drift smoke spawns fewer, smaller billows with higher alpha, so
+  the cloud still reads thick with less transparent overdraw.
+- A frame cap setting defaults to 90 FPS on desktop, with 60, 120,
+  and uncapped options. Pacing never slows simulation time.
+- The governor steps resolution down sooner under sustained load and
+  recovers only after a stable fast window.
+- The performance overlay adds frame cap, active smoke, spray count,
+  road pitch, and lateral offset.
+
 ## [0.13.1] - 2026-12-28
 
 Loading gate fix. No new features, assets, or layout changes.

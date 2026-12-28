@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import test from "node:test";
 import {
+  bodyLateralExtent,
   cloneCarState,
   createCarState,
   maxSteerLock,
   resetCarState,
   resetCarToStation,
+  sampleGroundPose,
   stepCar,
   type CarInput,
   type CarState
@@ -696,14 +698,15 @@ test("desktop quality profiles carry grass, draw distance, and tier fields", () 
   assert.equal(low.targetWidth, 1280);
   assert.ok(low.grassScale < medium.grassScale && medium.grassScale < high.grassScale && high.grassScale < ultra.grassScale);
   assert.ok(low.drawDistance < medium.drawDistance && medium.drawDistance < high.drawDistance && high.drawDistance < ultra.drawDistance);
-  assert.deepEqual([low.reflectionTier, medium.reflectionTier, high.reflectionTier, ultra.reflectionTier], [0, 1, 2, 3]);
+  assert.deepEqual([low.reflectionTier, medium.reflectionTier, high.reflectionTier, ultra.reflectionTier], [0, 1, 1, 2]);
   assert.deepEqual([low.postTier, medium.postTier, high.postTier, ultra.postTier], [0, 1, 2, 3]);
   assert.ok(low.shadowDistance < medium.shadowDistance && medium.shadowDistance < high.shadowDistance && high.shadowDistance < ultra.shadowDistance);
-  assert.equal(ultra.shadowMap, 4096);
-  // High is the default desktop tier and is budgeted for a smooth
-  // frame first, so it carries a 2048 shadow map and anisotropy 8.
-  assert.equal(high.shadowMap, 2048);
-  assert.equal(high.anisotropy, 8);
+  assert.equal(ultra.shadowMap, 2048);
+  // High is the default desktop tier and is budgeted under the
+  // reference frame cost, so it carries a 1536 shadow map over a
+  // tight distance and anisotropy 4.
+  assert.equal(high.shadowMap, 1536);
+  assert.equal(high.anisotropy, 4);
 });
 
 test("render scale respects quality width targets and governor floor", () => {
@@ -1157,6 +1160,73 @@ test("sustained full throttle for 10 seconds stays finite and fast in every car"
     assert.ok(car.forwardSpeed > 20, `${spec.id} speed ${car.forwardSpeed}`);
     assert.ok(elapsedMs < 2000, `${spec.id} 1200 steps took ${elapsedMs}ms`);
   }
+});
+
+test("road plane pitches the car up climbs and down descents", () => {
+  for (const spec of CAR_SPECS) {
+    const climb = createCarState(spec);
+    resetCarToStation(climb, TRACK_LENGTH * 0.526, spec);
+    assert.ok(climb.groundPitch > 0.14,
+      `${spec.id} climb pitch ${(climb.groundPitch * 57.3).toFixed(1)} deg`);
+    assert.ok(climb.wheelGround[0] > climb.wheelGround[2] + 0.25,
+      `${spec.id} front tyres above rear on climb`);
+    const descent = createCarState(spec);
+    resetCarToStation(descent, TRACK_LENGTH * 0.80, spec);
+    assert.ok(descent.groundPitch < -0.14,
+      `${spec.id} descent pitch ${(descent.groundPitch * 57.3).toFixed(1)} deg`);
+    assert.ok(descent.wheelGround[0] < descent.wheelGround[2] - 0.25,
+      `${spec.id} front tyres below rear on descent`);
+    // Fitted plane residuals stay at suspension scale, never the
+    // half metre sink a level car body had across the wheelbase.
+    const pose = sampleGroundPose(descent.x, descent.z, descent.yaw, spec, descent.stationIndex);
+    for (const residual of pose.residual) {
+      assert.ok(Math.abs(residual) < 0.09, `${spec.id} residual ${residual}`);
+    }
+  }
+});
+
+test("corridor collision clamps the body, not just the centre", () => {
+  for (const spec of CAR_SPECS) {
+    for (const side of [-1, 1]) {
+      for (const yawOffset of [0, 0.7, Math.PI / 2]) {
+        const car = createCarState(spec);
+        resetCarToStation(car, TRACK_LENGTH * 0.605, spec);
+        const sample = sampleAtDistance(TRACK_LENGTH * 0.605);
+        car.x = sample.x + sample.nx * side * 20;
+        car.z = sample.z + sample.nz * side * 20;
+        car.yaw = sample.heading + yawOffset;
+        car.vx = sample.nx * side * 16;
+        car.vz = sample.nz * side * 16;
+        let sawContact = false;
+        for (let i = 0; i < 180; i++) {
+          stepCar(car, idle, 1 / 120, spec);
+          sawContact ||= car.contact;
+          const extent = bodyLateralExtent(spec, car.yaw, sample.heading);
+          assert.ok(Math.abs(car.lateral) + extent <= sample.corridorHalf + 0.02,
+            `${spec.id} side ${side} yaw ${yawOffset} body edge ` +
+            `${(Math.abs(car.lateral) + extent).toFixed(2)} past ${sample.corridorHalf}`);
+        }
+        assert.ok(sawContact, `${spec.id} side ${side} yaw ${yawOffset} contact`);
+      }
+    }
+  }
+});
+
+test("desktop GPU budget cuts stay material at High and Ultra", () => {
+  const { high, ultra, medium } = QUALITY_PROFILES;
+  assert.ok(high.drawDistance <= 540, `high draw ${high.drawDistance}`);
+  assert.ok(high.shadowDistance <= 140, `high shadow distance ${high.shadowDistance}`);
+  assert.ok(high.particleScale <= 0.82, `high particles ${high.particleScale}`);
+  assert.ok(ultra.drawDistance <= 800, `ultra draw ${ultra.drawDistance}`);
+  assert.ok(ultra.shadowMap <= 2048, `ultra shadow ${ultra.shadowMap}`);
+  assert.ok(medium.shadowMap <= 1024, `medium shadow ${medium.shadowMap}`);
+  // Governor reacts inside one drift, not after seconds of saturation.
+  const governor = new RenderGovernor();
+  let steppedAt = -1;
+  for (let i = 0; i < 120; i++) {
+    if (governor.update(21, 1 / 60)) { steppedAt = i / 60; break; }
+  }
+  assert.ok(steppedAt > 0 && steppedAt < 0.8, `governor stepped at ${steppedAt}s`);
 });
 
 test("loading gate goes Drive, progress, ready, click, driving", () => {

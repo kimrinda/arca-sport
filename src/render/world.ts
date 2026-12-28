@@ -7048,10 +7048,10 @@ export class World {
     // unreadable at chase distance and kept whole 172 m chunks of
     // old planting submitting beside the authored corridor. Far
     // impostor chunks carry that backdrop at silhouette cost.
-    this.nearRadius = clamp(this.drawDistance * 0.48, 190, 320);
-    this.farRadius = Math.min(this.drawDistance, 560) + 70;
-    this.propsRadius = Math.min(this.drawDistance, 520) + 60;
-    this.grassRadius = Math.min(300, this.drawDistance * 0.38);
+    this.nearRadius = clamp(this.drawDistance * 0.40, 160, 224);
+    this.farRadius = Math.min(this.drawDistance, 440) + 40;
+    this.propsRadius = Math.min(this.drawDistance, 400) + 40;
+    this.grassRadius = Math.min(168, this.drawDistance * 0.30);
     this.shadowDistance = quality.shadowDistance;
     if (this.sun.shadow.mapSize.x !== quality.shadowMap) {
       this.sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
@@ -7060,7 +7060,7 @@ export class World {
         this.sun.shadow.map = null;
       }
     }
-    const half = this.shadowDistance * 0.62;
+    const half = this.shadowDistance * 0.50;
     const camera = this.sun.shadow.camera;
     camera.left = -half;
     camera.right = half;
@@ -7159,11 +7159,11 @@ export class World {
     // LOD1 to the draw horizon, ground layer radii shrink on Low.
     {
       const q = this.qualityName;
-      const heroDist = q === "ultra" ? 46 : q === "high" ? 24 : q === "medium" ? 20 : 0;
-      const midDist = q === "ultra" ? 180 : q === "high" ? 104 : q === "medium" ? 104 : 92;
-      const farDist = Math.min(this.drawDistance, 540) + 130;
-      const buildingLod0 = q === "ultra" ? 84 : q === "high" ? 46 : q === "medium" ? 38 : 0;
-      const buildingFar = Math.min(this.drawDistance, 580) + 220;
+      const heroDist = q === "ultra" ? 34 : q === "high" ? 18 : q === "medium" ? 16 : 0;
+      const midDist = q === "ultra" ? 128 : q === "high" ? 84 : q === "medium" ? 80 : 72;
+      const farDist = Math.min(this.drawDistance, 420) + 60;
+      const buildingLod0 = q === "ultra" ? 60 : q === "high" ? 36 : q === "medium" ? 30 : 0;
+      const buildingFar = Math.min(this.drawDistance, 440) + 90;
       const groundFactor = q === "ultra" ? 1.15 : q === "high" ? 1 : q === "medium" ? 0.82 : 0.68;
       // Ground detail radii: a grass clump is 1.7k triangles and a shrub
       // 5.6k, so drawing ground cells past these ranges was a triangle
@@ -7175,8 +7175,8 @@ export class World {
         // these ranges, authored ground instances were the triangle
         // sink dragging whole 87 m bins into the frame.
         const coffeeScale = sector === "coffee" ? 0.78 : 1;
-        return (kind.startsWith("grass") ? 26 : kind.startsWith("groundcover") ? 36
-          : kind.startsWith("shrub") || kind === "coffeeShrub" ? 40 : 240)
+        return (kind.startsWith("grass") ? 22 : kind.startsWith("groundcover") ? 30
+          : kind.startsWith("shrub") || kind === "coffeeShrub" ? 34 : 200)
           * groundFactor * coffeeScale;
       };
       for (const cell of this.authoredCells) {
@@ -7215,7 +7215,7 @@ export class World {
           // camera reach stop replaying into the shadow map. The
           // shadow camera half extent is shadowDistance times 0.62, so
           // 0.95 keeps every caster that can land in frame.
-          const castOn = d < Math.min(this.shadowDistance * 0.68, 150);
+          const castOn = d < Math.min(this.shadowDistance * 0.52, 96);
           for (const lod of want) {
             const group = g[lod];
             if (!group?.visible) continue;
@@ -7267,7 +7267,7 @@ export class World {
     }
     // Sun shadow camera follows the focus, snapped to shadow texels so the
     // shadow edge does not swim while driving.
-    const half = this.shadowDistance * 0.62;
+    const half = this.shadowDistance * 0.50;
     const texel = (half * 2) / Math.max(256, this.sun.shadow.mapSize.x);
     const snappedX = Math.round(focus.x / texel) * texel;
     const snappedZ = Math.round(focus.z / texel) * texel;
@@ -7283,7 +7283,7 @@ export class World {
     const drawSq = this.farRadius * this.farRadius;
     const propsSq = this.propsRadius * this.propsRadius;
     const grassSq = this.grassRadius * this.grassRadius;
-    const casterSq = (this.shadowDistance * 1.3) ** 2;
+    const casterSq = (this.shadowDistance * 0.72) ** 2;
     for (const chunk of this.chunks) {
       const dx = chunk.center.x - focus.x;
       const dz = chunk.center.z - focus.z;
@@ -7309,7 +7309,7 @@ export class World {
     // frustum cull inside it, this just drops the whole group at spawn.
     const sliceDx = hairpinSample.x - focus.x;
     const sliceDz = hairpinSample.z - focus.z;
-    const sliceRange = this.drawDistance + 150;
+    const sliceRange = this.drawDistance + 90;
     this.sliceGroup.visible = sliceDx * sliceDx + sliceDz * sliceDz < sliceRange * sliceRange;
     // Lighthouse beam sweep and lamp pulse.
     this.lighthouseBeam.rotation.y = elapsed * 0.32;

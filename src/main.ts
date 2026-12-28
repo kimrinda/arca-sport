@@ -14,6 +14,7 @@ import {
   createCarState,
   interpolateCar,
   resetCarToStation,
+  sampleGroundPose,
   stepCar,
   type CarInput,
   type CarState
@@ -44,7 +45,7 @@ import { setAuthoredStartupRenderer } from "./render/authoredAssets.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 import { LoadingGate } from "./loadingState.js";
 
-const VERSION = "0.13.1";
+const VERSION = "0.14.0";
 const params = new URLSearchParams(window.location.search);
 const driveIntent = (window as unknown as {
   __arcaIntent?: { car: string; color: number; mode: string; sector: number; quality: string };
@@ -63,14 +64,22 @@ const pauseQualitySelect = $("pause-quality-select") as HTMLSelectElement;
 const postSelect = $("post-select") as HTMLSelectElement;
 const reflectionSelect = $("reflection-select") as HTMLSelectElement;
 const grassSelect = $("grass-select") as HTMLSelectElement;
+const frameCapSelect = $("frame-cap-select") as HTMLSelectElement;
 const desktopSettings = {
   post: localStorage.getItem("arca-sport-post") === "off" ? "off" : "auto",
   reflections: localStorage.getItem("arca-sport-reflections") === "off" ? "off" : "auto",
-  grass: Number(localStorage.getItem("arca-sport-grass") ?? "1") || 1
+  grass: Number(localStorage.getItem("arca-sport-grass") ?? "1") || 1,
+  // A browser game with no frame cap will happily burn a discrete
+  // GPU at display refresh long past the point the extra frames
+  // read in a drift. 90 FPS is the desktop default. The pause
+  // menu can raise it or uncap it.
+  frameCap: [60, 90, 120, 0].includes(Number(localStorage.getItem("arca-sport-frame-cap")))
+    ? Number(localStorage.getItem("arca-sport-frame-cap")) : 90
 };
 postSelect.value = desktopSettings.post;
 reflectionSelect.value = desktopSettings.reflections;
 grassSelect.value = String(desktopSettings.grass);
+frameCapSelect.value = String(desktopSettings.frameCap);
 const perfPanel = $("perf");
 const centerMessage = $("center-message");
 const driftPopup = $("drift-popup");
@@ -223,6 +232,8 @@ let reflectionSize = 256;
 let reflectionFace = 0;
 let reflectionCenter = new THREE.Vector3(1e9, 0, 1e9);
 let reflectionCycleStart = -10;
+let reflectionFrameParity = 0;
+let lastFrameMs = 16.7;
 function applyReflectionTexture(): void {
   const texture = reflectionTarget.texture;
   carView.group.traverse((node) => {
@@ -253,7 +264,13 @@ function updateReflectionProbe(nowSeconds: number): void {
   if (params.get("shot") === "1" && params.get("refl") !== "1") return;
   // Never spend a scene render on the probe while frames are already
   // long: that was part of the drive away hang spiral.
-  if (renderMs > 14) return;
+  if (renderMs > 14 || lastFrameMs > 17.4 || governor.scale < 1) return;
+  if (effects.smokeActive > 240) return;
+  // One cube face every second frame. A full scene render per
+  // frame for six frames, repeating every 16 m, was a second
+  // scene submission hiding inside the drift frame.
+  reflectionFrameParity ^= 1;
+  if (reflectionFrameParity === 0) return;
   const tier = QUALITY_PROFILES[quality].reflectionTier;
   if (tier < 2 || desktopSettings.reflections === "off" || params.get("refl") === "0") return;
   if (reflectionFace >= 6) {
@@ -261,10 +278,10 @@ function updateReflectionProbe(nowSeconds: number): void {
     // 16 m or 2.8 s: at the old 35 m and 5 s the paint reflection
     // lagged a whole sector behind in a drift. Still one face per
     // frame, so the refresh cost per frame is unchanged.
-    if (moved < 16 && nowSeconds - reflectionCycleStart < 2.8) return;
+    if (moved < 44 && nowSeconds - reflectionCycleStart < 6.5) return;
     reflectionFace = 0;
   }
-  const wantedSize = tier >= 3 ? 512 : 256;
+  const wantedSize = tier >= 3 ? 256 : 192;
   if (wantedSize !== reflectionSize) {
     reflectionSize = wantedSize;
     reflectionTarget.setSize(wantedSize, wantedSize);
@@ -308,7 +325,7 @@ function composerSamples(name: QualityName): number {
   // High at 2x MSAA plus SMAA below: 4x MSAA on a half float composer
   // target at 1920 wide was a large fixed GPU cost before any scene
   // work, and the frame still read heavy on desktop. Ultra keeps 4x.
-  return name === "ultra" ? 4 : name === "high" || name === "medium" ? 2 : 0;
+  return name === "ultra" ? 4 : name === "high" ? 2 : 0;
 }
 let composerSampleCount = composerSamples(quality);
 const renderTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
@@ -390,7 +407,7 @@ function configurePost(): void {
   }
   const tier = QUALITY_PROFILES[quality].postTier;
   postEnabled = tier > 0 && params.get("post") !== "0" && desktopSettings.post !== "off";
-  bloomPass.enabled = tier >= 2;
+  bloomPass.enabled = tier >= 3;
   // Threshold up and strength down: DRL blades, projector lenses and
   // bright sky were blooming into targets in daylight frames.
   bloomPass.strength = tier >= 3 ? 0.10 : 0.08;
@@ -401,7 +418,7 @@ function configurePost(): void {
   // SMAA where the composer target has 2 samples (Medium and High).
   // Ultra runs 4x MSAA plus alpha to coverage on authored foliage, so
   // stacking SMAA there only softens the car and road markings.
-  smaaPass.enabled = tier === 1 || tier === 2;
+  smaaPass.enabled = tier === 1;
   document.body.classList.toggle("post-low", tier === 0);
 }
 
@@ -1057,6 +1074,10 @@ reflectionSelect.addEventListener("change", () => {
   desktopSettings.reflections = reflectionSelect.value;
   localStorage.setItem("arca-sport-reflections", desktopSettings.reflections);
 });
+frameCapSelect.addEventListener("change", () => {
+  desktopSettings.frameCap = Number(frameCapSelect.value) || 0;
+  localStorage.setItem("arca-sport-frame-cap", String(desktopSettings.frameCap));
+});
 grassSelect.addEventListener("change", () => {
   desktopSettings.grass = Number(grassSelect.value) || 1;
   localStorage.setItem("arca-sport-grass", String(desktopSettings.grass));
@@ -1076,9 +1097,9 @@ function updatePerf(): void {
   const fps = 1000 / Math.max(1, percentile(frameTimes, 0.5));
   perfPanel.textContent =
     `${quality.toUpperCase()} · ${fps.toFixed(0)} FPS · p50 ${percentile(frameTimes, 0.5).toFixed(1)} ms · p95 ${percentile(frameTimes, 0.95).toFixed(1)} · p99 ${percentile(frameTimes, 0.99).toFixed(1)}\n` +
-    `sim ${simMs.toFixed(2)} ms · submit ${renderMs.toFixed(2)} ms · draw ${info.calls} · tri ${Math.round(info.triangles / 1000)}k · render ${canvas.width}x${canvas.height} · governor ${governor.scale.toFixed(2)} · post ${postEnabled ? QUALITY_PROFILES[quality].postTier : 0} · shadow ${QUALITY_PROFILES[quality].shadowMap}\n` +
+    `sim ${simMs.toFixed(2)} ms · submit ${renderMs.toFixed(2)} ms · draw ${info.calls} · tri ${Math.round(info.triangles / 1000)}k · render ${canvas.width}x${canvas.height} · governor ${governor.scale.toFixed(2)} · cap ${desktopSettings.frameCap || "off"} · post ${postEnabled ? QUALITY_PROFILES[quality].postTier : 0} · shadow ${QUALITY_PROFILES[quality].shadowMap} · smoke ${effects.smokeActive} · spray ${tireFx.stats.sprayParticles}\n` +
     `gate suppressed ${document.body.dataset.arcaGateSuppressed ?? "?"} · authored ${document.body.dataset.arcaAuthoredAssets ?? "?"}/${document.body.dataset.arcaAuthoredTotal ?? "?"} ${document.body.dataset.arcaAuthoredProgress ?? "?"} · authored failures ${document.body.dataset.arcaAuthoredAssetFailures ?? "?"} · textures ${document.body.dataset.arcaTexturesReady ?? "0"}\n` +
-    `${selectedSpec.name} · ${renderCar.surface} · ${Math.round(Math.hypot(renderCar.forwardSpeed, renderCar.sideSpeed) * 3.6)} km/h · slip ${(Math.abs(renderCar.slipAngle) * 57.3).toFixed(0)} deg`;
+    `${selectedSpec.name} · ${renderCar.surface} · ${Math.round(Math.hypot(renderCar.forwardSpeed, renderCar.sideSpeed) * 3.6)} km/h · slip ${(Math.abs(renderCar.slipAngle) * 57.3).toFixed(0)} deg · road pitch ${(renderCar.groundPitch * 57.3).toFixed(1)} deg · lateral ${renderCar.lateral.toFixed(1)} m`;
 }
 
 const minimap = $("minimap") as HTMLCanvasElement;
@@ -1331,7 +1352,9 @@ function updateCamera(dt: number): void {
       chaseAngularVelocity = 0;
     } else {
       const omega = 7.5;
-      const accel = omega * omega * chaseDelta - 2 * omega * chaseAngularVelocity;
+      // Slightly underdamped: the rig arrives with a small settle
+      // instead of a linear stop, without stretching the gap.
+      const accel = omega * omega * chaseDelta - 2 * 0.84 * omega * chaseAngularVelocity;
       chaseAngularVelocity += accel * dt;
       chaseAngle += chaseAngularVelocity * dt;
     }
@@ -1631,6 +1654,15 @@ function frame(now: number): void {
     requestAnimationFrame(frame);
     return;
   }
+  // Frame pacing. Skipped callbacks keep lastTime untouched, so
+  // simulation time accumulates honestly and speed never slows.
+  if (!shotMode && desktopSettings.frameCap > 0 && mode === "playing") {
+    const minInterval = 1000 / desktopSettings.frameCap;
+    if (now - lastTime < minInterval - 0.6) {
+      requestAnimationFrame(frame);
+      return;
+    }
+  }
   const authoredReady = authoredLoaded || shotWaitMs > shotTimeoutMs;
   // Four settle frames for LOD picks and texture upload. The cube
   // reflection probe is skipped in shot mode (refl=1 re-enables it):
@@ -1641,6 +1673,7 @@ function frame(now: number): void {
   const rawDt = Math.min(0.1, Math.max(0.0001, (now - lastTime) / 1000));
   lastTime = now;
   const frameMs = rawDt * 1000;
+  lastFrameMs = frameMs;
   frameTimes.push(frameMs);
   if (frameTimes.length > 240) frameTimes.shift();
   elapsed += rawDt;
@@ -1739,6 +1772,12 @@ function frame(now: number): void {
     ghostState.z = ghostSample.z;
     ghostState.yaw = ghostSample.yaw;
     ghostState.steerAngle = ghostSample.steer;
+    const ghostPose = sampleGroundPose(
+      ghostState.x, ghostState.z, ghostState.yaw, selectedSpec, car.stationIndex);
+    ghostState.y = ghostPose.y;
+    ghostState.groundPitch = ghostPose.pitch;
+    ghostState.groundRoll = ghostPose.roll;
+    ghostState.wheelGround = ghostPose.wheelGround;
     ghostState.wheelSpin = renderCar.wheelSpin;
     ghostState.suspension = [0, 0, 0, 0];
     ghostView.update(ghostState, 0, true, rawDt);
@@ -1755,11 +1794,11 @@ function frame(now: number): void {
     minimapTimer = 0.12;
   }
 
-  updateReflectionProbe(elapsed);
   const renderStart = performance.now();
   gradePass.uniforms.uTime.value = elapsed;
   renderer.info.autoReset = false;
   renderer.info.reset();
+  updateReflectionProbe(elapsed);
   if (postEnabled) composer.render();
   else renderer.render(scene, camera);
   renderer.info.autoReset = true;

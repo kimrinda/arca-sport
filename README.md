@@ -5,7 +5,7 @@ volcanic circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.13.1 is a desktop alpha. A desktop browser with a discrete or
+Version 0.14.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
 hardware and touch devices. The full game download is about 86
@@ -99,7 +99,20 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.13.1 is the loading gate fix on the mountain pass release. The pass sector runs about
+Version 0.14.0 is the contact and GPU budget pass on the mountain pass
+release. The car body now rides a road plane fitted to all four tyre
+contact patches, so climbs pitch the nose up, descents pitch it down,
+and banking rolls the body with the road instead of leaving the front
+floating and the rear sunk. Corridor collision holds the whole body
+rectangle, not just the car center, so a sideways drift can no longer
+bury the flank in the cliff berm. High quality is budgeted for desktop
+GPUs instead of saturation: a 90 FPS frame cap by default, tighter
+shadow and visibility radii, no dynamic reflection probe or bloom on
+High, leaner drift smoke overdraw, and a governor that reacts before
+the GPU saturates. The performance overlay reports FPS, frame p95,
+render size, governor scale, draw calls, triangles, active smoke, road
+pitch, and lateral offset for playtest reports. It builds on the
+0.13.1 loading gate fix. The pass sector runs about
 1.30 km from the switchbacks through coffee, hairpin, crest, and coast
 descent. Road elevation rises from about 2 m at the harbor to 118 m at
 the crest. Smoothed grade reaches about 18.7 percent on the climb and
@@ -226,7 +239,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.13.1 is a desktop alpha, not a clean alpha. Known limits: the
+Version 0.14.0 is a desktop alpha, not a clean alpha. Known limits: the
 download is large for a browser game, first load streams tens of megabytes
 of textures and models, texture residency is still high without GPU
 compressed textures, the authored presentation covers the harbor, coffee,

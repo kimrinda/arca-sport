@@ -1,6 +1,5 @@
 import { getCarSpec, type CarId, type CarSpec } from "./cars.js";
 import {
-  heightOnTrack,
   queryTrack,
   sampleAtDistance,
   startPose,
@@ -103,6 +102,17 @@ export interface CarState {
   odometer: number;
   wheelSpin: number;
   loadTransfer: number;
+  /** Road plane pitch in radians. Positive is nose up on a climb,
+   * negative is nose down on a descent. Fitted from four wheel
+   * contact heights, not from load transfer theatre. */
+  groundPitch: number;
+  /** Road plane roll in radians for the render group. Positive
+   * rotation.x drops the right side, so a higher right shoulder
+   * gives a negative value. */
+  groundRoll: number;
+  /** Ground height under each tyre, front left, front right,
+   * rear left, rear right. */
+  wheelGround: [number, number, number, number];
   handbrakeLock: number;
   reverseTimer: number;
   prevNitro: boolean;
@@ -194,6 +204,9 @@ export function createCarState(specOrId?: CarSpec | CarId | string): CarState {
     odometer: 0,
     wheelSpin: 0,
     loadTransfer: 0,
+    groundPitch: 0,
+    groundRoll: 0,
+    wheelGround: [pose.y, pose.y, pose.y, pose.y],
     handbrakeLock: 0,
     reverseTimer: 0,
     prevNitro: false,
@@ -202,10 +215,105 @@ export function createCarState(specOrId?: CarSpec | CarId | string): CarState {
 }
 
 export function cloneCarState(state: CarState): CarState {
-  return { ...state, suspension: [...state.suspension] as CarState["suspension"] };
+  return {
+    ...state,
+    suspension: [...state.suspension] as CarState["suspension"],
+    wheelGround: [...state.wheelGround] as CarState["wheelGround"]
+  };
 }
 
 export { cloneCarState as cloneCar };
+
+export interface GroundPose {
+  y: number;
+  pitch: number;
+  roll: number;
+  wheelGround: [number, number, number, number];
+  residual: [number, number, number, number];
+}
+
+function angleWrap(angle: number): number {
+  let wrapped = angle;
+  while (wrapped > Math.PI) wrapped -= Math.PI * 2;
+  while (wrapped < -Math.PI) wrapped += Math.PI * 2;
+  return wrapped;
+}
+
+/** Lateral half extent of the oriented body rectangle against the
+ * track normal. Aligned this is half the car width. Sideways in a
+ * drift it is half the car length. Corridor collision must clamp
+ * this extent, not the centre point, or the body corners drive
+ * metres into the cliff toe and berm while the centre stays legal. */
+export function bodyLateralExtent(
+  spec: CarSpec,
+  yaw: number,
+  trackHeading: number
+): number {
+  const relative = angleWrap(yaw - trackHeading);
+  return Math.abs(Math.sin(relative)) * spec.length * 0.5 +
+    Math.abs(Math.cos(relative)) * spec.width * 0.5;
+}
+
+/** Fit the road plane under the four tyre contact patches. Each
+ * wheel queries the spline at its own world position, so grade,
+ * banking, hairpin curvature, and a sideways drift pose all land
+ * in the same plane. The render group pitches and rolls with this
+ * plane. Dynamic load pitch stays a small chassis offset on top. */
+export function sampleGroundPose(
+  x: number,
+  z: number,
+  yaw: number,
+  specOrId?: CarSpec | CarId | string,
+  hintIndex = -1
+): GroundPose {
+  const spec = resolveSpec(specOrId);
+  const fx = Math.cos(yaw);
+  const fz = Math.sin(yaw);
+  const rx = -fz;
+  const rz = fx;
+  const halfTrack = spec.trackWidth * 0.5;
+  const local: Array<[number, number]> = [
+    [spec.frontAxle, -halfTrack],
+    [spec.frontAxle, halfTrack],
+    [-spec.rearAxle, -halfTrack],
+    [-spec.rearAxle, halfTrack]
+  ];
+  const wheelGround = local.map(([lx, lz]) => {
+    const wx = x + fx * lx + rx * lz;
+    const wz = z + fz * lx + rz * lz;
+    return queryTrack(wx, wz, hintIndex).height;
+  }) as [number, number, number, number];
+  const front = (wheelGround[0] + wheelGround[1]) * 0.5;
+  const rear = (wheelGround[2] + wheelGround[3]) * 0.5;
+  const left = (wheelGround[0] + wheelGround[2]) * 0.5;
+  const right = (wheelGround[1] + wheelGround[3]) * 0.5;
+  const wheelbase = spec.frontAxle + spec.rearAxle;
+  // Plane height at the centre of gravity, weighted by axle
+  // position so the fitted plane passes through both axle heights.
+  const y = rear + (front - rear) * (spec.rearAxle / wheelbase);
+  const pitchSlope = (front - rear) / wheelbase;
+  const rollSlope = (right - left) / spec.trackWidth;
+  const residual = local.map(([lx, lz], i) =>
+    wheelGround[i] - (y + pitchSlope * lx + rollSlope * lz)
+  ) as [number, number, number, number];
+  return {
+    y,
+    pitch: Math.atan(pitchSlope),
+    roll: -Math.atan(rollSlope),
+    wheelGround,
+    residual
+  };
+}
+
+function applyGroundPose(state: CarState, spec: CarSpec): GroundPose {
+  const pose = sampleGroundPose(
+    state.x, state.z, state.yaw, spec, state.stationIndex);
+  state.y = pose.y;
+  state.groundPitch = pose.pitch;
+  state.groundRoll = pose.roll;
+  state.wheelGround = pose.wheelGround;
+  return pose;
+}
 
 /** Reset an existing state object to the start line, optionally switching car. */
 export function resetCarState(state: CarState, specOrId?: CarSpec | CarId | string): CarState {
@@ -265,6 +373,7 @@ export function resetCarToStation(
   state.surface = query.surface;
   state.contact = false;
   state.contactSpeed = 0;
+  applyGroundPose(state, spec);
   state.nitroTime = 0;
   state.nitroActive = false;
   syncBoost(state);
@@ -1091,7 +1200,14 @@ export function stepCar(
   state.contact = false;
   state.contactSpeed = 0;
   let lateral = afterQuery.lateral;
-  const limit = afterQuery.sample.corridorHalf;
+  // Body aware barrier line. The old centre clamp let a sideways
+  // car reach corridorHalf plus half its length, about 9.7 m at
+  // the hairpin, where the berm and cliff toe are already metres
+  // above road height. That is the buried body in the screenshot.
+  // The 0.18 m margin covers hairpin curvature moving a corner
+  // station off the centre sample.
+  const bodyExtent = bodyLateralExtent(spec, state.yaw, afterQuery.sample.heading);
+  const limit = Math.max(2.6, afterQuery.sample.corridorHalf - bodyExtent - 0.18);
   const wallSign = Math.sign(lateral) || 1;
   const outwardSpeed =
     (state.vx * afterQuery.sample.nx + state.vz * afterQuery.sample.nz) * wallSign;
@@ -1115,7 +1231,7 @@ export function stepCar(
     state.x -= afterQuery.sample.nx * wallSign * excess;
     state.z -= afterQuery.sample.nz * wallSign * excess;
     if (outwardSpeed > 0) {
-      const separation = clamp(outwardSpeed * 0.38, 0.9, 3.2);
+      const separation = clamp(outwardSpeed * 0.30, 0.55, 2.3);
       state.vx -= afterQuery.sample.nx * wallSign * (outwardSpeed + separation);
       state.vz -= afterQuery.sample.nz * wallSign * (outwardSpeed + separation);
       // Tangential scrub proportional to impact, applied once per
@@ -1123,7 +1239,7 @@ export function stepCar(
       // without stopping the car.
       const tangentSpeed =
         state.vx * afterQuery.sample.tx + state.vz * afterQuery.sample.tz;
-      const scrub = clamp(outwardSpeed * 0.014, 0.015, 0.11);
+      const scrub = clamp(outwardSpeed * 0.007, 0.008, 0.055);
       state.vx -= afterQuery.sample.tx * tangentSpeed * scrub;
       state.vz -= afterQuery.sample.tz * tangentSpeed * scrub;
       state.contactSpeed = outwardSpeed;
@@ -1137,7 +1253,7 @@ export function stepCar(
     );
     lateral = wallSign * (limit - 0.04);
   } else if (
-    Math.abs(lateral) > limit - 1.05 &&
+    Math.abs(lateral) > limit - 0.75 &&
     outwardSpeed > -2 &&
     headingIntoWall > 0.05 &&
     Math.abs(state.forwardSpeed) > 5
@@ -1151,7 +1267,7 @@ export function stepCar(
     // barrier even after outward velocity is gone, because
     // deflecting velocity alone leaves the nose diagonal, which
     // re-creates a large slip angle and drives the car back in.
-    const band = clamp((Math.abs(lateral) - (limit - 1.05)) / 1.05, 0, 1);
+    const band = clamp((Math.abs(lateral) - (limit - 0.75)) / 0.75, 0, 1);
     if (outwardSpeed > 0.6) {
       const push = band * band * 34 * stepDt;
       state.vx -= afterQuery.sample.nx * wallSign * push;
@@ -1163,31 +1279,23 @@ export function stepCar(
   state.stationIndex = afterQuery.index;
   state.lateral = lateral;
   state.surface = surfaceAtFraction(state.station / TRACK_LENGTH, lateral);
-  state.y = heightOnTrack(afterQuery.sample, lateral);
+  const groundPose = applyGroundPose(state, spec);
   state.forwardSpeed = state.vx * nextFx + state.vz * nextFz;
   state.sideSpeed = state.vx * nextRx + state.vz * nextRz;
   state.slipAngle = Math.atan2(state.sideSpeed, Math.max(2.5, Math.abs(state.forwardSpeed)));
   state.topSpeedKmh = Math.max(state.topSpeedKmh, Math.max(0, state.forwardSpeed) * 3.6);
 
-  // Four corner suspension travel is visual and audio feedback. It is
-  // derived analytically from banking, slope, load transfer, and surface
-  // roughness at the station, which keeps the step to two track queries.
+  // Suspension is the residual each tyre sits above or below the
+  // fitted road plane, plus small surface roughness. Grade and
+  // banking live in groundPitch and groundRoll, so suspension no
+  // longer has to fake them with load transfer theatre and the
+  // front tyres stay planted on a descent.
   const roughness =
-    state.surface === "grass" ? 0.028 : state.surface === "gravel" || state.surface === "dirt" ? 0.02 : 0.006;
-  const roll = clamp(state.yawRate * Math.abs(vForward) * 0.0016, -0.05, 0.05);
-  const pitch = clamp(state.loadTransfer * 0.55, -0.05, 0.05);
-  const halfTrack = spec.trackWidth / 2;
-  const bankTilt = clamp(afterQuery.sample.bank * halfTrack * normalSide, -0.05, 0.05);
+    state.surface === "grass" ? 0.018 : state.surface === "gravel" || state.surface === "dirt" ? 0.013 : 0.004;
   for (let i = 0; i < 4; i++) {
-    const front = i < 2;
-    const left = i % 2 === 0;
     const bump = Math.sin(state.station * 2.7 + i * 1.93) * roughness * clamp(speed / 22, 0, 1);
-    const target = clamp(
-      (front ? pitch : -pitch) + (left ? roll + bankTilt : -roll - bankTilt) + bump,
-      -0.09,
-      0.09
-    );
-    state.suspension[i] = lerp(state.suspension[i], target, 1 - Math.exp(-stepDt * 14));
+    const target = clamp(groundPose.residual[i] + bump, -0.085, 0.085);
+    state.suspension[i] = lerp(state.suspension[i], target, 1 - Math.exp(-stepDt * 16));
   }
 
   // Engine speed follows the gear and road speed, with theatre where a
@@ -1245,7 +1353,12 @@ export function interpolateCar(a: CarState, b: CarState, alpha: number): CarStat
   out.brakeBias = lerp(a.brakeBias, b.brakeBias, alpha);
   out.liftOff = lerp(a.liftOff, b.liftOff, alpha);
   out.boostLevel = lerp(a.boostLevel, b.boostLevel, alpha);
-  for (let i = 0; i < 4; i++) out.suspension[i] = lerp(a.suspension[i], b.suspension[i], alpha);
+  out.groundPitch = lerp(a.groundPitch, b.groundPitch, alpha);
+  out.groundRoll = lerp(a.groundRoll, b.groundRoll, alpha);
+  for (let i = 0; i < 4; i++) {
+    out.suspension[i] = lerp(a.suspension[i], b.suspension[i], alpha);
+    out.wheelGround[i] = lerp(a.wheelGround[i], b.wheelGround[i], alpha);
+  }
   return out;
 }
 

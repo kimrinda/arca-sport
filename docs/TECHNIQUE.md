@@ -1,6 +1,6 @@
 # Technique notes
 
-How Arca Sport 0.13.1 Desktop Alpha is built, and which general techniques
+How Arca Sport 0.14.0 Desktop Alpha is built, and which general techniques
 it uses. Code, car and circuit designs, authored models, signs, and audio
 synthesis are original to this project. Photographic surface textures and
 the sky HDRI are CC0 1.0, recorded per file in
@@ -10,7 +10,7 @@ layout, or brand identity is used.
 ## Scope discipline
 
 One circuit, one sun direction, one lighting condition, four cars, desktop
-browser first. Version 0.13.1 spends the asset budget on authored models
+browser first. Version 0.14.0 spends the asset budget on authored models
 and photographic ground in the harbor, coffee highland, spawn, and
 lighthouse hairpin sectors instead of spreading a thin upgrade over the
 whole circuit. Cost is moved into offline authoring, precomputation,
@@ -193,3 +193,29 @@ surfaces keep dust and mud. Tire marks are pooled ribbons with a
 feathered rubber deposit shader, per surface grammar, launch and lock
 terms, and a short grace window that keeps ribbons connected through
 brief intensity dips.
+
+## Road plane contact
+
+The simulation samples spline height at each tyre contact patch and
+fits a road plane through the four points. Body pitch and roll come
+from that plane, suspension travel is the residual above it, and the
+contact shadow is oriented into the plane. Corridor collision uses
+the oriented body rectangle lateral extent, so the flank, not the
+center, is what the cliff and ravine edges hold. Dynamic body motion
+on top of the plane uses lightly underdamped springs with clamped
+overshoot, which keeps weight and settle without lifting a contact
+patch for style.
+
+## GPU budget discipline
+
+Quality tiers budget shadow map size and distance, caster radii,
+visibility radii, authored and building LOD switch distances,
+vegetation and grass density, particle and spray counts, anisotropy,
+reflection tier, and post tier as one table. High runs without a
+dynamic reflection probe, bloom, or SMAA stacked over MSAA; Ultra
+keeps them behind frame time guards. Drift smoke is budgeted by
+spawn rate, pool size, billow growth, and maximum point size, with
+alpha raised so fewer billows still read thick. A frame cap paces
+rendering without touching simulation time, and the adaptive
+resolution governor reacts to sustained frame time before the GPU
+saturates, recovering only after a stable fast window.

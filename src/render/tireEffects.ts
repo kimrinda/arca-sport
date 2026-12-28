@@ -315,8 +315,8 @@ interface QualityBudget {
 const BUDGETS: Record<QualityName, QualityBudget> = {
   low: { markSegments: 900, sprayParticles: 500, markSpacing: 0.8, sprayScale: 0.45 },
   medium: { markSegments: 1900, sprayParticles: 900, markSpacing: 0.58, sprayScale: 0.75 },
-  high: { markSegments: 3300, sprayParticles: 1500, markSpacing: 0.44, sprayScale: 1 },
-  ultra: { markSegments: 4800, sprayParticles: 2200, markSpacing: 0.38, sprayScale: 1.35 }
+  high: { markSegments: 3300, sprayParticles: 1050, markSpacing: 0.44, sprayScale: 0.82 },
+  ultra: { markSegments: 4800, sprayParticles: 1500, markSpacing: 0.38, sprayScale: 1.05 }
 };
 
 function budgetFor(quality: QualityName | { name: QualityName }): QualityBudget {

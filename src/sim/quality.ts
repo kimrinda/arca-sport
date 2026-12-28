@@ -23,9 +23,9 @@ export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
     reflectionTier: 0, postTier: 0
   },
   medium: {
-    name: "medium", targetWidth: 1600, minWidth: 960, shadowMap: 2048,
-    shadowDistance: 135, vegetationScale: 0.78, particleScale: 0.75,
-    anisotropy: 8, grassScale: 0.7, drawDistance: 480,
+    name: "medium", targetWidth: 1600, minWidth: 960, shadowMap: 1024,
+    shadowDistance: 108, vegetationScale: 0.72, particleScale: 0.62,
+    anisotropy: 4, grassScale: 0.64, drawDistance: 430,
     reflectionTier: 1, postTier: 1
   },
   // High is the default desktop tier, so it is budgeted for a smooth
@@ -39,16 +39,16 @@ export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
   // little sooner and the 2048 map covers a tighter span, which
   // sharpens contact shadows instead of thinning the frame.
   high: {
-    name: "high", targetWidth: 1920, minWidth: 1152, shadowMap: 2048,
-    shadowDistance: 165, vegetationScale: 1, particleScale: 1,
-    anisotropy: 8, grassScale: 1, drawDistance: 620,
-    reflectionTier: 2, postTier: 2
+    name: "high", targetWidth: 1920, minWidth: 1152, shadowMap: 1536,
+    shadowDistance: 124, vegetationScale: 0.88, particleScale: 0.72,
+    anisotropy: 4, grassScale: 0.85, drawDistance: 500,
+    reflectionTier: 1, postTier: 2
   },
   ultra: {
-    name: "ultra", targetWidth: 2560, minWidth: 1536, shadowMap: 4096,
-    shadowDistance: 300, vegetationScale: 1.55, particleScale: 1.35,
-    anisotropy: 16, grassScale: 1.8, drawDistance: 1050,
-    reflectionTier: 3, postTier: 3
+    name: "ultra", targetWidth: 2560, minWidth: 1536, shadowMap: 2048,
+    shadowDistance: 180, vegetationScale: 1.15, particleScale: 1.0,
+    anisotropy: 8, grassScale: 1.2, drawDistance: 700,
+    reflectionTier: 2, postTier: 3
   }
 };
 
@@ -90,10 +90,10 @@ export class RenderGovernor {
     // while the average stays high.
     this.emaFrameMs = this.emaFrameMs * 0.90 + frameMs * 0.10;
     this.cooldown = Math.max(0, this.cooldown - dt);
-    if (this.emaFrameMs > 19.5) {
+    if (this.emaFrameMs > 17.8) {
       this.slowTime += dt;
       this.fastTime = 0;
-    } else if (this.emaFrameMs < 13.8) {
+    } else if (this.emaFrameMs < 12.4) {
       this.fastTime += dt;
       this.slowTime = 0;
     } else {
@@ -101,14 +101,14 @@ export class RenderGovernor {
       this.fastTime = 0;
     }
     if (this.cooldown > 0) return false;
-    if (this.slowTime > 0.35 && this.level < GOVERNOR_LEVELS.length - 1) {
+    if (this.slowTime > 0.25 && this.level < GOVERNOR_LEVELS.length - 1) {
       this.level++;
       this.scale = GOVERNOR_LEVELS[this.level];
       this.slowTime = 0;
-      this.cooldown = 0.6;
+      this.cooldown = 0.5;
       return true;
     }
-    if (this.fastTime > 5 && this.level > 0) {
+    if (this.fastTime > 6 && this.level > 0) {
       this.level--;
       this.scale = GOVERNOR_LEVELS[this.level];
       this.fastTime = 0;
