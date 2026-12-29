@@ -5,7 +5,7 @@ touge circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.18.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.18.1 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
 hardware and touch devices. The production dist is 24,063,514 bytes. First load critical cold
@@ -105,7 +105,7 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.18.0 is the anomaly purge pass: cone and blob trees are
+Version 0.18.1 fixes authored wheel binding: contract GLB wheel groups were attached to a detached spin group, doubling every hub offset and floating all four wheels off the body. The spin group now sits at the hub before attach, so tyres, rotors, and calipers stay in the arches on all four cars. It builds on the 0.18.0 anomaly purge pass: cone and blob trees are
 removed from every vegetation source, placement rejects water and
 steep cliff faces, the rainbow puddle fan is fixed at its RGBA merge
 source, road markings conform to grade and banking per vertex, the
@@ -230,7 +230,7 @@ width, High 1920 px, Medium 1600 px, Low 1280 px. An adaptive governor
 steps render scale through 1, 0.85, 0.7, and 0.6 under sustained frame
 pressure and recovers when there is headroom. Touch devices start on Low.
 
-The 0.18.0 anomaly purge keeps the jp-v1 pack: dist is 24,063,514
+The 0.18.1 anomaly purge keeps the jp-v1 pack: dist is 24,063,514
 bytes, first load critical cold transfer is 4,599,129 bytes, transfer
 to ready floor is 6,969,313 bytes, deferred stream is 12,944,412
 bytes, and texture residency ceiling is 138,096,785 bytes. Headless sector proxy draw
@@ -271,7 +271,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.18.0 is a desktop alpha, not a clean alpha. Known limits:
+Version 0.18.1 is a desktop alpha, not a clean alpha. Known limits:
 headless proxy draw calls miss the 140 target in most sectors, cedar
 pass proxy triangles remain above 650k, startup time and GPU
 percentage still need measurement on the target desktop, Japan tree

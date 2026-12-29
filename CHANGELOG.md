@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.18.1] - 2026-12-29
+
+Wheel binding fix release, desktop alpha. The 0.18.0 after capture
+showed all four Kaze wheels detached from the body in Low and
+Medium, floating beside and ahead of the car with empty arches.
+
+- Root cause: contract GLBs load each multi-primitive Wheel node as
+  a Group at the hub, not a Mesh. The rig attached its primitive
+  children to a new spin group while that group was still detached
+  at the identity origin, baking the hub offset into every child,
+  then added the group under steer and applied the hub a second
+  time. Wheels rendered at twice their hub offset.
+- Fix: the spin group is added under steer and world matrices are
+  updated before attaching wheel children, so attach preserves the
+  hub pose. Tyres and rotors spin together, calipers follow steer
+  and suspension without spinning, on Kaze GT, Sakura RZ, Toro V12,
+  and Mistral W16 at every LOD.
+- Greenhouse: contract glass is DoubleSide at 0.40 opacity with a
+  lighter tint and authored paint is DoubleSide, so the Kaze
+  glasshouse reads as a greenhouse in side view instead of a dark
+  box over a body slab. Researched proportions are unchanged.
+- Tests: 108 of 108 pass. After capture was recaptured at bridge,
+  spawn, coffee pass, hairpin, Kaze side, and Kaze rear. GPU
+  percentage and frame rate still need playtest measurement.
+
 ## [0.18.0] - 2026-12-29
 
 Anomaly purge release, desktop alpha. Playtest screenshots showed cone

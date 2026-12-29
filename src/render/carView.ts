@@ -5042,6 +5042,7 @@ function buildAuthoredKaze(
   // down to 1.28. Sheen cut in presentAuthoredPaint: at 0.38 it
   // gave paint a fabric rim that read fake at grazing angles.
   paint.roughness = 0.30;
+  paint.side = THREE.DoubleSide;
   paint.clearcoat = 1;
   paint.clearcoatRoughness = 0.08;
   paint.specularIntensity = 0.85;
@@ -5127,12 +5128,17 @@ function buildAuthoredKaze(
           // streak instead of pale seats in a hollow shell, light enough
           // that dash and harness still read through the side glass.
           material.transparent = true;
-          material.color.set(0x0a141c);
-          // 0.42 opacity with a hard clearcoat: the sky streak and
-          // the cabin depth both read, instead of a pale hollow shell
-          // or a black glass slab. Interior values below are darkened
-          // to match, so dash and seats stay depth, not display.
-          material.opacity = 0.38;
+          material.side = THREE.DoubleSide;
+          material.color.set(0x2b4250);
+          // 0.40 opacity with a hard clearcoat and strong env: the
+          // sky streak and the cabin depth both read, instead of a
+          // pale hollow shell or a black glass slab. DoubleSide
+          // matters on the contract glasshouse loft, whose far and
+          // near shells otherwise cull into a dark interior box in
+          // side view. Interior values below are darkened to match,
+          // so dash and seats stay depth, not display.
+          material.opacity = 0.40;
+          material.envMapIntensity = 1.6;
           material.roughness = 0.03;
           material.metalness = 0;
           material.depthWrite = false;
@@ -5493,9 +5499,17 @@ function buildAuthoredKaze(
     }
     const spin: THREE.Object3D = spinNode ?? new THREE.Group();
     if (!spinNode) {
-      const children = [...steer.children];
-      for (const child of children) spin.attach(child);
+      // The spin group must already sit at the hub before attach()
+      // moves the wheel primitives under it. Contract GLBs load
+      // Wheel_* as a multi-primitive Group at the hub, not a Mesh.
+      // Attaching its children to a detached identity group first
+      // baked the hub offset into every child, then adding that
+      // group under steer applied the hub a second time: all four
+      // wheels floated at twice their hub offset in 0.18.0.
       steer.add(spin);
+      bodyRoot.updateMatrixWorld(true);
+      const children = [...steer.children].filter((child) => child !== spin);
+      for (const child of children) spin.attach(child);
     }
     // Contract calipers are root siblings of the wheel group; attach
     // them to steer so suspension and steering carry them while the
