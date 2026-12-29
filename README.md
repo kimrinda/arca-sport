@@ -5,7 +5,7 @@ touge circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.16.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.16.1 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
 hardware and touch devices. The full game download is about 86
@@ -104,7 +104,7 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.16.0 is the master overhaul pass: one road height formula
+Version 0.16.1 is the master overhaul pass: one road height formula
 for physics, ribbon, relief, skid marks, and contact shadow, spatial
 hash collision for guardrails and registered props, leaner post and
 shadow budgets, crossed plane exhaust flames with one pooled light,
@@ -257,7 +257,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.16.0 is a desktop alpha, not a clean alpha. Known limits: the
+Version 0.16.1 is a desktop alpha, not a clean alpha. Known limits: the
 download is large for a browser game, first load streams tens of megabytes
 of textures and models, texture residency is still high without GPU
 compressed textures, the authored presentation covers the harbor, coffee,

@@ -6346,6 +6346,10 @@ export class Effects {
     if (state.wheelSlip > 0.22 && speed < 14) {
       smokeRate = Math.max(smokeRate, 105 * state.wheelSlip * hardSurface * this.spec.smokeScale);
     }
+    // Legacy drift smoke retired: TireEffectsSystem flipbook smoke
+    // owns drift, launch, and brake cook emission. Running both
+    // doubled overdraw against the GPU budget.
+    smokeRate = 0;
     this.smokeAcc += smokeRate * step * this.particleScale;
     let smokeGuard = 0;
     while (this.smokeAcc >= 1 && smokeGuard < 40) {
@@ -6514,6 +6518,7 @@ export class Effects {
     for (let i = 0; i < 4; i++) {
       brakeRate += clamp((brakeHeat[i] - 0.55) / 0.45, 0, 1) * 26;
     }
+    brakeRate = 0; // retired, see drift smoke note above
     this.brakeSmokeAcc += brakeRate * step * this.particleScale;
     let brakeGuard = 0;
     while (this.brakeSmokeAcc >= 1 && brakeGuard < 12) {
