@@ -5,12 +5,12 @@ touge circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.17.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.18.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
-hardware and touch devices. The production dist is 27,993,645 bytes. First load critical cold
-transfer is measured at 6,431,712 bytes and transfer to the ready
-button floor at 8,801,896 bytes by `tools/audit_dist.py --budget`. First open is a light menu over a scene image. Pressing Drive shows
+hardware and touch devices. The production dist is 24,063,514 bytes. First load critical cold
+transfer is measured at 4,599,129 bytes and transfer to the ready
+button floor at 6,969,313 bytes by `tools/audit_dist.py --budget`. First open is a light menu over a scene image. Pressing Drive shows
 a real loading bar that stays until the circuit is truly ready, so a
 fast connection helps on first load.
 
@@ -105,7 +105,14 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.17.0 is the audit followup pass: the Japan valley is no
+Version 0.18.0 is the anomaly purge pass: cone and blob trees are
+removed from every vegetation source, placement rejects water and
+steep cliff faces, the rainbow puddle fan is fixed at its RGBA merge
+source, road markings conform to grade and banking per vertex, the
+snow peak is a layered ridge instead of a flat triangle, steering at
+a standstill turns only the wheels, and the Kaze GT is rebuilt to
+researched Japanese GT coupe proportions at 55,184 LOD0 triangles
+and 546,024 bytes. It builds on the 0.17.0 audit followup pass: the Japan valley is no
 longer dressing over the old tropical sectors, suppressed building,
 palm, and coffee assets are deleted, every shipped asset lives under
 `assets/jp-v1/`, Sakura RZ, Toro V12, and Mistral W16 are sculpted
@@ -223,11 +230,10 @@ width, High 1920 px, Medium 1600 px, Low 1280 px. An adaptive governor
 steps render scale through 1, 0.85, 0.7, and 0.6 under sustained frame
 pressure and recovers when there is headroom. Touch devices start on Low.
 
-The 0.17.0 audit followup deletes suppressed identity assets and
-consolidates the pack: dist is 27,993,645 bytes, first load critical
-cold transfer is 6,431,712 bytes, transfer to ready floor is
-8,801,896 bytes, deferred stream is 12,944,412 bytes, and texture
-residency ceiling is 143,601,806 bytes. Headless sector proxy draw
+The 0.18.0 anomaly purge keeps the jp-v1 pack: dist is 24,063,514
+bytes, first load critical cold transfer is 4,599,129 bytes, transfer
+to ready floor is 6,969,313 bytes, deferred stream is 12,944,412
+bytes, and texture residency ceiling is 138,096,785 bytes. Headless sector proxy draw
 calls still miss the 140 target in most sectors and cedar pass proxy
 triangles remain above 650k, so draw, triangle, submit, startup, GPU
 percentage, and frame rate are not claimed here. Those are budget
@@ -248,7 +254,7 @@ npm run dev
 npm run build
 ```
 
-One hundred tests cover car spec separation, AI full laps for all four cars,
+One hundred eight tests cover car spec separation, AI full laps for all four cars,
 drift initiation and catch, braking and top speed ordering, rear wheel
 drive versus all wheel drive behavior, gear shifts, exhaust bang triggers and per car character, mountain pass elevation and grade, track
 query, lap sectors, drift scoring, ghost sampling, input recording round
@@ -265,13 +271,12 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.17.0 is a desktop alpha, not a clean alpha. Known limits:
+Version 0.18.0 is a desktop alpha, not a clean alpha. Known limits:
 headless proxy draw calls miss the 140 target in most sectors, cedar
 pass proxy triangles remain above 650k, startup time and GPU
-percentage still need measurement on the target desktop, the Kaze GT
-LOD0 GLB is 2,302,992 bytes at 207,876 triangles and remains above
-the 1.2 MB audit target without mesh simplification, and handling
-feel is still being playtested.
+percentage still need measurement on the target desktop, Japan tree
+triangles rise against the retired cones, and handling and visual
+feel are still being playtested.
 
 ## Credits
 

@@ -1,6 +1,6 @@
 # Asset and licence ledger
 
-Arca Sport 0.17.0 ships original code, authored models, original signs
+Arca Sport 0.18.0 ships original code, authored models, original signs
 and audio synthesis, plus photographic surface textures and one sky
 HDRI under CC0 1.0 Universal. No attribution is required for CC0
 material; sources are recorded here and in the pack manifests so
@@ -63,18 +63,9 @@ color or roughness maps stay WebP where KTX2 measured larger.
 | `public/assets/jp-v1/final/shrub-alpha.ktx2` | 1024x1024 | 179,376 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
 | `public/assets/jp-v1/final/tirewall-color.webp` | 1024x1024 | 127,132 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
 | `public/assets/jp-v1/manifest.json` | data | 5,321 | Generated pack manifest, project repository terms |
-| `public/assets/jp-v1/models/kaze-gt-lod0.glb` | data | 2,302,992 | Original authored model, project repository terms |
-| `public/assets/jp-v1/models/kaze-gt-lod1.glb` | data | 1,675,588 | Original authored model, project repository terms |
-| `public/assets/jp-v1/models/kaze-gt-lod2.glb` | data | 780,336 | Original authored model, project repository terms |
-| `public/assets/jp-v1/models/shared/KazeCarbon-4dccb8d110.webp` | 256x256 | 3,678 | Original generated Kaze texture, project repository terms |
-| `public/assets/jp-v1/models/shared/KazeCarbonN-0b5cb4a7cc.webp` | 256x256 | 3,322 | Original generated Kaze texture, project repository terms |
-| `public/assets/jp-v1/models/shared/KazeDisc-3d2d4e30c7.webp` | 256x128 | 6,998 | Original generated Kaze texture, project repository terms |
-| `public/assets/jp-v1/models/shared/KazeGrille-b10cea3c5a.webp` | 256x256 | 3,188 | Original generated Kaze texture, project repository terms |
-| `public/assets/jp-v1/models/shared/KazeLeatherN-355856336e.webp` | 256x256 | 31,284 | Original generated Kaze texture, project repository terms |
-| `public/assets/jp-v1/models/shared/KazePlate-c40ede3719.webp` | 512x128 | 2,654 | Original generated Kaze texture, project repository terms |
-| `public/assets/jp-v1/models/shared/KazeScreen-b5b61278a5.png` | 512x288 | 12,819 | Original generated Kaze texture, project repository terms |
-| `public/assets/jp-v1/models/shared/KazeTire-49eba34d31.webp` | 1024x256 | 3,430 | Original generated Kaze texture, project repository terms |
-| `public/assets/jp-v1/models/shared/KazeTireN-75756bcaa9.webp` | 1024x256 | 11,992 | Original generated Kaze texture, project repository terms |
+| `public/assets/jp-v1/models/kaze-gt-lod0.glb` | data | 546,024 | Original authored model, project repository terms |
+| `public/assets/jp-v1/models/kaze-gt-lod1.glb` | data | 242,808 | Original authored model, project repository terms |
+| `public/assets/jp-v1/models/kaze-gt-lod2.glb` | data | 111,552 | Original authored model, project repository terms |
 | `public/assets/jp-v1/models/shared/bark-broadleaf-color-1024-4d15d36536.ktx2` | 1024x1024 | 225,600 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
 | `public/assets/jp-v1/models/shared/bark-broadleaf-color-512-9ead012649.ktx2` | 512x512 | 66,949 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
 | `public/assets/jp-v1/models/shared/bark-normal-512-bdddf94cc2.webp` | 512x512 | 91,164 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |

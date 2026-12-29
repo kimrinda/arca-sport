@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.18.0] - 2026-12-29
+
+Anomaly purge release, desktop alpha. Playtest screenshots showed cone
+and blob trees, a rainbow stain on the asphalt, floating road
+markings on grades, a flat triangle mountain, steering that rotated
+the car at a standstill, and a Kaze GT silhouette that read as a
+sedan. GPU percentage, startup time, and frame rate still need
+playtest measurement.
+
+- Vegetation: every tree source is audited. Japan cedar and cypress
+  cones and maple and cherry blob lollipops are replaced by branched
+  trunks with photographic leaf cluster cards in one natural palette.
+  Placement rejects water, steep cliff faces, floating and sunk
+  positions, and road margin violations across Japan, legacy,
+  authored, branch, and brutal sources. High Japan cedar count falls
+  493 to 140 with float and sink audit counts at zero.
+- Rainbow stain: the puddle fan wrote RGBA vertex colours into an RGB
+  merge buffer, rotating channels per vertex. The merge is now stride
+  aware RGBA, so puddles render as feathered sky tinted water.
+- Road markings: white and yellow lines, sector bands, checker,
+  cracks, patches, curbs, red braking strips, wear decals, and
+  puddles sample the single road height per vertex and conform to
+  grade and banking instead of floating as flat yaw only quads.
+- Mountain: nine flat snow cones become a three band irregular ridge
+  ring with strata, gully shading, patchy snow, and aerial haze. The
+  world volcano and north ridge gain spur, forest, and strata detail.
+- Steering: front slip angle now uses slip velocity across the wheel
+  plane. At a standstill the wheels turn and body yaw stays zero.
+  Low speed turn radius follows wheelbase geometry, reverse yaw
+  reverses correctly, and drift at speed is unchanged.
+- Kaze GT: rebuilt from researched public Japanese GT coupe
+  proportions, 4.71 m nominal body, 2.78 m wheelbase, 1.60 m track,
+  short raked greenhouse, boxy haunches, quad round tail lamps,
+  pedestal wing, and original details with no badges or copied
+  design. LOD0 is 55,184 triangles and 546,024 bytes, down from
+  207,876 triangles and 2,302,992 bytes. Dead external Kaze textures
+  are deleted. Dist is 24,063,514 bytes and first load critical cold
+  transfer is 4,599,129 bytes.
+- Tests: 108 of 108 pass, including standstill steering, speed radius,
+  reverse yaw, RGBA merge, and road decal slope conformity.
+
 ## [0.17.0] - 2026-12-29
 
 Audit followup release, desktop alpha. The previous master overhaul
@@ -14,7 +55,7 @@ desktop still need playtest measurement with the performance overlay.
   textures, and the duplicate contract Kaze GLB set are deleted after
   a per file reference scan. Dist is 27,993,645 bytes, first load
   critical cold transfer is 6,431,712 bytes, transfer to ready floor
-  is 8,801,896 bytes, and texture residency ceiling is 143,601,806
+  is 8,801,896 bytes, and texture residency ceiling is 138,096,785
   bytes by `tools/audit_dist.py --budget`.
 - KTX2: asphalt, bark, shoulder, grass dirt, leaf cluster atlas,
   vegetation clusters and impostors, road decal and marking, sign

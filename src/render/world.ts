@@ -53,6 +53,9 @@ import { registerWorldColliders } from "../sim/worldColliders.js";
 import type { ColliderInput } from "../sim/collision.js";
 import {
   GeoBatch,
+  conformRoadDecalGeo,
+  roadFrameMatrix,
+  segmentedRoadQuadGeo,
   barrelGeo,
   basaltClusterGeo,
   broadleafCanopyGeo,
@@ -463,6 +466,18 @@ export function terrainHeight(x: number, z: number): number {
     height = applyTerrainTrench(height, nearest.sample, nearest.lateral, 0.14);
   }
   return height;
+}
+
+/** Terrain gradient magnitude. Tree placement in every generation
+ * (legacy card, authored, backdrop carpet) rejects faces steeper than
+ * about 0.85, roughly 40 degrees: past that a trunk reads pasted on a
+ * cliff however good the crown is. */
+export function terrainSlope(x: number, z: number): number {
+  const probe = 2.6;
+  return Math.hypot(
+    terrainHeight(x + probe, z) - terrainHeight(x - probe, z),
+    terrainHeight(x, z + probe) - terrainHeight(x, z - probe)
+  ) / (2 * probe);
 }
 
 function sampleAtFraction(fraction: number): TrackSample {
@@ -966,6 +981,7 @@ export class World {
       const japan = buildJapanWorld({
         quality: profile.name,
         terrainHeight,
+        leafAtlas: this.sharedLeafAtlas(quality.anisotropy),
         roadHeightAt: (sample, offset) => this.roadHeightAt(sample as TrackSample, offset)
       });
       this.japanWorld = japan;
@@ -2035,6 +2051,9 @@ export class World {
     const puddleBatch = new GeoBatch();
     const white = new THREE.Color(0x655f52);
     const black = new THREE.Color(0x2b2e30);
+    // Segmented and sampled per vertex, never a flat yaw only plane:
+    // on the pass grade a level 8 m marking quad floated almost a
+    // metre at the uphill end. w runs along the road, d across it.
     const flatQuad = (
       batch: GeoBatch,
       sample: TrackSample,
@@ -2045,12 +2064,9 @@ export class World {
       lift = 0.035,
       uvRect?: AtlasRect
     ): void => {
-      const x = sample.x + sample.nx * offset;
-      const z = sample.z + sample.nz * offset;
-      const y = this.roadHeightAt(sample, offset) + lift;
-      const geo = new THREE.PlaneGeometry(w, d);
-      geo.rotateX(-Math.PI / 2);
-      batch.add(geo, composeMatrix(x, y, z, -sample.heading), color, uvRect);
+      const geo = segmentedRoadQuadGeo(
+        sampleAtDistance, sample.s, offset, w, d, lift, { uvRect });
+      batch.add(geo, undefined, color);
     };
     // Checker strip and grid slots, fallback only. The relief paints
     // the worn profile hugging versions inside its garage corridor.
@@ -2104,11 +2120,14 @@ export class World {
     for (const [fraction, offset, radius] of puddleSpots) {
       if (reliefOn && inRoadReliefCorridor(fraction)) continue;
       const sample = sampleAtFraction(fraction);
-      const x = sample.x + sample.nx * offset;
-      const z = sample.z + sample.nz * offset;
-      const y = this.roadHeightAt(sample, offset) + 0.012;
-      puddleBatch.add(puddleGeo(radius * 0.62, Math.floor(fraction * 10000)),
-        composeMatrix(x, y, z, -sample.heading), white);
+      // Bent onto the surface per vertex and tinted true white: the
+      // shared worn paint tint multiplied the authored sky colours
+      // down to mud, and a level fan floated over bank and grade.
+      puddleBatch.add(
+        conformRoadDecalGeo(
+          puddleGeo(radius * 0.62, Math.floor(fraction * 10000)),
+          sampleAtDistance, sample.s, offset, 0.012),
+        undefined, new THREE.Color(1, 1, 1));
     }
     // Japanese prefectural markings outside the relief corridors:
     // continuous white edge lines, dashed white centre on village
@@ -2322,9 +2341,9 @@ export class World {
       // distant slope trees toward cool blue green, a baked aerial
       // perspective the fog range is too far to give the backdrop hill.
       const color = tint.setRGB(
-        (0.78 + rng() * 0.24) * tintScale,
-        (0.90 + rng() * 0.20) * tintScale,
-        (0.62 + rng() * 0.20) * tintScale
+        (0.84 + rng() * 0.16) * tintScale,
+        (0.92 + rng() * 0.14) * tintScale,
+        (0.76 + rng() * 0.14) * tintScale
       ).clone();
       if (haze > 0) color.lerp(new THREE.Color(0.58, 0.68, 0.72), clamp(haze, 0, 0.6));
       list.push({
@@ -2350,11 +2369,17 @@ export class World {
       const x = -580 + rng() * 1160;
       const z = -500 + rng() * 920;
       const near = nearestTrackCoarse(x, z);
-      if (near.distance < 11.5 || near.distance > 270) continue;
-      if (estuaryDistance(x, z) < 30) continue;
+      // Road margin: trunk clear of the corridor plus crown overhang,
+      // estuary shore and sea rejected, steep faces rejected. The old
+      // scatter checked none of slope, water or margin, so card trees
+      // stood in the channel and pasted on cliff faces.
+      if (near.distance < near.sample.corridorHalf + 3.4 ||
+        near.distance > 270) continue;
+      if (estuaryDistance(x, z) < 38) continue;
       if (z > 228 && Math.abs(x) < 325) continue; // harbor working apron
       const y = terrainHeight(x, z);
-      if (y < 0.9) continue;
+      if (y < 1.1) continue;
+      if (terrainSlope(x, z) > 0.85) continue;
       const fraction = near.sample.s / TRACK_LENGTH;
       // Inside the hairpin slice the roadside is planted by mask below.
       // Random scatter only fills the far backdrop there, so no unplaced
@@ -2369,14 +2394,14 @@ export class World {
       if (coastal && y < 27 && broadleaf.length < targets.broadleaf && roll < 0.30) {
         // Japan identity: village and coast crowns are broadleaf,
         // never palm.
-        const scale = 0.8 + rng() * 0.55;
-        pushTree(broadleaf, x, y, z, scale, scale * (0.9 + rng() * 0.3), chunk, 3.2);
+        const scale = 0.82 + rng() * 0.48;
+        pushTree(broadleaf, x, y, z, scale, scale * (0.94 + rng() * 0.12), chunk, 3.2);
       } else if ((highland || y > 44) && pine.length < targets.pine && roll < 0.52) {
-        const scale = 0.75 + rng() * 0.85;
-        pushTree(pine, x, y, z, scale * 0.92, scale * (0.88 + rng() * 0.34), chunk, 3.1, 0.92);
+        const scale = 0.8 + rng() * 0.55;
+        pushTree(pine, x, y, z, scale * 0.94, scale * (0.94 + rng() * 0.12), chunk, 3.1, 0.92);
       } else if (y < 74 && broadleaf.length < targets.broadleaf && roll < 0.74) {
-        const scale = 0.8 + rng() * 0.75;
-        pushTree(broadleaf, x, y, z, scale, scale * (0.9 + rng() * 0.3), chunk, 3.4);
+        const scale = 0.82 + rng() * 0.52;
+        pushTree(broadleaf, x, y, z, scale, scale * (0.94 + rng() * 0.12), chunk, 3.4);
       } else if (fraction > 0.38 && fraction < 0.62 && shrub.length < targets.shrub && roll < 0.82) {
         // Japan identity: pass understorey is fern and shrub, never
         // coffee.
@@ -2431,7 +2456,8 @@ export class World {
       const x = sample.x + sample.nx * spot.offset;
       const z = sample.z + sample.nz * spot.offset;
       const y = terrainHeight(x, z);
-      if (y < 0.5) continue;
+      if (y < 1.1 || terrainSlope(x, z) > 0.8 ||
+        estuaryDistance(x, z) < 36) continue;
       const chunk = chunkOfFraction(spot.fraction);
       const scale = 1.05 + rng() * 0.3;
       if (spot.kind === "pine") pushTree(pine, x, y, z, scale * 0.94, scale * 1.02, chunk, 3.1, 0.92, 2);
@@ -2462,10 +2488,10 @@ export class World {
             if (nearestTrackCoarse(hx, hz).distance < 13.5) continue;
             const hy = terrainHeight(hx, hz);
             if (hy < 18) continue;
-            // Young cedar plantation row on the terrace tread,
-            // replacing the old coffee row identity.
-            pushTree(pine, hx, hy, hz, 0.34 + rng() * 0.14,
-              0.42 + rng() * 0.18, chunk, 0, 0.9, 1);
+            // No mini whole tree card pines on the tread: at 0.34
+            // scale the pine texture read as a toy Christmas cone on
+            // the cliff. Authored terrace trees and branch saplings
+            // carry the tread planting in the shared language.
             this.suppressIdentity("coffeeRowPlant");
             if (!this.suppressOldCore("coffeeDirtStrip", fraction, hx, hz)) {
               batch.addBox(6.3, 0.14, 3.1, hx, hy - 0.02, hz, dirtColor, -sample.heading);
@@ -2549,9 +2575,11 @@ export class World {
         const offset = side * offsetDist;
         const x = sample.x + sample.nx * offset + (srng() - 0.5) * 3;
         const z = sample.z + sample.nz * offset + (srng() - 0.5) * 3;
-        if (nearestTrackCoarse(x, z).distance < 11) return;
+        if (nearestTrackCoarse(x, z).distance <
+          sample.corridorHalf + 3.2) return;
         const y = terrainHeight(x, z);
-        if (y < 1 || y - sample.y > 20 || sample.y - y > 22) return;
+        if (y < 1.1 || y - sample.y > 20 || sample.y - y > 22) return;
+        if (terrainSlope(x, z) > 0.88 || estuaryDistance(x, z) < 36) return;
         // Keep the lighthouse readable from the hairpin approach.
         if (fraction > 0.578 && fraction < 0.632 && side === lighthouseSide && offsetDist < 27) return;
         if (Math.hypot(x - LIGHTHOUSE_POS.x, z - LIGHTHOUSE_POS.z) < 19) return;
@@ -2560,9 +2588,9 @@ export class World {
         const roll = srng();
         const priority = 3 + priorityBoost + (fraction > 0.572 && fraction < 0.642 ? 1 : 0);
         if (roll < 0.67) {
-          pushTree(pine, x, y, z, scale * 1.10, scale * (0.82 + srng() * 0.22), chunk, 3.1, 0.92, priority);
+          pushTree(pine, x, y, z, scale * 0.98, scale * (0.94 + srng() * 0.12), chunk, 3.1, 0.92, priority);
         } else {
-          pushTree(broadleaf, x, y, z, scale, scale * (0.92 + srng() * 0.25), chunk, 3.6, 1, priority);
+          pushTree(broadleaf, x, y, z, scale, scale * (0.94 + srng() * 0.12), chunk, 3.6, 1, priority);
         }
         sliceTrees++;
       };
@@ -2629,23 +2657,23 @@ export class World {
           const y = terrainHeight(x, z);
           const rel = y - sample.y;
           if (rightSide ? (rel < -27 || rel > 58) : (rel < 8 || rel > 42)) continue;
-          const slope = Math.hypot(
-            terrainHeight(x + 6, z) - terrainHeight(x - 6, z),
-            terrainHeight(x, z + 6) - terrainHeight(x, z - 6)
-          ) / 12;
-          if (slope > 1.30) continue;
+          if (y < 1.1 || estuaryDistance(x, z) < 38) continue;
+          if (terrainSlope(x, z) > 0.85) continue;
           const grove = fbm2(x * 0.014 + 4, z * 0.014 - 9, 3);
           if (srng() > 0.20 + grove * 0.98) continue;
           const chunk = chunkOfFraction(fraction);
           const far = clamp((offsetDist - 36) / 128, 0, 1);
-          const scale = (1.12 + far * 0.88) * (0.82 + srng() * 0.5);
+          // Distance growth capped: crowns past about 1.55 scale read
+          // as giant lollipops against the authored rows in front.
+          const scale = Math.min(1.55,
+            (1.05 + far * 0.42) * (0.86 + srng() * 0.34));
           const priority = offsetDist < 72 ? 4 : offsetDist < 118 ? 3 : 2;
           const tintScale = 0.88 - far * 0.16;
           if (srng() < 0.58) {
-            pushTree(pine, x, y - 0.25, z, scale * 1.05, scale * (0.80 + srng() * 0.22),
+            pushTree(pine, x, y - 0.25, z, scale * 0.98, scale * (0.94 + srng() * 0.12),
               chunk, 0, tintScale * 0.94, priority, far * 0.5);
           } else {
-            pushTree(broadleaf, x, y - 0.25, z, scale, scale * (0.86 + srng() * 0.24),
+            pushTree(broadleaf, x, y - 0.25, z, scale, scale * (0.94 + srng() * 0.12),
               chunk, 0, tintScale, priority, far * 0.5);
           }
           slopeTrees++;
@@ -2882,8 +2910,10 @@ export class World {
     // species matched cutouts so pines stay conical at distance.
     const farBroadleaf: InstanceSpec[] = [];
     const farPine: InstanceSpec[] = [];
-    for (const spec of keptBroadleaf) farBroadleaf.push({ ...spec, scaleY: (spec.scaleY ?? spec.scale) * 0.95 });
-    for (const spec of keptPine) farPine.push({ ...spec, scale: spec.scale * 0.9, scaleY: (spec.scaleY ?? spec.scale) * 1.05 });
+    // Same scale as the near crown: the old 0.9 width by 1.05 height
+    // pine impostor ballooned into a narrow cone at the LOD swap.
+    for (const spec of keptBroadleaf) farBroadleaf.push({ ...spec });
+    for (const spec of keptPine) farPine.push({ ...spec });
     this.addInstanced(farImpostorGeo("broadleaf", 13110), this.canopyMaterial, this.shuffleSpecs(farBroadleaf, rng), {
       castShadow: false, quality: "veg", far: true
     });
@@ -4701,21 +4731,13 @@ export class World {
         const offset = (rng() - 0.5) * 7.4;
         const w = 1.7 + rng() * 2.4;
         const d = 1.4 + rng() * 2.0;
-        const geo = new THREE.PlaneGeometry(w, d);
-        geo.rotateX(-Math.PI / 2);
-        const uv = geo.attributes.uv as THREE.BufferAttribute;
-        for (let vIdx = 0; vIdx < uv.count; vIdx++) {
-          uv.setXY(vIdx, uv.getX(vIdx) * w / 5, uv.getY(vIdx) * d / 5);
-        }
+        const geo = segmentedRoadQuadGeo(
+          sampleAtDistance, sample.s, offset, w, d, 0.034,
+          { yaw: (rng() - 0.5) * 0.12, uvScale: [w / 5, d / 5] });
         const shade = 0.66 + rng() * 0.16;
         asphaltBatch.add(
           geo,
-          composeMatrix(
-            sample.x + sample.nx * offset,
-            this.roadHeightAt(sample, offset) + 0.034,
-            sample.z + sample.nz * offset,
-            -sample.heading + (rng() - 0.5) * 0.12
-          ),
+          undefined,
           new THREE.Color(shade, shade, shade * 1.03)
         );
       }
@@ -4729,19 +4751,11 @@ export class World {
       const edgeColor = new THREE.Color(0xa8a08e);
       const dashColor = new THREE.Color(0xb08d4f);
       const paintQuad = (s: number, offset: number, len: number, color: THREE.Color, width = 0.14): void => {
-        const sample = sampleAtDistance(s);
-        const geo = new THREE.PlaneGeometry(len, width);
-        geo.rotateX(-Math.PI / 2);
-        paintBatch.add(
-          geo,
-          composeMatrix(
-            sample.x + sample.nx * offset,
-            this.roadHeightAt(sample, offset) + 0.045,
-            sample.z + sample.nz * offset,
-            -sample.heading
-          ),
-          color
-        );
+        // Per vertex station sampling: the hairpin slice is steep and
+        // banked, a level 5.2 m edge segment floated over half a metre.
+        const geo = segmentedRoadQuadGeo(
+          sampleAtDistance, s, offset, len, width, 0.045);
+        paintBatch.add(geo, undefined, color);
       };
       for (let s = asphaltStart * TRACK_LENGTH; s < asphaltEnd * TRACK_LENGTH; s += 6) {
         for (const side of [-1, 1]) {
@@ -4799,14 +4813,13 @@ export class World {
         const sample = sampleAtDistance(s);
         for (const side of [-1, 1]) {
           const offset = side * 5.92;
-          curbBatch.addBox(
-            2.24, 0.045, 0.44,
-            sample.x + sample.nx * offset,
-            this.roadHeightAt(sample, offset) + 0.022,
-            sample.z + sample.nz * offset,
+          // Pitched and rolled with the surface, not level: a yaw only
+          // slab on the hairpin grade showed as a floating wedge.
+          curbBatch.add(
+            new THREE.BoxGeometry(2.24, 0.045, 0.44),
+            roadFrameMatrix(sample, offset, 0.022),
             ((curbIndex + (side > 0 ? 0 : 1)) % 2 ? curbRed : curbWhite)
-              .clone().multiplyScalar(0.78 + rng() * 0.30),
-            -sample.heading
+              .clone().multiplyScalar(0.78 + rng() * 0.30)
           );
         }
         curbIndex++;
@@ -4823,13 +4836,10 @@ export class World {
       for (const [fraction, offset, radius] of puddleSpots) {
         const sample = sampleAtFraction(fraction);
         puddleBatch.add(
-          puddleGeo(radius * 0.8, Math.floor(fraction * 20000)),
-          composeMatrix(
-            sample.x + sample.nx * offset,
-            this.roadHeightAt(sample, offset) + 0.014,
-            sample.z + sample.nz * offset,
-            -sample.heading
-          ),
+          conformRoadDecalGeo(
+            puddleGeo(radius * 0.8, Math.floor(fraction * 20000)),
+            sampleAtDistance, sample.s, offset, 0.014),
+          undefined,
           white
         );
       }
@@ -4845,18 +4855,11 @@ export class World {
         const sample = sampleAtFraction(fraction);
         const offset = (rng() - 0.5) * 8.2;
         const size = 2.4 + rng() * 3.2;
-        const geo = new THREE.PlaneGeometry(size, size * (0.7 + rng() * 0.5));
-        geo.rotateX(-Math.PI / 2);
-        crackBatch.add(
-          geo,
-          composeMatrix(
-            sample.x + sample.nx * offset,
-            this.roadHeightAt(sample, offset) + 0.042,
-            sample.z + sample.nz * offset,
-            -sample.heading + (rng() - 0.5) * 1.2
-          ),
-          white
-        );
+        const geo = segmentedRoadQuadGeo(
+          sampleAtDistance, sample.s, offset,
+          size, size * (0.7 + rng() * 0.5), 0.042,
+          { yaw: (rng() - 0.5) * 1.2 });
+        crackBatch.add(geo, undefined, white);
       }
       const crackMaterial = new THREE.MeshStandardMaterial({
         map: this.textures.crack, transparent: true, roughness: 0.95, metalness: 0,
@@ -5599,25 +5602,37 @@ export class World {
   // -------------------------------------------------------------------------
 
   private volcanoGeo(radius: number, height: number, seed: number): THREE.BufferGeometry {
-    const radial = 48;
-    const rings = 10;
+    // Irregular ridge peak, not a cone: high radial and ring counts,
+    // spur and gully noise in the radius, strata banding and a patchy
+    // snowline. The old 48 by 10 profile with snow from 68 percent
+    // height read as a pale pyramid pasted on the sky.
+    const radial = 96;
+    const rings = 18;
     const positions: number[] = [];
     const colors: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
-    const forest = new THREE.Color(0x4a6b4c);
+    const forest = new THREE.Color(0x3d5c42);
+    const forestHigh = new THREE.Color(0x5a7358);
     const rock = new THREE.Color(0x6d6558);
-    const ash = new THREE.Color(0xe8eff4); // snow cap
-    const craterColor = new THREE.Color(0xf4f8fb); // snow summit
+    const rockDark = new THREE.Color(0x4c4842);
+    const ash = new THREE.Color(0xdfe8ee); // patchy snow
+    const craterColor = new THREE.Color(0xf0f4f8); // snow summit
     const color = new THREE.Color();
     const pointAt = (ring: number, seg: number): [number, number, number] => {
       const t = ring / rings;
       const a = (seg / radial) * Math.PI * 2;
       const gully = fbm2(Math.cos(a) * 3.1 + seed, Math.sin(a) * 3.1 - seed, 3);
-      const r = radius * Math.pow(1 - t, 0.82) * (0.86 + gully * 0.30) + radius * 0.055;
-      let y = height * Math.pow(t, 1.18);
-      // Snow peak summit, no crater bowl.
-      y += (fbm2(a * 4.2, t * 6 + seed, 2) - 0.5) * height * 0.045 * (1 - t);
+      const spur = fbm2(Math.cos(a) * 5.3 - seed, Math.sin(a) * 5.3 + seed, 3);
+      // Ridge spurs reach out low on the flank and die toward the
+      // summit, so the silhouette breaks into ribs and gullies.
+      const r = radius * Math.pow(1 - t, 0.78) *
+        (0.80 + gully * 0.26 + (spur - 0.5) * 0.34 * (1 - t)) +
+        radius * 0.045;
+      let y = height * Math.pow(t, 1.22);
+      // Summit shoulder irregularity, no crater bowl, no sharp apex.
+      y += (fbm2(a * 4.2, t * 6 + seed, 2) - 0.5) * height * 0.05 * (1 - t);
+      y -= Math.pow(t, 6) * height * (0.04 + spur * 0.07);
       return [Math.cos(a) * r, y, Math.sin(a) * r];
     };
     for (let ring = 0; ring <= rings; ring++) {
@@ -5630,14 +5645,22 @@ export class World {
         // patch noise so the cone never reads as a smooth pale dome
         // behind the hairpin approach. Rock and ash keep the summit.
         const gullyPatch = fbm2(px * 0.012 + seed * 3, pz * 0.012 - seed, 3);
-        if (t > 0.86) color.copy(craterColor);
-        else if (t > 0.68) color.copy(ash).lerp(rock, (0.86 - t) / 0.18 * 0.7);
-        else if (t > 0.52) {
-          color.copy(forest).lerp(rock, clamp((t - 0.52) / 0.26, 0, 1) * (0.35 + gullyPatch * 0.6));
-        } else {
-          color.copy(forest).lerp(rock, clamp((gullyPatch - 0.62) * 1.6, 0, 0.45));
+        // Forest register climbs the lower flank with grove patching,
+        // rock strata band the upper slope, snow sits only above a
+        // patchy snowline in gully heads and on the summit shoulder.
+        color.copy(forest).lerp(forestHigh,
+          clamp(t * 0.8 + gullyPatch * 0.4, 0, 1));
+        const strata = 0.5 + 0.5 * Math.sin(
+          py * 0.09 + gullyPatch * 6.0 + seed);
+        const rockMix = clamp((t - 0.46) / 0.34, 0, 1) *
+          (0.38 + strata * 0.48) * (0.55 + gullyPatch * 0.65);
+        color.lerp(strata > 0.55 ? rock : rockDark, clamp(rockMix, 0, 0.9));
+        const snowLine = 0.80 + (gullyPatch - 0.5) * 0.14;
+        if (t > snowLine) {
+          color.lerp(t > 0.94 ? craterColor : ash,
+            clamp((t - snowLine) / 0.13, 0, 1) * (0.5 + gullyPatch * 0.55));
         }
-        const shade = 0.78 + fbm2(px * 0.01 + seed, pz * 0.01, 2) * 0.40;
+        const shade = 0.76 + fbm2(px * 0.01 + seed, pz * 0.01, 2) * 0.42;
         colors.push(color.r * shade, color.g * shade, color.b * shade);
       }
     }
@@ -5661,14 +5684,15 @@ export class World {
   }
 
   private ridgeGeo(length: number, peakHeight: number, seed: number): THREE.BufferGeometry {
-    const segments = 72;
+    const segments = 120;
     const positions: number[] = [];
     const colors: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
-    const low = new THREE.Color(0x3f6248);
-    const high = new THREE.Color(0x6d8a72);
-    const ridgeRock = new THREE.Color(0x6a6257);
+    const low = new THREE.Color(0x38563f);
+    const high = new THREE.Color(0x5f7d63);
+    const ridgeRock = new THREE.Color(0x66605a);
+    const ridgeSnow = new THREE.Color(0xe6edf2);
     const color = new THREE.Color();
     // Three depth rows: foothill, mid slope, crest. The crest silhouette is
     // fbm driven so the range never reads as a row of cones.
@@ -5690,8 +5714,19 @@ export class World {
         // shoulders and rock flecks near the crest, at a wavelength
         // that survives fog instead of smoothing into one pale wall.
         const grove = fbm2(t * 26 + seed * 5, r * 1.7 - seed, 3);
-        color.copy(low).lerp(high, clamp(y / peakHeight, 0, 1) * 0.8 + grove * 0.35);
-        if (grove > 0.66) color.lerp(ridgeRock, (grove - 0.66) * 1.1);
+        const heightFrac = clamp(y / peakHeight, 0, 1);
+        color.copy(low).lerp(high, heightFrac * 0.8 + grove * 0.35);
+        // Strata flecks on the upper slope, snow only on the highest
+        // crest patches so the range reads layered, not white capped.
+        const strata = 0.5 + 0.5 * Math.sin(y * 0.07 + grove * 5.0);
+        if (heightFrac > 0.5) {
+          color.lerp(ridgeRock,
+            clamp((heightFrac - 0.5) / 0.4, 0, 1) * (0.25 + strata * 0.4));
+        }
+        if (heightFrac > 0.86 && grove > 0.42) {
+          color.lerp(ridgeSnow,
+            clamp((heightFrac - 0.86) / 0.14, 0, 1) * (0.35 + grove * 0.5));
+        }
         color.multiplyScalar(rowsDef[r].shade * (0.82 + grove * 0.34));
         colors.push(color.r, color.g, color.b);
       }
@@ -5803,10 +5838,10 @@ export class World {
     const backdropMaterial = new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 1, metalness: 0,
       envMapIntensity: 0.22, fog: false,
-      emissive: 0x8fb0c2, emissiveIntensity: 0.16
+      emissive: 0x8fb0c2, emissiveIntensity: 0.07
     });
     const farBackdropMaterial = backdropMaterial.clone();
-    farBackdropMaterial.emissiveIntensity = 0.26;
+    farBackdropMaterial.emissiveIntensity = 0.14;
     const volcano = new THREE.Mesh(this.volcanoGeo(470, 355, 7.3), backdropMaterial);
     volcano.name = "snow-peak";
     volcano.position.set(-330, -8, -880);
@@ -5829,19 +5864,19 @@ export class World {
       roughness: 1, metalness: 0, flatShading: true, fog: false,
       emissive: 0x8fb0c2, emissiveIntensity: 0.30
     });
-    const eastIsland = new THREE.Mesh(displacedBlob(1, 1, 21, 0.32, 0.3), islandMaterial);
+    const eastIsland = new THREE.Mesh(displacedBlob(1, 2, 21, 0.30, 0.34), islandMaterial);
     eastIsland.name = "east-headland";
-    eastIsland.scale.set(300, 104, 190);
+    eastIsland.scale.set(320, 82, 200);
     eastIsland.position.set(960, -14, -310);
     this.group.add(eastIsland);
-    const westIsland = new THREE.Mesh(displacedBlob(1, 1, 33, 0.3, 0.3), islandMaterial);
+    const westIsland = new THREE.Mesh(displacedBlob(1, 2, 33, 0.28, 0.34), islandMaterial);
     westIsland.name = "west-headland";
-    westIsland.scale.set(340, 88, 210);
+    westIsland.scale.set(360, 72, 220);
     westIsland.position.set(-1000, -12, 285);
     this.group.add(westIsland);
-    const southHeadland = new THREE.Mesh(displacedBlob(1, 1, 47, 0.34, 0.3), islandMaterial);
+    const southHeadland = new THREE.Mesh(displacedBlob(1, 2, 47, 0.30, 0.34), islandMaterial);
     southHeadland.name = "south-headland";
-    southHeadland.scale.set(280, 80, 170);
+    southHeadland.scale.set(300, 64, 180);
     southHeadland.position.set(-760, -12, 700);
     this.group.add(southHeadland);
 
@@ -5911,9 +5946,8 @@ export class World {
           if (y < 10 || y > 152) continue;
           if (nearestTrackCoarse(x, z).distance < 30) continue;
           if (estuaryDistance(x, z) < 42) continue;
-          const slope = Math.hypot(
-            terrainHeight(x + 7, z) - y, terrainHeight(x, z + 7) - y) / 7;
-          if (slope > 1.45) continue;
+          const slope = terrainSlope(x, z);
+          if (slope > 0.95) continue;
           const grove = fbm2(x * 0.016 + 21, z * 0.016 - 13, 3);
           const crest = smoothstep(38, 78, y);
           const accept = (0.36 + grove * 0.66 + crest * 0.22) * acceptScale;
@@ -5930,7 +5964,7 @@ export class World {
             lerp(0.72, 0.56, valley) * (0.88 + carpetRng() * 0.18)
           );
           specs.push({
-            x, y: y - h * (0.34 + slope * 0.16), z, w, h,
+            x, y: y - h * (0.20 + slope * 0.14), z, w, h,
             rot: carpetRng() * Math.PI, tint
           });
         }
@@ -6310,13 +6344,16 @@ export class World {
     // Trees with species tint, lean and non uniform scale so one hero
     // variant per species does not read as clones down a row.
     const treeTint = (key: Key): THREE.Color => {
+      // Gains stay at or under 1: the old above unity green channel
+      // pushed authored crowns saturated against branch and japan
+      // trees in the same frame.
       if (key.startsWith("pine")) {
-        return new THREE.Color(0.88 + rng() * 0.16, 1.00 + rng() * 0.12, 0.90 + rng() * 0.14);
+        return new THREE.Color(0.84 + rng() * 0.12, 0.90 + rng() * 0.10, 0.84 + rng() * 0.10);
       }
       if (key.startsWith("palm")) {
-        return new THREE.Color(0.98 + rng() * 0.14, 1.04 + rng() * 0.10, 0.88 + rng() * 0.14);
+        return new THREE.Color(0.90 + rng() * 0.10, 0.94 + rng() * 0.06, 0.84 + rng() * 0.10);
       }
-      return new THREE.Color(0.92 + rng() * 0.18, 1.02 + rng() * 0.14, 0.86 + rng() * 0.16);
+      return new THREE.Color(0.88 + rng() * 0.12, 0.92 + rng() * 0.08, 0.84 + rng() * 0.10);
     };
     const plantTree = (
       key: Key, tier: Tier, fraction: number, offset: number, scaleBase: number
@@ -6334,14 +6371,20 @@ export class World {
       const x = sample.x + sample.nx * offset;
       const z = sample.z + sample.nz * offset;
       const y = terrainHeight(x, z);
-      if (y < 0.6) return false;
+      // Water, estuary shore and steep faces reject at every tier.
+      // The old far slope limit of 2.7 planted impostor rows on near
+      // vertical cliff and ravine walls.
+      if (y < 1.1 || estuaryDistance(x, z) < 38) return false;
       const rel = y - sample.y;
       if (tier === "hero" && (rel > 22 || rel < -24)) return false;
       if (tier === "mid" && (rel > 44 || rel < -40)) return false;
       if (tier === "far" && (rel > 98 || rel < -72)) return false;
-      if (slopeAt(x, z) > (tier === "far" ? 2.7 : tier === "mid" ? 1.45 : 1.12)) return false;
+      if (slopeAt(x, z) > (tier === "far" ? 1.0 : tier === "mid" ? 0.9 : 0.78)) return false;
       if (Math.hypot(x - LIGHTHOUSE_POS.x, z - LIGHTHOUSE_POS.z) < 21) return false;
-      const s = scaleBase * (0.88 + rng() * 0.28);
+      // Scale caps per tier keep far rows in the same size language as
+      // hero crowns; raw far rows reached 3.0 and read as giants.
+      const scaleCap = tier === "far" ? 1.85 : tier === "mid" ? 1.55 : 1.38;
+      const s = Math.min(scaleCap, scaleBase * (0.9 + rng() * 0.2));
       const variantKey = (rng() < 0.46 ? `${key}B` : key) as Key;
       addRecord(variantKey, tier, fraction, offset, this.authoredPlacement(
         fraction, offset,
@@ -6515,8 +6558,8 @@ export class World {
       const z = sample.z + sample.nz * offset;
       if (nearestTrackCoarse(x, z).distance < 8.3) return;
       const y = terrainHeight(x, z);
-      if (y < 0.5 || Math.abs(y - sample.y) > 9) return;
-      if (slopeAt(x, z) > 0.95) return;
+      if (y < 1.0 || Math.abs(y - sample.y) > 9) return;
+      if (estuaryDistance(x, z) < 34 || slopeAt(x, z) > 0.85) return;
       const variantKey = (rng() < 0.46 ? `${key}B` : key) as Key;
       addRecord(variantKey, "ground", fraction, offset, this.authoredPlacement(
         fraction, offset, scale, rng() * Math.PI * 2, undefined,

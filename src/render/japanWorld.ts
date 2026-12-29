@@ -13,10 +13,10 @@ import {
   GeoBatch,
   clamp,
   composeMatrix,
-  displacedBlob,
   lerp,
   mulberry,
-  prismGeo
+  prismGeo,
+  roadFrameMatrix
 } from "./worldGeometry.js";
 import { createJapanMaterials, type JapanMaterials } from "./japanMaterials.js";
 
@@ -95,6 +95,12 @@ export interface JapanWorldOptions {
   /** Alias for terrainHeight. */
   heightAt?: (x: number, z: number) => number;
   seed?: number;
+  /** Shared photographic leaf cluster atlas (jp-v1 vegetation pack).
+   * Cedar, cypress, broadleaf, maple and cherry crowns sample the same
+   * tiles branchVegetation uses, so every tree generation in the frame
+   * speaks one leaf language. Without it a small canvas cluster alpha
+   * stands in; solid cone tiers and faceted canopy blobs are gone. */
+  leafAtlas?: THREE.Texture;
   /** Sector chunk count for culling. Default 16. */
   sectorCount?: number;
   drawDistance?: number;
@@ -222,11 +228,15 @@ const C = {
   seedling: new THREE.Color(0x6fae4e),
   paddyWater: new THREE.Color(0xa8c8d8),
   canalWater: new THREE.Color(0x7fa8b8),
-  hedge: new THREE.Color(0x47683c),
-  cherry: new THREE.Color(0xe3b7c4),
-  maple: new THREE.Color(0xb5502f),
-  mapleGold: new THREE.Color(0xc97e35),
-  leafGreen: new THREE.Color(0x55794a),
+  hedge: new THREE.Color(0x3f5c38),
+  // Accent tints multiply the green photographic cluster atlas, so they
+  // are channel gains, not albedo: cherry lifts red and blue over the
+  // leaf luminance, maple and gold push warm. The old flat albedo blobs
+  // (pale pink, saturated orange) read as lollipops beside real crowns.
+  cherry: new THREE.Color(1.28, 0.84, 0.98),
+  maple: new THREE.Color(1.38, 0.66, 0.42),
+  mapleGold: new THREE.Color(1.42, 0.94, 0.50),
+  leafGreen: new THREE.Color(0.88, 0.96, 0.86),
   poleWood: new THREE.Color(0x5d5148),
   mirrorBack: new THREE.Color(0xd8622a),
   chevronBoard: new THREE.Color(0x22262a),
@@ -268,6 +278,8 @@ interface Sector {
   wirePositions: number[];
   cedarMatrices: THREE.Matrix4[];
   cedarTints: THREE.Color[];
+  accentMatrices: THREE.Matrix4[];
+  accentTints: THREE.Color[];
   center: THREE.Vector3;
   radius: number;
   shadowMeshes: THREE.Mesh[];
@@ -319,12 +331,6 @@ class PropBuilder {
     this.add(batch, prismGeo(w, h, d), composeMatrix(x, y, z, rotY), color);
   }
 
-  blob(batch: BatchName, radius: number, x: number, y: number, z: number,
-    color: THREE.Color, seed: number, flattenY = 0.82): void {
-    this.add(batch, displacedBlob(radius, 1, seed, flattenY, 0.22),
-      composeMatrix(x, y, z, seed * 1.7), color);
-  }
-
   cone(batch: BatchName, radius: number, h: number,
     x: number, y: number, z: number, color: THREE.Color, segments = 6): void {
     this.add(batch, new THREE.ConeGeometry(radius, h, segments),
@@ -355,6 +361,9 @@ export class JapanWorld implements JapanWorldHandle {
   private samples: readonly JapanTrackSample[];
   private roadHeightAt: (sample: JapanTrackSample, offset: number) => number;
   private terrainHeight?: (x: number, z: number) => number;
+  private leafAtlas?: THREE.Texture;
+  private leafMaterial: THREE.MeshStandardMaterial | null = null;
+  private ownedLeafTexture: THREE.Texture | null = null;
   private poleRuns: Array<Array<{ x: number; y: number; z: number; sector: number }>> = [];
   private cullMeshes: Array<{
     mesh: THREE.Mesh; center: THREE.Vector3; radius: number;
@@ -376,6 +385,7 @@ export class JapanWorld implements JapanWorldHandle {
     this.roadHeightAt = options.roadHeightAt ??
       ((sample, offset) => heightOnTrack(sample as TrackSample, offset));
     this.terrainHeight = options.terrainHeight ?? options.heightAt;
+    this.leafAtlas = options.leafAtlas;
 
     this.group.name = "japanWorld";
     for (let i = 0; i < this.sectorCount; i++) {
@@ -396,6 +406,8 @@ export class JapanWorld implements JapanWorldHandle {
         wirePositions: [],
         cedarMatrices: [],
         cedarTints: [],
+        accentMatrices: [],
+        accentTints: [],
         center: new THREE.Vector3(),
         radius: 0,
         shadowMeshes: []
@@ -473,7 +485,14 @@ export class JapanWorld implements JapanWorldHandle {
     side: number,
     extra: number,
     footprintDepth: number,
-    options: { maxDrop?: number; maxRise?: number; checkLegs?: boolean } = {}
+    options: {
+      maxDrop?: number; maxRise?: number; checkLegs?: boolean;
+      /** Tree grounding: sit on the real terrain, never the clamped
+       * road plane, and reject water and steep faces outright. The
+       * clamp below is for foundations with skirts; applied to trees
+       * it floated trunks over the estuary and buried them in cliffs. */
+      grounded?: boolean; maxSlope?: number;
+    } = {}
   ): Placement | null {
     const sample = this.sampleAtFraction(fraction);
     const offset = side * (sample.corridorHalf + 0.8 + extra + footprintDepth);
@@ -486,6 +505,23 @@ export class JapanWorld implements JapanWorldHandle {
     if (terrain < roadY - maxDrop || terrain > roadY + maxRise) {
       this.rejected++;
       return null;
+    }
+    if (options.grounded) {
+      // Sea sits at y -0.55 and the estuary channel carves to -3.1;
+      // a tree base under 1.1 m is in water or on the wet shore band.
+      if (terrain < 1.1) {
+        this.rejected++;
+        return null;
+      }
+      const probe = 2.6;
+      const slope = Math.hypot(
+        this.groundY(x + probe, z, roadY) - this.groundY(x - probe, z, roadY),
+        this.groundY(x, z + probe, roadY) - this.groundY(x, z - probe, roadY)
+      ) / (2 * probe);
+      if (slope > (options.maxSlope ?? 0.85)) {
+        this.rejected++;
+        return null;
+      }
     }
     if (options.checkLegs !== false) {
       const clearance = this.clearanceToOtherLegs(x, z, fraction);
@@ -501,7 +537,10 @@ export class JapanWorld implements JapanWorldHandle {
     const yaw = side < 0 ? baseYaw + Math.PI : baseYaw;
     // Sit on terrain, but never float far above or sink far below the
     // road plane; foundations and skirts cover the remaining step.
-    const y = clamp(terrain, roadY - 3.2, roadY + 2.2);
+    // Grounded trees skip the clamp and root in the real terrain.
+    const y = options.grounded
+      ? terrain
+      : clamp(terrain, roadY - 3.2, roadY + 2.2);
     return {
       sample,
       fraction,
@@ -646,12 +685,19 @@ export class JapanWorld implements JapanWorldHandle {
       b.box("solid", w + 0.6, 0.24, 1.5, 0, 0.42, -d / 2 - 0.85, C.timber);
       this.addObb(placement, w / 2, d / 2, h + roofH, "house-traditional");
     }
-    // Shared yard dressing: hedge blobs, fence run, AC unit, driveway.
+    // Shared yard dressing: clipped garden hedges, fence run, AC unit,
+    // driveway. Stepped boxes read as a trimmed hedge; the old faceted
+    // icosahedron blobs read as low poly rocks beside the real crowns.
     const hedgeCount = 3 + Math.floor(this.rng() * 3);
     for (let i = 0; i < hedgeCount; i++) {
-      b.blob("solid", 0.75 + this.rng() * 0.5,
-        -w / 2 + this.rng() * w, 0.65, -d / 2 - 1.9 - this.rng() * 0.8,
-        C.hedge, Math.floor(this.rng() * 90) + 3, 0.72);
+      const hx = -w / 2 + this.rng() * w;
+      const hz = -d / 2 - 1.9 - this.rng() * 0.8;
+      const hw = 1.3 + this.rng() * 0.9;
+      const hh = 0.62 + this.rng() * 0.3;
+      const yaw = (this.rng() - 0.5) * 0.5;
+      b.box("solid", hw, hh, 0.72, hx, hh / 2, hz, C.hedge, yaw);
+      b.box("solid", hw * 0.82, hh * 0.42, 0.58, hx, hh + hh * 0.2, hz,
+        C.moss, yaw);
     }
     b.box("solid", 0.85, 0.7, 0.4, w / 2 + 0.55, 0.55, 0.6, C.sidingGrey);
     b.box("solid", 3.2, 0.1, 5.5, w * 0.28, 0.06, -d / 2 - 3.4, C.concrete);
@@ -1154,19 +1200,25 @@ export class JapanWorld implements JapanWorldHandle {
 
     // Red braking strips across the lane on the hairpin approach and
     // the steep descent corner, segmented across the width so each
-    // piece follows the road bank height.
+    // piece follows the road bank height. Each piece is pitched by
+    // the grade and rolled by the bank through roadFrameMatrix: the
+    // old yaw only level box floated one end up to 14 cm over the
+    // banked asphalt and buried the other, so the visible part read
+    // as a huge red wedge sticking out of the road.
     const zones: Array<[number, number]> = [[0.558, 0.596], [0.828, 0.852]];
     for (const [fromF, toF] of zones) {
       for (let s = fromF * this.trackLength; s < toF * this.trackLength; s += 7) {
         const sample = this.sampleAt(s);
         const sector = this.sectorFor(s / this.trackLength);
-        const yaw = Math.atan2(-sample.tz, sample.tx);
+        const slope = (this.sampleAt(s + 2.5).y - this.sampleAt(s - 2.5).y) / 5;
         for (const lateral of [-3.4, 0, 3.4]) {
-          const x = sample.x + sample.nx * lateral;
-          const z = sample.z + sample.nz * lateral;
-          const y = this.roadHeightAt(sample, lateral) + 0.045;
-          sector.batches.braking.add(UNIT_BOX,
-            scaledBoxMatrix(0.62, 0.035, 3.3, x, y, z, yaw), C.brakingRed);
+          const matrix = roadFrameMatrix(sample, lateral, 0.030, slope)
+            .multiply(new THREE.Matrix4().makeScale(0.62, 0.035, 3.3));
+          // Respect a custom height probe for the centre height.
+          const pos = new THREE.Vector3().setFromMatrixPosition(matrix);
+          pos.y = this.roadHeightAt(sample, lateral) + 0.030;
+          matrix.setPosition(pos);
+          sector.batches.braking.add(UNIT_BOX, matrix, C.brakingRed);
         }
         this.count("brakingStrips");
       }
@@ -1253,49 +1305,248 @@ export class JapanWorld implements JapanWorldHandle {
     }
   }
 
-  private cedarGeometry(): THREE.BufferGeometry {
-    // One instanced cedar: short trunk and three jittered foliage
-    // tiers. Cypress instances reuse it with a narrow tall scale.
-    // About 46 triangles, so hundreds of instances stay cheap.
-    const batch = new GeoBatch();
-    const trunk = new THREE.CylinderGeometry(0.14, 0.24, 2.4, 5, 1, true);
-    batch.add(trunk, composeMatrix(0, 1.2, 0), C.timberDark);
-    const tiers: Array<[number, number, number, number]> = [
-      // radius, height, centreY, shade: four drooping bough tiers
-      [1.85, 3.2, 3.1, 0x2a4c2e],
-      [1.55, 3.1, 4.9, 0x325a34],
-      [1.18, 2.9, 6.7, 0x3a683e],
-      [0.74, 2.7, 8.5, 0x44764a]
-    ];
-    tiers.forEach(([radius, height, centreY, shade], tierIndex) => {
-      const cone = new THREE.ConeGeometry(radius, height, 7, 1, true);
-      const pos = cone.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i);
-        const z = pos.getZ(i);
-        const y = pos.getY(i);
-        const angle = Math.atan2(z, x);
-        const rim = clamp(1 - (y + height / 2) / height, 0, 1);
-        const wobble = 1 + 0.18 * Math.sin(angle * 3 + tierIndex * 2.1)
-          + 0.10 * Math.sin(angle * 5 - tierIndex);
-        pos.setX(i, x * wobble);
-        pos.setZ(i, z * wobble);
-        // Bough tips sag below the tier rim line.
-        pos.setY(i, y - rim * rim * 0.42
-          * (0.7 + 0.3 * Math.sin(angle * 4 + tierIndex)));
-      }
-      cone.computeVertexNormals();
-      batch.add(cone, composeMatrix(0, centreY, 0, tierIndex * 0.45),
-        new THREE.Color(shade));
+  // Leaf cluster card in local tree space. Bent, tapered plane with a
+  // baked shade gradient and an up biased normal, sampling one tile of
+  // the shared jp-v1 leaf cluster atlas. Tile indices match
+  // branchVegetation ATLAS_TILES so japan, branch and authored crowns
+  // carry the same photographic leaf at the same scale.
+  private leafCard(
+    batch: GeoBatch,
+    cx: number, cy: number, cz: number,
+    yaw: number, pitch: number,
+    width: number, height: number,
+    tile: number, shade: number
+  ): void {
+    const geo = new THREE.PlaneGeometry(width, height, 1, 1);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+    const normals = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const v = py / height + 0.5;
+      const across = px / Math.max(0.001, width / 2);
+      // Taper toward base and tip so the quad border never reads.
+      pos.setX(i, px * (0.58 + 0.48 * Math.sin(Math.PI * (0.14 + 0.72 * v))));
+      pos.setZ(i, (1 - across * across) * 0.10 * Math.min(width, height));
+      const s = shade * (0.72 + v * 0.38) * (1 - 0.16 * across * across);
+      colors[i * 3] = s * 0.94;
+      colors[i * 3 + 1] = s;
+      colors[i * 3 + 2] = s * 0.90;
+      const nx = across * 0.45;
+      const ny = 0.78;
+      const nz = 0.62 - Math.abs(across) * 0.2;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      normals[i * 3] = nx / len;
+      normals[i * 3 + 1] = ny / len;
+      normals[i * 3 + 2] = nz / len;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+    const inset = 0.012;
+    const tx = (tile % 4) * 0.25;
+    const ty = 1 - (Math.floor(tile / 4) + 1) * 0.25;
+    const matrix = new THREE.Matrix4().compose(
+      new THREE.Vector3(cx, cy, cz),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ")),
+      new THREE.Vector3(1, 1, 1)
+    );
+    batch.add(geo, matrix, new THREE.Color(1, 1, 1), {
+      u0: tx + inset, v0: ty + inset,
+      u1: tx + 0.25 - inset, v1: ty + 0.25 - inset
     });
-    return batch.build();
+    geo.dispose();
+  }
+
+  private treeLeafMaterial(): THREE.MeshStandardMaterial {
+    if (this.leafMaterial) return this.leafMaterial;
+    let map = this.leafAtlas;
+    if (!map && typeof document !== "undefined") {
+      // Standalone fallback: one canvas cluster alpha, tiled 4 by 4 to
+      // match the atlas UVs above. The world build always passes the
+      // shared photographic atlas, so this only covers direct callers.
+      const canvas = document.createElement("canvas");
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        const rng = mulberry(0x1eaf);
+        for (let tile = 0; tile < 16; tile++) {
+          const ox = (tile % 4) * 128;
+          const oy = Math.floor(tile / 4) * 128;
+          for (let i = 0; i < 260; i++) {
+            const a = rng() * Math.PI * 2;
+            const r = Math.pow(rng(), 0.6) * 52;
+            const x = ox + 64 + Math.cos(a) * r;
+            const y = oy + 64 + Math.sin(a) * r * 0.92;
+            const g = 74 + Math.floor(rng() * 62);
+            ctx.fillStyle = `rgb(${Math.floor(g * 0.62)},${g},${Math.floor(g * 0.55)})`;
+            ctx.beginPath();
+            ctx.ellipse(x, y, 3 + rng() * 6, 2 + rng() * 4, rng() * 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.anisotropy = 4;
+        this.ownedLeafTexture = texture;
+        map = texture;
+      }
+    }
+    const material = new THREE.MeshStandardMaterial({
+      ...(map ? { map } : {}),
+      alphaTest: map ? 0.36 : 0,
+      side: THREE.DoubleSide,
+      vertexColors: true,
+      roughness: 0.95,
+      metalness: 0,
+      envMapIntensity: 0.28
+    });
+    // Same grade as branchVegetation leaf material.
+    material.color.setRGB(0.82, 0.88, 0.82);
+    material.name = "japanLeafCluster";
+    this.leafMaterial = material;
+    return material;
+  }
+
+  /**
+   * Cedar and cypress in the shared tree language: tapered trunk with
+   * root flare, drooping branch arms in broken whorls, photographic
+   * leaf cluster cards along the arms and a leader spray. No cone
+   * tiers. About 10.6 m tall; cypress instances take a mild narrow
+   * scale, never the old 0.62 by 1.32 Christmas squash. Returns bark
+   * and leaf geometries for two instanced draws per sector.
+   */
+  private cedarGeometry(): { bark: THREE.BufferGeometry; leaf: THREE.BufferGeometry } {
+    const rng = mulberry(0xceda);
+    const bark = new GeoBatch();
+    const leaf = new GeoBatch();
+    const barkColor = new THREE.Color(0x4c3a2a);
+    const barkDark = new THREE.Color(0x3d2f22);
+    const leanX = 0.22;
+    const top = new THREE.Vector3(leanX, 10.4, 0.08);
+    bark.addCylinderBetween(new THREE.Vector3(0, -0.45, 0),
+      new THREE.Vector3(leanX * 0.4, 4.6, 0.03), 0.30, 0.19, barkColor, 7, true);
+    bark.addCylinderBetween(new THREE.Vector3(leanX * 0.4, 4.6, 0.03),
+      top, 0.19, 0.045, barkColor, 6, true);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      bark.addCylinderBetween(new THREE.Vector3(0, 0.55, 0),
+        new THREE.Vector3(Math.cos(a) * 0.8, -0.4, Math.sin(a) * 0.8),
+        0.14, 0.05, barkDark, 4, true);
+    }
+    const whorls = 6;
+    for (let w = 0; w < whorls; w++) {
+      const t = w / (whorls - 1);
+      const y = 2.7 + t * 6.7;
+      const reach = lerp(2.75, 0.75, Math.pow(t, 0.85));
+      const arms = w === whorls - 1 ? 3 : 4;
+      for (let b = 0; b < arms; b++) {
+        if (w > 0 && w < whorls - 1 && rng() < 0.14) continue;
+        const a = (b / arms) * Math.PI * 2 + w * 0.82 + rng() * 0.7;
+        const dirX = Math.cos(a);
+        const dirZ = Math.sin(a);
+        const origin = new THREE.Vector3(leanX * (y / 10.4), y, 0.08 * (y / 10.4));
+        const droop = lerp(0.85, 0.25, t) * (0.8 + rng() * 0.45);
+        const end = new THREE.Vector3(
+          origin.x + dirX * reach, y - droop + 0.28,
+          origin.z + dirZ * reach);
+        bark.addCylinderBetween(origin, end, 0.07, 0.02, barkDark, 3, true);
+        // Cluster cards along the arm: dark filler near the trunk,
+        // lit spray at the tip, sky holes between arms.
+        const cards = 2;
+        for (let c = 0; c < cards; c++) {
+          const f = 0.42 + (c / cards) * 0.62;
+          const px = origin.x + dirX * reach * f + (rng() - 0.5) * 0.35;
+          const pz = origin.z + dirZ * reach * f + (rng() - 0.5) * 0.35;
+          const py = y - droop * f * f + 0.34 + rng() * 0.3;
+          const size = lerp(2.05, 1.2, t) * (0.82 + f * 0.3);
+          this.leafCard(leaf, px, py, pz,
+            Math.PI / 2 - a + (rng() - 0.5) * 0.9, 0.42 + rng() * 0.3,
+            size, size * 0.82, rng() < 0.72 ? 2 : 11,
+            lerp(0.52, 0.92, f * 0.6 + t * 0.4));
+        }
+      }
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = i * 2.4;
+      this.leafCard(leaf,
+        top.x + Math.cos(a) * 0.34, top.y - 0.55 + i * 0.22,
+        top.z + Math.sin(a) * 0.34,
+        a, 0.18, 0.95, 1.25, 2, 0.95);
+    }
+    return { bark: bark.build(), leaf: leaf.build() };
+  }
+
+  /**
+   * Broadleaf accent tree (maple, cherry, village green) in the same
+   * language: branched trunk, separated crown lobes of cluster cards
+   * with sky holes. Per instance tint carries the species colour, so
+   * no solid pink or orange blob ever stands beside a real crown.
+   * About 7.6 m tall.
+   */
+  private accentGeometry(): { bark: THREE.BufferGeometry; leaf: THREE.BufferGeometry } {
+    const rng = mulberry(0xacce);
+    const bark = new GeoBatch();
+    const leaf = new GeoBatch();
+    const barkColor = new THREE.Color(0x54402e);
+    const barkDark = new THREE.Color(0x42301f);
+    const crown = new THREE.Vector3(0.18, 3.35, 0.05);
+    bark.addCylinderBetween(new THREE.Vector3(0, -0.45, 0),
+      new THREE.Vector3(0.08, 1.9, 0.02), 0.32, 0.22, barkColor, 7, true);
+    bark.addCylinderBetween(new THREE.Vector3(0.08, 1.9, 0.02),
+      crown, 0.22, 0.12, barkColor, 6, true);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.7;
+      bark.addCylinderBetween(new THREE.Vector3(0, 0.5, 0),
+        new THREE.Vector3(Math.cos(a) * 0.85, -0.4, Math.sin(a) * 0.85),
+        0.15, 0.05, barkDark, 4, true);
+    }
+    const lobes: Array<{ center: THREE.Vector3; r: number }> = [];
+    const primaries = 6;
+    for (let i = 0; i < primaries; i++) {
+      const a = (i / primaries) * Math.PI * 2 + rng() * 0.8;
+      const dist = i === 0 ? 0.4 : 1.5 + rng() * 1.15;
+      const center = new THREE.Vector3(
+        crown.x + Math.cos(a) * dist,
+        crown.y + 1.35 + rng() * 1.5 - dist * 0.24,
+        crown.z + Math.sin(a) * dist);
+      const mid = crown.clone().lerp(center, 0.55);
+      mid.y -= 0.18;
+      bark.addCylinderBetween(crown, mid, 0.13, 0.08, barkDark, 5, true);
+      bark.addCylinderBetween(mid,
+        center.clone().add(new THREE.Vector3(0, -0.45, 0)),
+        0.08, 0.035, barkDark, 4, true);
+      lobes.push({ center, r: i === 0 ? 1.55 : 1.05 + rng() * 0.4 });
+    }
+    const tiles = [0, 1, 10, 13];
+    for (const lobe of lobes) {
+      const cards = 7;
+      for (let i = 0; i < cards; i++) {
+        const a = rng() * Math.PI * 2;
+        const shell = 0.35 + rng() * 0.65;
+        const px = lobe.center.x + Math.cos(a) * lobe.r * shell;
+        const pz = lobe.center.z + Math.sin(a) * lobe.r * shell;
+        const py = lobe.center.y + (rng() - 0.42) * lobe.r * 0.95;
+        const size = 1.3 + rng() * 0.6;
+        this.leafCard(leaf, px, py, pz,
+          rng() * Math.PI, 0.22 + rng() * 0.45,
+          size, size * 0.92, tiles[Math.floor(rng() * tiles.length)],
+          0.58 + shell * 0.38);
+      }
+    }
+    return { bark: bark.build(), leaf: leaf.build() };
   }
 
   private buildForest(): void {
-    // Cedar and cypress planting. Dense on the pass cliff side and the
-    // foothills, clustered set back in the village, never on the
-    // ravine lip and never on the bridge sector.
-    const attempts = Math.round(620 * this.density);
+    // Cedar and cypress planting. Authored, branch and legacy card
+    // generations already plant these corridors, so this layer is now
+    // the set back forest wall only, at a count the cluster geometry
+    // can afford: attempts halved, every spot grounded on real terrain
+    // with water and steep faces rejected. Dense on the pass cliff
+    // side and the foothills, clustered in the village, never on the
+    // ravine lip, the bridge sector or the estuary shore.
+    const attempts = Math.round(300 * this.density);
     let placed = 0;
     for (let i = 0; i < attempts; i++) {
       const roll = this.rng();
@@ -1305,40 +1556,42 @@ export class JapanWorld implements JapanWorldHandle {
       if (roll < 0.52) {
         fraction = 0.345 + this.rng() * 0.52; // mountain pass
         side = mountainPassCliffSide(fraction) >= 0 ? 1 : -1;
-        if (this.rng() < 0.14) side = -side; // rare ravine grove, deep setback
+        if (this.rng() < 0.10) side = -side; // rare ravine grove, deep setback
         extra = side === (mountainPassCliffSide(fraction) >= 0 ? 1 : -1)
-          ? 4.5 + this.rng() * 21
-          : 15 + this.rng() * 16;
+          ? 6.5 + this.rng() * 20
+          : 17 + this.rng() * 15;
       } else if (roll < 0.72) {
-        fraction = 0.255 + this.rng() * 0.085; // foothills
+        fraction = 0.262 + this.rng() * 0.078; // foothills past the bridge
         side = this.rng() < 0.5 ? -1 : 1;
-        extra = 5 + this.rng() * 24;
+        extra = 6 + this.rng() * 22;
       } else {
         fraction = (0.885 + this.rng() * 0.265) % 1; // village lowland
         if (fraction > 0.15 && fraction < 0.26) continue;
         side = this.rng() < 0.5 ? -1 : 1;
-        extra = 9 + this.rng() * 34;
+        extra = 10 + this.rng() * 32;
       }
       const spot = this.place(fraction, side, extra, 0.55,
-        { maxDrop: 16, maxRise: 22 });
+        { maxDrop: 14, maxRise: 20, grounded: true, maxSlope: 0.70 });
       if (!spot) continue;
-      const cypress = this.rng() < 0.34;
-      const scale = 0.85 + this.rng() * 0.75;
+      const cypress = this.rng() < 0.30;
+      const scale = 0.82 + this.rng() * 0.5;
       const matrix = new THREE.Matrix4().compose(
-        new THREE.Vector3(spot.x, spot.y - 0.35, spot.z),
+        new THREE.Vector3(spot.x, spot.y - 0.12, spot.z),
         new THREE.Quaternion().setFromEuler(
-          new THREE.Euler(0, this.rng() * Math.PI * 2, 0)),
+          new THREE.Euler((this.rng() - 0.5) * 0.03,
+            this.rng() * Math.PI * 2, (this.rng() - 0.5) * 0.03)),
         new THREE.Vector3(
-          scale * (cypress ? 0.62 : 1),
-          scale * (cypress ? 1.32 : 1),
-          scale * (cypress ? 0.62 : 1))
+          scale * (cypress ? 0.84 : 1),
+          scale * (cypress ? 1.14 : 0.96 + this.rng() * 0.1),
+          scale * (cypress ? 0.84 : 1))
       );
       const sector = this.sectorFor(fraction);
       sector.cedarMatrices.push(matrix);
-      const tint = 0.82 + this.rng() * 0.36;
-      sector.cedarTints.push(new THREE.Color(tint, tint * (0.96 + this.rng() * 0.1), tint * 0.94));
-      if (extra < 14) {
-        this.addCircle(spot.x, spot.z, spot.y, 0.42, 9 * scale,
+      const tint = 0.84 + this.rng() * 0.2;
+      sector.cedarTints.push(new THREE.Color(
+        tint * (cypress ? 0.92 : 1), tint, tint * 0.94));
+      if (extra < 13) {
+        this.addCircle(spot.x, spot.z, spot.y, 0.42, 9.5 * scale,
           cypress ? "cypress" : "cedar");
       }
       placed++;
@@ -1347,29 +1600,37 @@ export class JapanWorld implements JapanWorldHandle {
   }
 
   private buildAccentTrees(): void {
-    // Maple and cherry accents near the village and farm roads, merged
-    // canopy blobs so they cost no extra draws.
-    const total = Math.round(38 * this.density);
-    const canopyColors = [C.cherry, C.maple, C.mapleGold, C.leafGreen, C.cherry];
+    // Maple and cherry accents near the village and farm roads.
+    // Instanced broadleaf cluster crowns with species tint; cherry and
+    // maple stay a minority beside green crowns so the street never
+    // reads as a row of pink and orange lollipops.
+    const total = Math.round(36 * this.density);
+    const canopyTints = [
+      C.leafGreen, C.leafGreen, C.cherry, C.leafGreen, C.maple, C.mapleGold
+    ];
     for (let i = 0; i < total; i++) {
       const inVillage = this.rng() < 0.72;
       const fraction = inVillage
         ? (0.895 + this.rng() * 0.25) % 1
-        : 0.26 + this.rng() * 0.07;
+        : 0.265 + this.rng() * 0.065;
       if (fraction > 0.15 && fraction < 0.26) continue;
       const side = this.rng() < 0.5 ? -1 : 1;
-      const spot = this.place(fraction, side, 2.4 + this.rng() * 6.5, 0.5,
-        { maxDrop: 8, maxRise: 10 });
+      const spot = this.place(fraction, side, 3.4 + this.rng() * 6.5, 0.5,
+        { maxDrop: 7, maxRise: 9, grounded: true, maxSlope: 0.55 });
       if (!spot) continue;
-      const b = this.builderFor(spot);
-      const h = 3.4 + this.rng() * 1.4;
-      b.cyl("solid", 0.13, 0.22, h, 0, h / 2, 0, C.timberDark, 6, 0.06);
-      const color = canopyColors[Math.floor(this.rng() * canopyColors.length)];
-      const seed = Math.floor(this.rng() * 120) + 5;
-      b.blob("solid", 1.75, 0.25, h + 1.15, 0, color, seed, 0.8);
-      b.blob("solid", 1.25, -1.05, h + 0.75, 0.45, color, seed + 31, 0.78);
-      b.blob("solid", 1.05, 1.15, h + 0.65, -0.4, color, seed + 57, 0.78);
-      this.addCircle(spot.x, spot.z, spot.y, 0.34, h + 2.4, "accent-tree");
+      const scale = 0.85 + this.rng() * 0.4;
+      const matrix = new THREE.Matrix4().compose(
+        new THREE.Vector3(spot.x, spot.y - 0.1, spot.z),
+        new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(0, this.rng() * Math.PI * 2, 0)),
+        new THREE.Vector3(scale, scale * (0.94 + this.rng() * 0.12), scale)
+      );
+      const sector = this.sectorFor(fraction);
+      sector.accentMatrices.push(matrix);
+      const base = canopyTints[Math.floor(this.rng() * canopyTints.length)];
+      const v = 0.9 + this.rng() * 0.16;
+      sector.accentTints.push(new THREE.Color(base.r * v, base.g * v, base.b * v));
+      this.addCircle(spot.x, spot.z, spot.y, 0.36, 7.2 * scale, "accent-tree");
       this.count("accentTrees");
     }
   }
@@ -1419,61 +1680,137 @@ export class JapanWorld implements JapanWorldHandle {
   }
 
   private buildBackdrop(): void {
-    // Snow peak ring far outside the circuit. Fog is off on the
-    // material and aerial haze is baked into vertex colors, so the
-    // silhouette survives the scene fog instead of washing to sky.
-    const batch = new GeoBatch();
+    // Layered ridge ring far outside the circuit, replacing nine
+    // 11 segment cones that read as pale pyramids pasted on the sky.
+    // Three bands at rising radius and height: near forest ridge, mid
+    // rock and forest ridge, far snow peaks. Crest lines are irregular
+    // noise, slopes carry strata banding and gully shading, snow only
+    // above a patchy snowline, and aerial haze is baked per band so
+    // depth reads without scene fog. One merged mesh, fog off.
     const centreX = 0;
     const centreZ = -40;
-    const peaks = 9;
-    for (let i = 0; i < peaks; i++) {
-      const angle = (i / peaks) * Math.PI * 2 + this.rng() * 0.4;
-      const radius = 980 + this.rng() * 340;
-      const height = 240 + this.rng() * 150;
-      const baseRadius = 300 + this.rng() * 170;
-      const x = centreX + Math.cos(angle) * radius;
-      const z = centreZ + Math.sin(angle) * radius;
-      const geo = new THREE.ConeGeometry(baseRadius, height, 11, 3);
-      const pos = geo.attributes.position as THREE.BufferAttribute;
-      const colors = new Float32Array(pos.count * 3);
-      const forest = new THREE.Color(0x6d8578);
-      const rock = new THREE.Color(0x8b93a0);
-      const snow = new THREE.Color(0xeef3f6);
-      const haze = new THREE.Color(0xaebfca);
-      const hazeMix = clamp((radius - 900) / 700, 0.18, 0.5);
-      const c = new THREE.Color();
-      for (let v = 0; v < pos.count; v++) {
-        const vx = pos.getX(v);
-        const vy = pos.getY(v);
-        const vz = pos.getZ(v);
-        const t = clamp((vy + height / 2) / height, 0, 1);
-        const wobble = 1 + 0.22 * Math.sin(Math.atan2(vz, vx) * 3 + i * 1.7)
-          * (1 - t);
-        pos.setX(v, vx * wobble);
-        pos.setZ(v, vz * wobble);
-        const snowLine = 0.6 + 0.07 * Math.sin(Math.atan2(vz, vx) * 4 + i);
-        if (t > snowLine) c.copy(snow);
-        else if (t > 0.34) c.copy(rock).lerp(forest, 1 - (t - 0.34) / 0.3);
-        else c.copy(forest);
-        c.lerp(haze, hazeMix);
-        colors[v * 3] = c.r;
-        colors[v * 3 + 1] = c.g;
-        colors[v * 3 + 2] = c.b;
+    const segments = 180;
+    const rows = 6;
+    const bands = [
+      { radius: 830, height: 148, haze: 0.30, snowline: 2 },
+      { radius: 1020, height: 238, haze: 0.46, snowline: 0.88 },
+      { radius: 1260, height: 336, haze: 0.60, snowline: 0.76 }
+    ];
+    const forestLow = new THREE.Color(0x39543f);
+    const forestHigh = new THREE.Color(0x5d7a5c);
+    const rock = new THREE.Color(0x6e6a60);
+    const rockDark = new THREE.Color(0x4e4c46);
+    const snow = new THREE.Color(0xe9f0f4);
+    const haze = new THREE.Color(0x9fb8c6);
+    const noise1 = (x: number, seed: number): number => {
+      const v = Math.sin(x * 127.1 + seed * 311.7) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    const smoothNoise = (x: number, seed: number): number => {
+      const i = Math.floor(x);
+      const f = x - i;
+      const u = f * f * (3 - 2 * f);
+      return lerp(noise1(i, seed), noise1(i + 1, seed), u);
+    };
+    const fbm = (x: number, seed: number): number =>
+      smoothNoise(x, seed) * 0.55 +
+      smoothNoise(x * 2.3, seed + 7) * 0.30 +
+      smoothNoise(x * 5.1, seed + 13) * 0.15;
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const color = new THREE.Color();
+    let snowPeaks = 0;
+    bands.forEach((band, bandIndex) => {
+      const seed = 3.1 + bandIndex * 7.7;
+      const crestHeights: number[] = [];
+      for (let i = 0; i <= segments; i++) {
+        const t = i / segments;
+        const crest = band.height *
+          (0.46 + fbm(t * 14 + seed, seed) * 0.72);
+        crestHeights.push(crest);
       }
-      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-      geo.computeVertexNormals();
-      batch.add(geo, composeMatrix(x, height / 2 - 26, z, this.rng() * 3),
-        C.white);
-      this.count("snowPeaks");
-    }
-    const mesh = new THREE.Mesh(batch.build(), this.materials.backdrop);
-    mesh.name = "japanSnowPeaks";
+      if (band.snowline < 1) {
+        for (let i = 1; i < segments; i++) {
+          if (crestHeights[i] > band.height * 0.92 &&
+            crestHeights[i] >= crestHeights[i - 1] &&
+            crestHeights[i] >= crestHeights[i + 1]) snowPeaks++;
+        }
+      }
+      const baseVertex = positions.length / 3;
+      for (let row = 0; row <= rows; row++) {
+        const t = row / rows;
+        for (let i = 0; i <= segments; i++) {
+          const a = (i / segments) * Math.PI * 2;
+          const along = (i / segments) * 14 + seed;
+          const spur = fbm(along * 1.7, seed + 21) - 0.5;
+          const gully = fbm(along * 3.4, seed + 33);
+          const radius = band.radius + (1 - t) * 110 - t * 46 +
+            spur * (1 - t) * 130 + (gully - 0.5) * 34;
+          const y = -22 + crestHeights[i] * Math.pow(t, 1.28) +
+            (fbm(along * 4.2 + row, seed + 47) - 0.5) * 14 * t * (1 - t);
+          positions.push(
+            centreX + Math.cos(a) * radius, y,
+            centreZ + Math.sin(a) * radius);
+          uvs.push(i / segments * 24, t * 3);
+          // Forest register with grove patching, rock strata bands on
+          // the upper slope, patchy snow above the snowline.
+          const grove = fbm(along * 2.6, seed + 59);
+          color.copy(forestLow).lerp(forestHigh,
+            clamp(t * 0.75 + grove * 0.45, 0, 1));
+          const strata = 0.5 + 0.5 * Math.sin(
+            y * 0.085 + gully * 5.2 + bandIndex * 1.7);
+          const rockMix = clamp((t - 0.42) / 0.4, 0, 1) *
+            (0.35 + strata * 0.5) * (0.55 + gully * 0.6);
+          color.lerp(strata > 0.55 ? rock : rockDark, clamp(rockMix, 0, 0.88));
+          const snowLine = band.snowline +
+            (fbm(along * 3.1, seed + 71) - 0.5) * 0.16;
+          if (t > snowLine) {
+            const patch = clamp((t - snowLine) / 0.14, 0, 1) *
+              (0.55 + gully * 0.55);
+            color.lerp(snow, clamp(patch, 0, 0.96));
+          }
+          // Gully shade so spurs model instead of washing flat.
+          const shade = 0.82 + gully * 0.34;
+          color.multiplyScalar(shade);
+          color.lerp(haze, band.haze * (0.72 + t * 0.28));
+          colors.push(color.r, color.g, color.b);
+        }
+      }
+      const rowLength = segments + 1;
+      for (let row = 0; row < rows; row++) {
+        for (let i = 0; i < segments; i++) {
+          const a = baseVertex + row * rowLength + i;
+          const b = a + 1;
+          const c = a + rowLength;
+          const d = c + 1;
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position",
+      new THREE.BufferAttribute(new Float32Array(positions), 3));
+    geometry.setAttribute("color",
+      new THREE.BufferAttribute(new Float32Array(colors), 3));
+    geometry.setAttribute("uv",
+      new THREE.BufferAttribute(new Float32Array(uvs), 2));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    this.materials.backdrop.side = THREE.DoubleSide;
+    const mesh = new THREE.Mesh(geometry, this.materials.backdrop);
+    mesh.name = "japanRidgeBackdrop";
     mesh.frustumCulled = false;
     this.backdropGroup.add(mesh);
+    this.count("snowPeaks", Math.max(1, snowPeaks));
+    this.count("ridgeBands", bands.length);
   }
-
   private finalizeSectors(): void {
     const cedarGeo = this.cedarGeometry();
+    const accentGeo = this.accentGeometry();
+    const leafMaterial = this.treeLeafMaterial();
     const batchMaterials: Record<BatchName, THREE.Material> = {
       solid: this.materials.solid,
       glass: this.materials.glass,
@@ -1507,31 +1844,61 @@ export class JapanWorld implements JapanWorldHandle {
           });
         }
       }
-      if (sector.cedarMatrices.length > 0) {
-        const instanced = new THREE.InstancedMesh(
-          cedarGeo, this.materials.solid, sector.cedarMatrices.length);
-        sector.cedarMatrices.forEach((matrix, i) => {
-          instanced.setMatrixAt(i, matrix);
-          instanced.setColorAt(i, sector.cedarTints[i]);
-        });
-        instanced.instanceMatrix.needsUpdate = true;
-        if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true;
-        instanced.name = `japanSector${sector.index}-cedar`;
-        instanced.castShadow = false;
-        instanced.receiveShadow = true;
-        instanced.frustumCulled = true;
-        instanced.computeBoundingSphere();
-        sector.group.add(instanced);
-        sector.shadowMeshes.push(instanced);
-        if (instanced.boundingSphere) {
-          const indexCount = cedarGeo.index ? cedarGeo.index.count : 0;
-          this.cullMeshes.push({
-            mesh: instanced,
-            center: instanced.boundingSphere.center.clone(),
-            radius: instanced.boundingSphere.radius,
-            triangles: indexCount / 3 * sector.cedarMatrices.length,
-            shadow: true
+      // Instanced trees: bark and leaf cluster parts share matrices
+      // and tints. Leaf parts receive shade but never cast; authored
+      // and branch crowns already carry the shadow pass in these
+      // corridors, and alpha card shadows double submission.
+      const treeSets: Array<{
+        label: string;
+        geo: { bark: THREE.BufferGeometry; leaf: THREE.BufferGeometry };
+        matrices: THREE.Matrix4[];
+        tints: THREE.Color[];
+      }> = [
+        { label: "cedar", geo: cedarGeo,
+          matrices: sector.cedarMatrices, tints: sector.cedarTints },
+        { label: "accentTree", geo: accentGeo,
+          matrices: sector.accentMatrices, tints: sector.accentTints }
+      ];
+      for (const set of treeSets) {
+        if (set.matrices.length === 0) continue;
+        const parts: Array<{
+          part: string; geo: THREE.BufferGeometry;
+          material: THREE.Material; shadow: boolean;
+        }> = [
+          { part: "bark", geo: set.geo.bark,
+            material: this.materials.solid, shadow: true },
+          { part: "leaf", geo: set.geo.leaf,
+            material: leafMaterial, shadow: false }
+        ];
+        for (const part of parts) {
+          const instanced = new THREE.InstancedMesh(
+            part.geo, part.material, set.matrices.length);
+          set.matrices.forEach((matrix, i) => {
+            instanced.setMatrixAt(i, matrix);
+            instanced.setColorAt(i, set.tints[i]);
           });
+          instanced.instanceMatrix.needsUpdate = true;
+          if (instanced.instanceColor) {
+            instanced.instanceColor.needsUpdate = true;
+          }
+          instanced.name =
+            `japanSector${sector.index}-${set.label}-${part.part}`;
+          instanced.castShadow = false;
+          instanced.receiveShadow = true;
+          instanced.frustumCulled = true;
+          instanced.computeBoundingSphere();
+          sector.group.add(instanced);
+          if (part.shadow) sector.shadowMeshes.push(instanced);
+          if (instanced.boundingSphere) {
+            const indexCount = part.geo.index ? part.geo.index.count : 0;
+            this.cullMeshes.push({
+              mesh: instanced,
+              center: instanced.boundingSphere.center.clone(),
+              radius: instanced.boundingSphere.radius + 6,
+              triangles: indexCount / 3 * set.matrices.length,
+              shadow: part.shadow
+            });
+          }
         }
       }
       if (sector.wirePositions.length > 0) {
@@ -1550,8 +1917,14 @@ export class JapanWorld implements JapanWorldHandle {
       sector.group.traverse((child) => {
         const mesh = child as THREE.Mesh;
         if (!mesh.geometry) return;
+        const instanced = child as THREE.InstancedMesh;
+        if (instanced.isInstancedMesh && !instanced.boundingSphere) {
+          instanced.computeBoundingSphere();
+        }
         if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-        const childSphere = mesh.geometry.boundingSphere;
+        const childSphere = instanced.isInstancedMesh
+          ? instanced.boundingSphere
+          : mesh.geometry.boundingSphere;
         if (!childSphere) return;
         if (first) {
           sphere.copy(childSphere);
@@ -1651,6 +2024,8 @@ export class JapanWorld implements JapanWorldHandle {
       if (mesh.geometry) mesh.geometry.dispose();
     });
     this.materials.dispose();
+    this.leafMaterial?.dispose();
+    this.ownedLeafTexture?.dispose();
     if (this.group.parent) this.group.parent.remove(this.group);
   }
 }

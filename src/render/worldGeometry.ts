@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { sampleRoadHeight } from "../sim/surfaceHeight.js";
 import type { AtlasRect } from "./textures.js";
 
 // Shared procedural geometry for the Karang Selatan world: a vertex colored
@@ -75,6 +76,160 @@ export function composeMatrix(
   _pos.set(x, y, z);
   _scale.set(scale, scaleY ?? scale, scale);
   return new THREE.Matrix4().compose(_pos, _quat, _scale);
+}
+
+// ---------------------------------------------------------------------------
+// Road surface conforming decals. A flat quad placed at the centre height
+// with yaw only is a wedge on this circuit: grade reaches 0.235 and bank
+// 0.085, so an 8.2 m marking segment floats almost a metre at one end and
+// buries the other, and the visible intersection with the asphalt reads as
+// a huge tilted triangle. Every road paint, patch, crack and puddle vertex
+// therefore samples the spline at its own station and reads its height
+// from sampleRoadHeight, the same formula physics and the ribbon use, so
+// pitch, roll, crown, ruts and hairpin curvature are followed exactly.
+// ---------------------------------------------------------------------------
+
+/** Structural subset of TrackSample the road decal helpers need. */
+export interface RoadFrameSample {
+  x: number;
+  y: number;
+  z: number;
+  tx: number;
+  tz: number;
+  nx: number;
+  nz: number;
+  bank: number;
+  slope?: number;
+}
+
+/** World point on the road surface at a station sample and lateral offset. */
+export function roadSurfacePoint(
+  sample: RoadFrameSample, offset: number, lift = 0
+): THREE.Vector3 {
+  return new THREE.Vector3(
+    sample.x + sample.nx * offset,
+    sampleRoadHeight(sample, offset) + lift,
+    sample.z + sample.nz * offset
+  );
+}
+
+/**
+ * Matrix whose local X runs along the road tangent pitched by the grade,
+ * local Z across the road rolled by the bank, and local Y along the road
+ * surface normal. For boxes that must sit on the surface (curb blocks, red
+ * braking strips) instead of hovering level over a slope.
+ */
+export function roadFrameMatrix(
+  sample: RoadFrameSample, offset: number, lift = 0, slopeOverride?: number
+): THREE.Matrix4 {
+  const slope = slopeOverride ?? sample.slope ?? 0;
+  const tangent = new THREE.Vector3(sample.tx, slope, sample.tz).normalize();
+  const lateralApprox = new THREE.Vector3(sample.nx, -sample.bank, sample.nz);
+  const up = new THREE.Vector3().crossVectors(lateralApprox, tangent).normalize();
+  const lateral = new THREE.Vector3().crossVectors(tangent, up).normalize();
+  const matrix = new THREE.Matrix4().makeBasis(tangent, up, lateral);
+  matrix.setPosition(roadSurfacePoint(sample, offset, lift));
+  return matrix;
+}
+
+export interface RoadQuadOptions {
+  /** Rotation inside the road plane, radians. */
+  yaw?: number;
+  /** Atlas cell the quad UVs map into. */
+  uvRect?: AtlasRect;
+  /** UV multiplier when no atlas cell is given, for tiled textures. */
+  uvScale?: [number, number];
+}
+
+/**
+ * Ground hugging quad centred at a station and lateral offset, subdivided
+ * roughly every 1.1 m so the interior follows crests and hairpins instead
+ * of chord cutting across them. Length runs along the road, width across.
+ */
+export function segmentedRoadQuadGeo(
+  sampleAt: (distance: number) => RoadFrameSample,
+  station: number,
+  offset: number,
+  length: number,
+  width: number,
+  lift: number,
+  options: RoadQuadOptions = {}
+): THREE.BufferGeometry {
+  const yaw = options.yaw ?? 0;
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  const alongSegs = Math.max(1, Math.min(24, Math.ceil(length / 1.1)));
+  const acrossSegs = Math.max(1, Math.min(16, Math.ceil(width / 1.1)));
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= alongSegs; i++) {
+    const a = (i / alongSegs - 0.5) * length;
+    for (let j = 0; j <= acrossSegs; j++) {
+      const b = (j / acrossSegs - 0.5) * width;
+      const ds = a * cos - b * sin;
+      const doff = a * sin + b * cos;
+      const sample = sampleAt(station + ds);
+      const point = roadSurfacePoint(sample, offset + doff, lift);
+      positions.push(point.x, point.y, point.z);
+      let u = i / alongSegs;
+      let v = 1 - j / acrossSegs;
+      if (options.uvRect) {
+        u = options.uvRect.u0 + u * (options.uvRect.u1 - options.uvRect.u0);
+        v = options.uvRect.v0 + v * (options.uvRect.v1 - options.uvRect.v0);
+      } else if (options.uvScale) {
+        u *= options.uvScale[0];
+        v *= options.uvScale[1];
+      }
+      uvs.push(u, v);
+    }
+  }
+  const stride = acrossSegs + 1;
+  for (let i = 0; i < alongSegs; i++) {
+    for (let j = 0; j < acrossSegs; j++) {
+      const a = i * stride + j;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      // b across, c along: across cross along faces up.
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uvs), 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Bend a flat local decal geometry onto the road. Local X is metres along
+ * the road from the centre station, local Z metres across from the centre
+ * offset, local Y a height delta over the surface (puddle dish, halo).
+ * Vertex colors, including RGBA feather alpha, pass through untouched.
+ */
+export function conformRoadDecalGeo(
+  geo: THREE.BufferGeometry,
+  sampleAt: (distance: number) => RoadFrameSample,
+  station: number,
+  offset: number,
+  lift: number
+): THREE.BufferGeometry {
+  const out = geo.clone();
+  const pos = out.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const ds = pos.getX(i);
+    const doff = pos.getZ(i);
+    const dy = pos.getY(i);
+    const sample = sampleAt(station + ds);
+    const point = roadSurfacePoint(sample, offset + doff, lift + dy);
+    pos.setXYZ(i, point.x, point.y, point.z);
+  }
+  pos.needsUpdate = true;
+  out.computeVertexNormals();
+  out.computeBoundingSphere();
+  return out;
 }
 
 function ensureColor(geo: THREE.BufferGeometry, color: THREE.Color): void {
@@ -205,7 +360,17 @@ export class GeoBatch {
     const positions = new Float32Array(vertexCount * 3);
     const normals = new Float32Array(vertexCount * 3);
     const uvs = new Float32Array(vertexCount * 2);
-    const colors = new Float32Array(vertexCount * 3);
+    // RGBA parts (puddle feather alpha) keep their alpha channel. The
+    // old merge always wrote RGB and linear copied count * 3 floats out
+    // of an RGBA stream, rotating the channels every vertex: alpha 0.82
+    // landed in red, near black halo values landed in green and blue,
+    // and every puddle rendered as a saturated rainbow fan with a hard
+    // opaque rim. Batches with any RGBA part now merge as RGBA, RGB
+    // parts filling alpha 1, so three enables vertex alpha for them.
+    const colorComponents = this.parts.some(
+      (part) => (part.attributes.color as THREE.BufferAttribute).itemSize === 4
+    ) ? 4 : 3;
+    const colors = new Float32Array(vertexCount * colorComponents);
     const indices = new Uint32Array(indexCount);
     let vertexBase = 0;
     let indexBase = 0;
@@ -225,14 +390,22 @@ export class GeoBatch {
           target.set(source.subarray(0, count * itemSize), vertexBase * itemSize);
           return;
         }
-        for (let i = 0; i < count * itemSize; i++) {
-          target[vertexBase * itemSize + i] = source[i] * scale;
+        // Stride aware: never linear copy across a component mismatch,
+        // that shifts every following vertex into the wrong channels.
+        // Missing trailing components fill with 1 (opaque alpha).
+        const shared = Math.min(itemSize, attribute.itemSize);
+        for (let v = 0; v < count; v++) {
+          for (let c = 0; c < itemSize; c++) {
+            target[(vertexBase + v) * itemSize + c] = c < shared
+              ? source[v * attribute.itemSize + c] * scale
+              : 1;
+          }
         }
       };
       copy(positions, part.attributes.position as THREE.BufferAttribute, 3);
       copy(normals, part.attributes.normal as THREE.BufferAttribute, 3);
       copy(uvs, part.attributes.uv as THREE.BufferAttribute, 2);
-      copy(colors, part.attributes.color as THREE.BufferAttribute, 3);
+      copy(colors, part.attributes.color as THREE.BufferAttribute, colorComponents);
       if (part.index) {
         const source = part.index.array as ArrayLike<number>;
         for (let i = 0; i < part.index.count; i++) {
@@ -253,7 +426,7 @@ export class GeoBatch {
     merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
     merged.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-    merged.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    merged.setAttribute("color", new THREE.BufferAttribute(colors, colorComponents));
     merged.setIndex(new THREE.BufferAttribute(indices, 1));
     merged.computeBoundingSphere();
     return merged;

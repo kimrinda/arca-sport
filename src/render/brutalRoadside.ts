@@ -4,6 +4,7 @@ import {
   TRACK_LENGTH,
   TRACK_SAMPLES,
   mountainPassCliffSide,
+  sampleAtDistance,
   type TrackSample
 } from "../sim/track.js";
 import { inRoadReliefCorridor } from "./roadRelief.js";
@@ -1647,26 +1648,55 @@ export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
     const sin = Math.sin(yawJitter);
     // Corners pull toward the center by a hashed amount, so the quad
     // silhouette is an irregular worn shape, never a clean rectangle.
+    // Every grid vertex samples the spline at its own station and
+    // reads roadHeightAt there: the old centre sample plus slope
+    // extrapolation floated paint segments on crests and hairpins,
+    // where grade and heading both change inside one 5.4 m quad.
     const cornerSeed = Math.abs(sample.s * 0.37 + offset * 13.1 + width * 7.7);
-    const corner = (dw: number, da: number): Vec3 => {
-      const pull = 0.78 + hash2(
-        cornerSeed + Math.sign(dw) * 3.3, Math.sign(da) * 5.9) * 0.22;
-      dw *= pull;
-      da *= 0.82 + hash2(
-        cornerSeed - Math.sign(dw) * 1.7, Math.sign(da) * 9.4) * 0.18;
-      const localOffset = offset + dw * cos - da * sin;
-      const localAlong = along + dw * sin + da * cos;
-      const x = sample.x + sample.nx * localOffset + sample.tx * localAlong;
-      const z = sample.z + sample.nz * localOffset + sample.tz * localAlong;
-      const y = options.roadHeightAt(sample, clamp(localOffset, -7.6, 7.6))
-        + sample.slope * localAlong + lift;
+    const point = (dw: number, da: number): Vec3 => {
+      const edgeW = width > 0 ? Math.abs(dw) / (width / 2) : 0;
+      const edgeA = length > 0 ? Math.abs(da) / (length / 2) : 0;
+      const pullW = 1 - edgeW * (1 - (0.78 + hash2(
+        cornerSeed + Math.sign(dw) * 3.3, Math.sign(da) * 5.9) * 0.22));
+      const pullA = 1 - edgeA * (1 - (0.82 + hash2(
+        cornerSeed - Math.sign(dw) * 1.7, Math.sign(da) * 9.4) * 0.18));
+      const w = dw * pullW;
+      const a = da * pullA;
+      const localOffset = offset + w * cos - a * sin;
+      const localAlong = along + w * sin + a * cos;
+      const station = sampleAtDistance(sample.s + localAlong);
+      const x = station.x + station.nx * localOffset;
+      const z = station.z + station.nz * localOffset;
+      const y = options.roadHeightAt(station, clamp(localOffset, -7.6, 7.6))
+        + lift;
       return [x, y, z];
     };
-    chunk.wear.quad(
-      corner(-width / 2, -length / 2), corner(width / 2, -length / 2),
-      corner(width / 2, length / 2), corner(-width / 2, length / 2),
-      color, ATLAS[cell]
-    );
+    const alongSegs = Math.max(1, Math.min(8, Math.ceil(length / 1.1)));
+    const acrossSegs = Math.max(1, Math.min(6, Math.ceil(width / 1.1)));
+    const uv = ATLAS[cell];
+    const ids: number[][] = [];
+    for (let i = 0; i <= alongSegs; i++) {
+      ids.push([]);
+      const da = (i / alongSegs - 0.5) * length;
+      for (let j = 0; j <= acrossSegs; j++) {
+        const dw = (j / acrossSegs - 0.5) * width;
+        ids[i].push(chunk.wear.vertex(
+          point(dw, da), color,
+          uv[0] + (j / acrossSegs) * (uv[2] - uv[0]),
+          uv[1] + (i / alongSegs) * (uv[3] - uv[1])
+        ));
+      }
+    }
+    for (let i = 0; i < alongSegs; i++) {
+      for (let j = 0; j < acrossSegs; j++) {
+        const a = ids[i][j];
+        const b = ids[i][j + 1];
+        const c = ids[i + 1][j];
+        const d = ids[i + 1][j + 1];
+        // b across, c along: across cross along faces up.
+        chunk.wear.indices.push(a, b, c, b, d, c);
+      }
+    }
     stats.wearDecals++;
   };
 

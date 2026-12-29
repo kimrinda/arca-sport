@@ -1,6 +1,6 @@
 # Technique notes
 
-How Arca Sport 0.17.0 Desktop Alpha is built, and which general techniques
+How Arca Sport 0.18.0 Desktop Alpha is built, and which general techniques
 it uses. Code, car and circuit designs, authored models, signs, and audio
 synthesis are original to this project. Photographic surface textures and
 the sky HDRI are CC0 1.0, recorded per file in
@@ -10,12 +10,12 @@ layout, or brand identity is used.
 ## Scope discipline
 
 One circuit, one sun direction, one lighting condition, four cars, desktop
-browser first. Version 0.17.0 spends the asset budget on the Japan
+browser first. Version 0.18.0 spends the asset budget on the Japan
 valley identity, authored cars, and photographic ground in the
 village, cedar pass, spawn, and hairpin sectors instead of spreading
 a thin upgrade over the whole circuit. Cost is moved into offline
 authoring, precomputation, instancing, and batching. The production
-dist is 27,993,645 bytes, streamed progressively over fallbacks.
+dist is 24,063,514 bytes, streamed progressively over fallbacks.
 Every shipped asset lives under `public/assets/jp-v1/`.
 
 ## Spline as source of truth
@@ -82,11 +82,13 @@ by house with no new material or draw.
 
 ## Cars
 
-The Kaze GT is the authored hero model: resurface body sections with door
-valley and haunch curvature, layered intake and splitter, projector
-headlights, dark grille, quad ring taillights, diffuser, quad exhausts,
-wing, mirrors, glass seals, and a cockpit with dash, cluster, screen,
-door cards, and mirrors. Level of detail 0 is about 214k triangles.
+The Kaze GT is an original authored GT coupe built to researched
+public class proportions: 2.78 m wheelbase, 1.60 m track, short raked
+greenhouse, boxy haunches, layered intake and splitter, projector
+headlights, quad round tail lamps, diffuser, quad exhausts, pedestal
+wing, mirrors, glass seals, and a contract cockpit. Level of detail 0
+is 55,184 triangles and 546,024 bytes. No badges, copied outlines, or
+manufacturer trade dress are used.
 Sakura RZ, Toro V12, and Mistral W16 are sculpted authored GLBs at
 51,244, 51,084, and 53,372 LOD0 triangles with clearcoat paint,
 glass, carbon aero, forged rims, drilled rotors, calipers, lamps,
@@ -144,11 +146,10 @@ vegetation and grass density, draw distance, reflection tier, post tier,
 particles, alpha to coverage, and anisotropy together. Touch devices
 start on Low.
 
-The 0.17.0 audit followup deletes suppressed identity assets and
-consolidates the pack under jp-v1. Dist is 27,993,645 bytes, first
-load critical cold transfer is 6,431,712 bytes, transfer to ready
-floor is 8,801,896 bytes, deferred stream is 12,944,412 bytes, and
-texture residency ceiling is 143,601,806 bytes. Headless proxy draw
+The 0.18.0 anomaly purge keeps the jp-v1 pack. Dist is 24,063,514
+bytes, first load critical cold transfer is 4,599,129 bytes, transfer
+to ready floor is 6,969,313 bytes, deferred stream is 12,944,412
+bytes, and texture residency ceiling is 138,096,785 bytes. Headless proxy draw
 and cedar pass triangle targets are still missed, so runtime draw,
 submit, startup, GPU percentage, and frame rate are not claimed.
 These are budget measurements, not device frame rate claims. Startup
@@ -162,9 +163,9 @@ Normal maps stay WebP where ETC1S banding would show.
 
 ## Asset pipeline
 
-- `tools/blender/kaze_gt.py` and `vegetation_kit.py` author the GLB
-  kits. `tools/generate_car_glbs.py` authors Sakura RZ, Toro V12, and
-  Mistral W16 and quantizes the Kaze GT hero set. Blender scene files are working files and are not
+- `tools/blender/vegetation_kit.py` authors the vegetation GLB kit.
+  `tools/generate_car_glbs.py` authors all four contract cars,
+  including the researched proportion Kaze GT in `models/`. Blender scene files are working files and are not
   shipped; the scripts regenerate the models.
 - `tools/generate_desktop_textures.py` derives the desktop photographic
   composites from CC0 sources. `tools/generate_nature_textures.py`

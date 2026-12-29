@@ -656,9 +656,10 @@ const ATLAS = {
   tireMark: [0.5, 0, 1, 0.5]
 } as const;
 
-// One ground hugging quad on the relief surface. Corners sample the
-// profile height individually so decals bend over crown and ruts
-// instead of floating as flat cards.
+// One ground hugging quad on the relief surface, subdivided roughly
+// every 1.4 m with every vertex sampling its own station. Four corners
+// alone chord cut crests and hairpins: a 17 m tire mark quad floated
+// at the middle or buried its ends even with sampled corners.
 function groundQuad(
   builder: RoadReliefBuilder, accum: GeoAccum,
   s: number, offset: number, length: number, width: number,
@@ -667,21 +668,28 @@ function groundQuad(
 ): void {
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
-  const corners: Array<[number, number, number, number]> = [
-    [-length / 2, -width / 2, uvRect[0], uvRect[1]],
-    [-length / 2, width / 2, uvRect[0], uvRect[3]],
-    [length / 2, -width / 2, uvRect[2], uvRect[1]],
-    [length / 2, width / 2, uvRect[2], uvRect[3]]
-  ];
-  const ids: number[] = [];
-  for (const [along, across, u, v] of corners) {
-    const ds = along * cos - across * sin;
-    const doff = along * sin + across * cos;
-    const frame = builder.frameAt(s + ds);
-    const p = builder.point(frame, offset + doff, 1, lift);
-    ids.push(accum.vertex(p, u, v, color));
+  const alongSegs = Math.max(1, Math.min(16, Math.ceil(length / 1.4)));
+  const acrossSegs = Math.max(1, Math.min(10, Math.ceil(width / 1.4)));
+  const ids: number[][] = [];
+  for (let i = 0; i <= alongSegs; i++) {
+    ids.push([]);
+    const along = (i / alongSegs - 0.5) * length;
+    for (let j = 0; j <= acrossSegs; j++) {
+      const across = (j / acrossSegs - 0.5) * width;
+      const ds = along * cos - across * sin;
+      const doff = along * sin + across * cos;
+      const frame = builder.frameAt(s + ds);
+      const p = builder.point(frame, offset + doff, 1, lift);
+      const u = uvRect[0] + (i / alongSegs) * (uvRect[2] - uvRect[0]);
+      const v = uvRect[1] + (j / acrossSegs) * (uvRect[3] - uvRect[1]);
+      ids[i].push(accum.vertex(p, u, v, color));
+    }
   }
-  accum.quad(ids[0], ids[1], ids[2], ids[3]);
+  for (let i = 0; i < alongSegs; i++) {
+    for (let j = 0; j < acrossSegs; j++) {
+      accum.quad(ids[i][j], ids[i][j + 1], ids[i + 1][j], ids[i + 1][j + 1]);
+    }
+  }
 }
 
 // Irregular ground blob: a wobbled rim ring around a center vertex,
@@ -709,24 +717,33 @@ function groundBlob(
   const vHalf = (uvRect[3] - uvRect[1]) / 2;
   const centerId = accum.vertex(place(0, 0), uMid, vMid, color);
   const segments = 12;
-  const rim: number[] = [];
-  for (let k = 0; k < segments; k++) {
-    const angle = (k / segments) * Math.PI * 2;
-    const wobble = 0.68 + fbm(
-      Math.cos(angle) * 1.9 + seed * 7.3,
-      Math.sin(angle) * 1.9 - seed * 3.1
-    ) * 0.55;
-    const along = Math.cos(angle) * length * 0.5 * wobble;
-    const across = Math.sin(angle) * width * 0.5 * wobble;
-    rim.push(accum.vertex(
-      place(along, across),
-      uMid + Math.cos(angle) * uHalf * 0.92,
-      vMid + Math.sin(angle) * vHalf * 0.92,
-      [color[0], color[1], color[2], 0]
-    ));
+  // Mid ring at half radius: a centre to rim fan chord cuts a crest
+  // or bank change across a 6 m patch, the mid vertices sample the
+  // surface halfway out and carry half the alpha feather.
+  const rings: number[][] = [];
+  for (const ringF of [0.52, 1]) {
+    const ring: number[] = [];
+    for (let k = 0; k < segments; k++) {
+      const angle = (k / segments) * Math.PI * 2;
+      const wobble = 0.68 + fbm(
+        Math.cos(angle) * 1.9 + seed * 7.3,
+        Math.sin(angle) * 1.9 - seed * 3.1
+      ) * 0.55;
+      const along = Math.cos(angle) * length * 0.5 * wobble * ringF;
+      const across = Math.sin(angle) * width * 0.5 * wobble * ringF;
+      ring.push(accum.vertex(
+        place(along, across),
+        uMid + Math.cos(angle) * uHalf * 0.92 * ringF,
+        vMid + Math.sin(angle) * vHalf * 0.92 * ringF,
+        [color[0], color[1], color[2], color[3] * (1 - ringF)]
+      ));
+    }
+    rings.push(ring);
   }
   for (let k = 0; k < segments; k++) {
-    accum.tri(centerId, rim[(k + 1) % segments], rim[k]);
+    const next = (k + 1) % segments;
+    accum.tri(centerId, rings[0][next], rings[0][k]);
+    accum.quad(rings[0][k], rings[0][next], rings[1][k], rings[1][next]);
   }
 }
 

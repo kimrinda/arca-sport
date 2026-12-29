@@ -185,6 +185,10 @@ function mulberry(seed: number): () => number {
 const clamp = (v: number, min: number, max: number): number =>
   Math.max(min, Math.min(max, v));
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+const smoothstep = (a: number, b: number, v: number): number => {
+  const t = clamp((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
 type V3 = [number, number, number];
 const vadd = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -1368,6 +1372,70 @@ export function createBranchVegetation(
   const sampleAt = options.sampleAt ??
     ((fraction: number) => sampleAtDistance(fraction * trackLength));
   const heightAt = options.heightAt;
+  // Grounding on the gate terrain overlay surface in the coffee
+  // corridor, mirroring brutalVegetation groundY: terrace profile on
+  // the right wall, forest skin profile on the left. Raw terrainHeight
+  // behind the overlay floated branch trunks over benches and buried
+  // them in risers.
+  const TERRACE_PROFILE: Array<[number, number]> = [
+    [10.0, -0.012], [11.7, 0.028], [12.5, 0.06], [13.7, 0.125],
+    [15.3, 0.165], [16.0, 0.185], [17.4, 0.24], [19.2, 0.285],
+    [19.9, 0.305], [21.5, 0.355], [23.4, 0.395], [24.1, 0.415],
+    [25.8, 0.465], [27.7, 0.51], [28.4, 0.53], [30.0, 0.58],
+    [31.9, 0.62], [33.7, 0.68], [36.8, 0.74]
+  ];
+  const FOREST_PROFILE: Array<[number, number]> = [
+    [9.8, -0.35], [12.5, 0.05], [16, 0.65], [21, 1.5], [27, 2.7],
+    [35, 4.5], [46, 7.1], [60, 10.6], [79, 15.2]
+  ];
+  const profileAt = (
+    profile: Array<[number, number]>, d: number
+  ): number => {
+    if (d <= profile[0][0]) return profile[0][1];
+    for (let i = 0; i < profile.length - 1; i++) {
+      const [d0, v0] = profile[i];
+      const [d1, v1] = profile[i + 1];
+      if (d <= d1) return lerp(v0, v1, smoothstep(d0, d1, d));
+    }
+    return profile[profile.length - 1][1];
+  };
+  const groundedY = (
+    sector: "coffee" | "garage", fraction: number,
+    sample: TrackSample, lateral: number, x: number, z: number
+  ): number => {
+    if (!heightAt) return sample.y - 0.25;
+    const base = heightAt(x, z);
+    if (sector !== "coffee") return base;
+    const fade = smoothstep(0.368, 0.384, fraction) *
+      smoothstep(0.487, 0.473, fraction);
+    if (fade <= 0.01) return base;
+    const d = Math.abs(lateral);
+    if (lateral > 9.8 && lateral < 37) {
+      const probeX = sample.x + sample.nx * 38;
+      const probeZ = sample.z + sample.nz * 38;
+      const topRel = clamp(heightAt(probeX, probeZ) - sample.y, 0, 17);
+      const scale = fade * smoothstep(5, 11, topRel);
+      if (scale <= 0.01) return base;
+      const profileY = sample.y - 0.3 + profileAt(TERRACE_PROFILE, d) * topRel;
+      let y = lerp(base + 0.09, profileY, scale);
+      if (d <= 12.5) y = Math.max(y, base - 0.09);
+      return y;
+    }
+    if (lateral < -9.8 && lateral > -60) {
+      let rel = profileAt(FOREST_PROFILE, d);
+      const pads: Array<[number, number]> = [
+        [0.398, 1.0], [0.445, 1.1], [0.464, 1.7]
+      ];
+      for (const [padFraction, padRel] of pads) {
+        const along = (fraction - padFraction) * trackLength;
+        const w = Math.exp(-((along / 30) ** 2)) *
+          smoothstep(40, 27, d) * smoothstep(9, 14, d);
+        if (w > 0.01) rel = lerp(rel, padRel + (d - 21) * 0.05, w * 0.86);
+      }
+      return Math.max(lerp(base + 0.09, sample.y + rel, fade), base + 0.05);
+    }
+    return base;
+  };
   const sectors = {
     coffee: options.sectors?.coffee ?? true,
     garage: options.sectors?.garage ?? true
@@ -1547,14 +1615,26 @@ export function createBranchVegetation(
         const sample = sampleAt(fraction);
         const x = sample.x + sample.nx * lateral;
         const z = sample.z + sample.nz * lateral;
-        const y = heightAt ? heightAt(x, z) : sample.y - 0.25;
+        const y = groundedY(sector, fraction, sample, lateral, x, z);
         if (y < sample.y - 9 || y > sample.y + 34) continue;
+        // Water and steep faces reject. Slope probes the grounded
+        // surface laterally, so terrace treads pass and risers fail.
+        if (heightAt && y < 1.1) continue;
+        if (heightAt) {
+          const step = 2.4;
+          const yA = groundedY(sector, fraction, sample, lateral + step,
+            x + sample.nx * step, z + sample.nz * step);
+          const yB = groundedY(sector, fraction, sample, lateral - step,
+            x - sample.nx * step, z - sample.nz * step);
+          const maxSlope = spec.scale[1] < 0.6 ? 1.0 : 0.88;
+          if (Math.abs(yA - yB) / (2 * step) > maxSlope) continue;
+        }
         if (accepted.some(([ax, az]) =>
           (ax - x) * (ax - x) + (az - z) * (az - z) < minSpacing * minSpacing)) {
           continue;
         }
         accepted.push([x, z]);
-        const v = 0.82 + rng() * 0.22;
+        const v = 0.84 + rng() * 0.16;
         const dryRoll = rng();
         const dry = dryRoll < 0.08 ? 1 : dryRoll < 0.17 ? -1 : 0;
         placements.push({

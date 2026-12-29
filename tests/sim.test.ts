@@ -251,6 +251,101 @@ test("right steering yaws right and left steering yaws left", () => {
   assert.ok(right.forwardSpeed > 15 && left.forwardSpeed > 15);
 });
 
+test("steering at a standstill turns only the wheels, never the body", () => {
+  // Regression: the front slip angle used to be the steer angle
+  // itself at zero speed, so saturated lateral force yawed the
+  // parked car at about 0.62 rad/s with no throttle, sustained by
+  // the side speed it created. Every car, handbrake on or off,
+  // sawing the wheel left and right must leave yaw and position
+  // untouched while the rack still reaches full lock.
+  for (const spec of CAR_SPECS) {
+    for (const handbrake of [false, true]) {
+      const car = createCarState(spec.id);
+      const yaw0 = car.yaw;
+      const x0 = car.x;
+      const z0 = car.z;
+      let peakYawRate = 0;
+      for (let i = 0; i < 480; i++) {
+        const steer = Math.floor(i / 60) % 2 ? -1 : 1;
+        stepCar(car, { ...idle, steer, handbrake }, 1 / 120, spec.id);
+        peakYawRate = Math.max(peakYawRate, Math.abs(car.yawRate));
+      }
+      assert.ok(Math.abs(car.yaw - yaw0) < 0.001,
+        `${spec.id} handbrake ${handbrake} standstill yaw ${car.yaw - yaw0}`);
+      assert.ok(peakYawRate < 0.001,
+        `${spec.id} handbrake ${handbrake} standstill yaw rate ${peakYawRate}`);
+      assert.ok(Math.hypot(car.x - x0, car.z - z0) < 0.001,
+        `${spec.id} handbrake ${handbrake} standstill moved`);
+      assert.ok(Math.abs(car.steerAngle) > 0.4,
+        `${spec.id} wheels still reach lock ${car.steerAngle}`);
+      assert.equal(car.skid, 0, `${spec.id} standstill skid`);
+    }
+  }
+  // Coasting to a stop at full lock must also stop rotating. The
+  // old model kept yawing at 0.62 rad/s indefinitely from 5 km/h.
+  const coast = createCarState("kaze-gt");
+  coast.vx = Math.cos(coast.yaw) * (5 / 3.6);
+  coast.vz = Math.sin(coast.yaw) * (5 / 3.6);
+  coast.forwardSpeed = 5 / 3.6;
+  const coastYaw0 = coast.yaw;
+  for (let i = 0; i < 360; i++) stepCar(coast, { ...idle, steer: 1 }, 1 / 120, "kaze-gt");
+  assert.ok(Math.abs(coast.yaw - coastYaw0) < 0.1,
+    `coast to stop yaw ${coast.yaw - coastYaw0}`);
+  assert.ok(Math.abs(coast.yawRate) < 0.001, `coast residual yaw rate ${coast.yawRate}`);
+  assert.ok(Math.abs(coast.forwardSpeed) < 0.01, `coast residual speed ${coast.forwardSpeed}`);
+});
+
+test("yaw rate and turn radius follow road speed at low speed", () => {
+  // Pinned speed magnitude, full lock, no throttle: yaw must match
+  // the geometric bicycle radius, wheelbase over tan(lock), at
+  // crawl and town speed instead of spinning tighter than geometry.
+  const spec = getCarSpec("kaze-gt");
+  const radii = new Map<number, number>();
+  for (const kmh of [5, 30]) {
+    const v = kmh / 3.6;
+    const { car, pin } = pinnedSteer("kaze-gt", v);
+    for (let i = 0; i < 180; i++) {
+      pin();
+      stepCar(car, { ...idle, steer: 1 }, 1 / 120, "kaze-gt");
+    }
+    const radius = Math.abs(car.forwardSpeed / car.yawRate);
+    const geometric = spec.wheelbase / Math.tan(maxSteerLock(v, 1, 0, "kaze-gt"));
+    radii.set(kmh, radius);
+    assert.ok(radius > geometric * 0.75 && radius < geometric * 1.25,
+      `${kmh} km/h radius ${radius} geometric ${geometric}`);
+    assert.ok(car.yawRate > 0, `${kmh} km/h yaw sign ${car.yawRate}`);
+  }
+  assert.ok(radii.get(30)! > radii.get(5)!, "lock shrinks with speed, radius grows");
+  // At 100 km/h a moderate steer input is a calm, wide, gripped arc.
+  const fast = pinnedSteer("kaze-gt", 100 / 3.6);
+  for (let i = 0; i < 180; i++) {
+    fast.pin();
+    stepCar(fast.car, { ...idle, steer: 0.35 }, 1 / 120, "kaze-gt");
+  }
+  const fastRadius = Math.abs(fast.car.forwardSpeed / fast.car.yawRate);
+  assert.ok(fastRadius > 45 && fastRadius < 85, `100 km/h radius ${fastRadius}`);
+  assert.ok(Math.abs(fast.car.slipAngle) < 0.05, `100 km/h slip ${fast.car.slipAngle}`);
+});
+
+test("reverse steering yaws opposite to forward steering", () => {
+  // Wheels pointed right while rolling backwards swing the nose
+  // left. The old slip angle kept the forward sign in reverse, so
+  // the car yawed right while reversing right.
+  const forward = pinnedSteer("kaze-gt", 10 / 3.6);
+  const reverse = pinnedSteer("kaze-gt", -10 / 3.6);
+  for (let i = 0; i < 180; i++) {
+    forward.pin();
+    stepCar(forward.car, { ...idle, steer: 1 }, 1 / 120, "kaze-gt");
+    reverse.pin();
+    stepCar(reverse.car, { ...idle, steer: 1 }, 1 / 120, "kaze-gt");
+  }
+  assert.ok(forward.car.yawRate > 0.3, `forward yaw rate ${forward.car.yawRate}`);
+  assert.ok(reverse.car.yawRate < -0.3, `reverse yaw rate ${reverse.car.yawRate}`);
+  const reverseRadius = Math.abs(reverse.car.forwardSpeed / reverse.car.yawRate);
+  assert.ok(reverseRadius > 3.8 && reverseRadius < 6.2,
+    `reverse radius ${reverseRadius}`);
+});
+
 function driftRun(carId: CarId, holdGain: number, holdThrottle: number, seconds: number) {
   const spec = getCarSpec(carId);
   const car = createCarState(carId);
@@ -802,9 +897,9 @@ function pinnedSteer(carId: CarId, speed: number) {
     car.z = start.z;
     car.stationIndex = 0;
     const mag = Math.hypot(car.vx, car.vz);
-    if (mag > 0.01 && speed > 0) {
-      car.vx *= speed / mag;
-      car.vz *= speed / mag;
+    if (mag > 0.01 && speed !== 0) {
+      car.vx *= Math.abs(speed) / mag;
+      car.vz *= Math.abs(speed) / mag;
     }
     if (speed === 0) {
       car.vx = 0;

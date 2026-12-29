@@ -169,18 +169,6 @@ function checkGlb(spec: CarSpec, lod: number): { bytes: number; triangles: numbe
   const path = join(PUBLIC_DIR, spec.modelLods[lod]);
   const bytes = statSync(path).size;
   const gltf = readGlb(path);
-  if (spec.id === "kaze-gt") {
-    // Detailed hero set. LOD0 is 2,302,992 bytes at 207,876
-    // triangles, above the 1.2 MB audit target; compression alone
-    // cannot reach it without simplifying the authored mesh.
-    assert.ok(bytes > 700_000 && bytes < 2_400_000, `${path} size ${bytes}`);
-    const names = gltf.nodes.map((node) => node.name);
-    for (const required of ["Glass", "ExhaustFlameL", "ExhaustFlameR",
-      "WheelFL", "WheelFR", "WheelRL", "WheelRR"]) {
-      assert.ok(names.includes(required), `kaze lod${lod} missing ${required}`);
-    }
-    return { bytes, triangles: worldBounds(gltf).triangles };
-  }
   assert.ok(bytes > 20_000 && bytes < 600_000, `${path} size ${bytes}`);
   assert.equal(gltf.asset.version, "2.0");
   assert.equal(gltf.extras.carId, spec.id);

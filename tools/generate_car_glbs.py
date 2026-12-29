@@ -40,13 +40,33 @@ lamp emissives carry KHR_materials_emissive_strength.
 
 Usage:
   python3 tools/generate_car_glbs.py [--out public/assets/jp-v1/cars]
-  python3 tools/generate_car_glbs.py --kaze-hero public/assets/jp-v1/models
+  python3 tools/generate_car_glbs.py --only kaze-gt \
+      --out public/assets/jp-v1/models
 
-The --kaze-hero mode quantizes the detailed hero Kaze GLBs in place
-(KHR_mesh_quantization int16 positions with per-mesh node scale and
-offset, int8 normals, uint16 UVs, uint8 vertex colours) and re-encodes
-them with meshopt. It is idempotent: already quantized files are
-skipped. Triangle counts and node names never change.
+A default run writes Sakura, Toro and Mistral to --out and the Kaze GT
+to the sibling models directory, matching the paths in src/sim/cars.ts.
+The --only flag regenerates one car into --out. The legacy --kaze-hero
+quantizer is retained for the retired Blender hero files; the shipped
+Kaze is now the contract GLB built here, so quantization is not part of
+its pipeline.
+
+Kaze proportion research (public class data only, no CAD, outline,
+badge, logo or trade dress copied): the R34 class is about
+4.60 x 1.785 x 1.36 m on a 2.665 m wheelbase with 1.48/1.49 m tracks;
+the R35 class is about 4.65 to 4.71 x 1.895 x 1.37 m on a 2.78 m
+wheelbase with 1.59/1.60 m tracks, roughly 0.91 to 0.94 m of front
+overhang and 0.96 to 0.99 m of rear overhang, on 255/40R20 front and
+285/35R20 rear tyres (about 0.71 m diameter). Sources:
+https://jccc.web.fc2.com/japanese/nissan/skyline-gtr-bnr34-199901/index-en.html
+https://www.reception-par-type.ch/en/vehicle/nissan-gt-r-r35-aa14-1nb451
+https://auto-db.com/en/vehicles/47194/nissan-gt-r-r35-facelift-2023-3-8-v6-565hp-awd-dct
+https://fitment.tokyo/en/cars/nissan/gt-r/r35
+The Kaze keeps the sim package (4.71 x 1.90 m, 2.78 m wheelbase,
+1.60 m track, 0.345 m wheel radius) and takes only the general
+language: long hood, boxy flared fenders, narrow greenhouse with a
+thick C-pillar, short deck, quad round tail lamps, a wide lower
+intake under a slim upper slot, pedestal wing, diffuser and quad
+exhaust. Every surface below is drawn from those ratios, not traced.
 """
 
 import argparse
@@ -459,21 +479,28 @@ MATERIALS = {
 
 CARS = [
     dict(
-        id="kaze-gt", length=4.71, width=1.90, height=1.33, wheelbase=2.78,
-        track=1.60, ride=0.115, wheel_r=0.345, wheel_w=0.29,
-        exhaust=(-2.34, 0.35, 0.55), exhaust_tips=2, exhaust_r=0.048,
-        wing="ducktail", intake="front_vent", splitter=0.55, diffuser=5,
-        spokes=5, spoke_pairs=True, dish=0.35, flare=0.0,
-        haunch=(0.012, 0.020), waist=0.010, grille="bars", deck="plain",
-        cabin=(-0.85, 0.78, 1.33, 0.78),
-        rim=(0.10, 0.11, 0.12), caliper=(0.55, 0.05, 0.04),
+        # Research redesign: R35-class package, R34-class boxiness.
+        # Height 1.36 m sits between the two public references; the
+        # greenhouse is narrow (0.76 m half width against a 0.95 m
+        # body half width) so the haunches, not the cabin, carry the
+        # width. Stations pin the rear haunch over the rear axle
+        # (x -1.39 m), a pinched door waist, the front fender peak
+        # over the front axle (x +1.39 m) and a short blunt nose.
+        id="kaze-gt", length=4.71, width=1.90, height=1.36, wheelbase=2.78,
+        track=1.60, ride=0.115, wheel_r=0.345, wheel_w=0.305,
+        exhaust=(-2.34, 0.35, 0.55), exhaust_tips=2, exhaust_r=0.052,
+        wing="gt_pedestal", intake="front_vent", splitter=0.88, diffuser=6,
+        spokes=5, spoke_pairs=True, dish=0.20, flare=0.0,
+        haunch=(0.020, 0.034), waist=0.022, grille="trapezoid", deck="plain",
+        cabin=(-0.92, 0.72, 1.36, 0.76),
+        rim=(0.30, 0.32, 0.35), caliper=(0.55, 0.05, 0.04),
         accent=(0.60, 0.08, 0.10),
         stations=[
-            (-0.500, 0.86, 0.93, 0.86), (-0.460, 0.97, 0.95, 0.88),
-            (-0.340, 1.00, 0.95, 0.89), (-0.180, 0.98, 0.92, 0.86),
-            ( 0.000, 0.95, 0.90, 0.84), ( 0.180, 0.96, 0.88, 0.83),
-            ( 0.320, 0.98, 0.86, 0.81), ( 0.430, 0.95, 0.78, 0.72),
-            ( 0.500, 0.82, 0.66, 0.60),
+            (-0.500, 0.88, 0.96, 0.90), (-0.455, 0.98, 0.97, 0.91),
+            (-0.295, 1.00, 0.97, 0.92), (-0.150, 0.96, 0.94, 0.89),
+            ( 0.000, 0.93, 0.92, 0.87), ( 0.150, 0.95, 0.90, 0.86),
+            ( 0.295, 0.99, 0.88, 0.84), ( 0.395, 0.97, 0.83, 0.79),
+            ( 0.460, 0.93, 0.76, 0.71), ( 0.500, 0.82, 0.70, 0.64),
         ],
     ),
     dict(
@@ -596,6 +623,32 @@ def body_half_profile(car, station):
     hw = hw_factor * car["width"] / 2
     rocker = car["ride"]
     mid = rocker + (shoulder - rocker) * 0.45
+    if car["id"] == "kaze-gt":
+        # Boxy GT registers: flat crown, a hard shoulder crease, a
+        # near vertical flank through the arch band, then a tucked
+        # rocker. The generic profile rolls every register into one
+        # sedan-like barrel; this one keeps flat planes that catch
+        # separate highlights, which is the class language.
+        half = [
+            (0.00, top),
+            (0.34, top - 0.002),
+            (0.58, top - 0.010),
+            (0.76, shoulder + 0.030),
+            (0.88, shoulder + 0.012),
+            (0.965, shoulder - 0.028),
+            (1.00, shoulder - 0.100),
+            (1.00, shoulder - 0.190),
+            (0.985, mid + 0.090),
+            (0.962, mid),
+            (0.984, mid - 0.130),
+            (0.952, rocker + 0.150),
+            (0.908, rocker + 0.060),
+            (0.818, rocker + 0.012),
+            (0.600, rocker - 0.004),
+            (0.300, rocker - 0.014),
+            (0.00, rocker - 0.018),
+        ]
+        return [(z * hw, y) for z, y in half]
     half = [
         (0.00, top),
         (0.30, top - 0.004),
@@ -629,9 +682,14 @@ def body_ring(car, station, lod):
              car["waist"] * math.exp(-(x / 0.78) ** 2))
     half_w = car["width"] / 2
     points = []
+    kaze = car["id"] == "kaze-gt"
     for i, (z, y) in enumerate(half):
         weight = math.sin(math.pi * i / max(1, len(half) - 1)) ** 0.7
-        zz = min(z * (1.0 + bulge * weight), half_w + 0.012)
+        # The Kaze haunch is allowed 18 mm past the nominal half
+        # width at the arch band; the door waist stays pinched, so
+        # the width reads as fender volume, not a wider slab.
+        zz = min(z * (1.0 + bulge * weight),
+                 half_w + (0.018 if kaze else 0.012))
         # Wheel-arch recess: pull the lower flank in around each axle
         # so the tyre and dark well read inside the arch lip instead
         # of hiding behind a solid haunch.
@@ -640,11 +698,16 @@ def body_ring(car, station, lod):
             math.exp(-((x + front_axle) / (car["wheel_r"] * 0.98)) ** 2))
         arch_y = clamp((station[3] - 0.04 - y) / 0.42, 0.0, 1.0)
         arch_y *= clamp((y - car["ride"] + 0.10) / 0.22, 0.0, 1.0)
-        zz *= 1.0 - 0.17 * arch * arch_y * weight
-        # Fender peak lift over the front wheels on the crown registers.
+        zz *= 1.0 - (0.20 if kaze else 0.17) * arch * arch_y * weight
+        # Fender peak lift over the wheels on the crown registers.
+        # The Kaze also lifts the rear haunch crown so the deck
+        # shoulders rise over the rear tyres instead of running flat
+        # into the tail, the sedan read in the playtest screenshots.
         peak = 0.0
         if 0.45 < z / max(half_w, 1e-6) < 0.85 and y > station[3]:
             peak = 0.012 * math.exp(-((x - front_axle) / 0.72) ** 2)
+            if kaze:
+                peak += 0.016 * math.exp(-((x + front_axle) / 0.66) ** 2)
         points.append((x, y + peak, zz))
     ring = list(points)
     ring += [(x, y, -z) for _x, y, z in reversed(points[1:-1])]
@@ -681,17 +744,27 @@ def build_body(car, lod):
     half_w = car["width"] / 2
     front_x = car["wheelbase"] / 2
     detail = lod["detail"]
+    kaze = car["id"] == "kaze-gt"
     # Wheel-arch lips; Sakura gets bolted widebody flares over them.
+    # The Kaze lip is tighter to the tyre (40 mm radial gap against
+    # the generic 45 mm) and thicker, with a dark inner reveal, so
+    # the arch reads as a cut flare around a filled wheel instead of
+    # a ring floating over a tucked tyre.
     for axle_x in (front_x, -front_x):
         for side in (-1, 1):
             flare = car["flare"] > 0
-            lip_r = car["wheel_r"] + (0.085 if flare else 0.045)
-            lip_tube = 0.045 if flare else 0.027
-            lip_z = side * (half_w - (0.030 if flare else 0.012))
+            lip_r = car["wheel_r"] + (0.085 if flare else 0.032 if kaze else 0.045)
+            lip_tube = 0.045 if flare else 0.034 if kaze else 0.027
+            lip_z = side * (half_w - (0.030 if flare else 0.038 if kaze else 0.012))
             mesh.arch_lip("Paint", (axle_x, car["wheel_r"], 0.0),
                           lip_r, lip_tube, lip_z,
                           lod["arch_seg"], tube_steps=lod["arch_tube"],
-                          sweep=math.pi * (1.12 if flare else 1.04))
+                          sweep=math.pi * (1.12 if flare else 1.08 if kaze else 1.04))
+            if kaze:
+                mesh.arch_lip("Trim", (axle_x, car["wheel_r"], 0.0),
+                              lip_r - 0.022, 0.013, side * (half_w - 0.030),
+                              lod["arch_seg"], tube_steps=count(lod, 6, 4),
+                              sweep=math.pi * 1.06)
             if flare and detail >= 1:
                 bolts = count(lod, 11, 7)
                 for i in range(bolts):
@@ -701,26 +774,60 @@ def build_body(car, lod):
                     mesh.disc("Trim", (bx, by, side * (half_w + 0.010)),
                               (0, 0, side), 0.011, 6)
     # Roof panel: crowned grid in paint over the glasshouse centre.
+    # The Kaze roof is short and narrow (about 1.00 m long, 1.12 m
+    # wide) between a raked windshield and a fastback rear glass;
+    # the generic long wide roof is what made the cabin read as a
+    # sedan greenhouse in profile.
     rear_x, front_cx, roof_y, cabin_hw = car["cabin"]
     roof_rows = []
     roof_steps = count(lod, 9, 4)
     for i in range(roof_steps + 1):
         t = i / roof_steps
-        x = lerp(rear_x + 0.34, front_cx - 0.30, t)
-        crown = roof_y + 0.006 - 0.024 * (2 * t - 1) ** 2
+        if kaze:
+            x = lerp(rear_x + 0.26, front_cx - 0.40, t)
+        else:
+            x = lerp(rear_x + 0.34, front_cx - 0.30, t)
+        crown = roof_y + (0.010 if kaze else 0.006) - 0.024 * (2 * t - 1) ** 2
         row = []
         cols = count(lod, 9, 5)
         for j in range(cols):
             s = j / (cols - 1) * 2 - 1
-            row.append((x, crown - 0.045 * s * s, s * cabin_hw * 0.74))
+            row.append((x, crown - (0.040 if kaze else 0.045) * s * s,
+                        s * cabin_hw * (0.74 if kaze else 0.74)))
         roof_rows.append(row)
     mesh.grid("Paint", roof_rows)
+    if kaze:
+        # C-pillar sails: thick painted blades from the roof rear
+        # corners down into the haunches. They carry the fastback
+        # read and leave a small rear quarter window ahead of them,
+        # instead of one long side glass to the tail.
+        for side in (-1, 1):
+            sail = [(-1.32, 0.93), (-1.04, 1.06), (-0.72, 1.26),
+                    (-0.56, 1.24), (-0.82, 0.93)]
+            z0, z1 = sorted((side * 0.60, side * 0.71))
+            mesh.extrude_z("Paint", sail, z0, z1)
+        # Hood power bulge: a shallow crowned panel following the
+        # hood slope from cowl to nose, with crease edges. The flat
+        # unbroken hood plane was a slab in every front view.
+        mesh.frustum("Paint", (1.42, 0.878, 0.0),
+                     (1.30, 0.030, 0.78), (1.18, 0.022, 0.68),
+                     euler=(0.0, 0.0, -0.055))
+        if detail >= 1:
+            for side in (-1, 1):
+                points = []
+                steps = count(lod, 12, 6)
+                for i in range(steps + 1):
+                    t = i / steps
+                    points.append((lerp(0.82, 2.02, t),
+                                   lerp(0.925, 0.795, t),
+                                   side * lerp(0.40, 0.33, t)))
+                mesh.ribbon("Trim", points, (0.0, 0.0, 1.0), 0.010)
     # Antenna fin at the rear of the roof.
     if detail >= 1:
         fin_x = rear_x + 0.30
         mesh.extrude_z("Paint",
                        [(fin_x - 0.09, roof_y - 0.045), (fin_x + 0.07, roof_y - 0.040),
-                        (fin_x - 0.01, roof_y + 0.022)],
+                        (fin_x - 0.01, roof_y + (0.010 if kaze else 0.022))],
                        -0.012, 0.012)
     # Mirrors: stalk tube, tapered housing, mirror glass, indicator strip.
     for side in (-1, 1):
@@ -770,6 +877,18 @@ def build_body(car, lod):
                 crease.append((x, y, side * flank_z(car, x, y)))
             mesh.ribbon("Accent" if car["id"] == "mistral-w16" else "Trim",
                         crease, (0.0, 1.0, 0.0), 0.016)
+            if kaze:
+                # Haunch crease: a rising blade from the door rear
+                # edge over the rear arch to the tail lamp band, so
+                # the rear fender volume has a top edge in profile.
+                points = []
+                steps_h = count(lod, 14, 7)
+                for i in range(steps_h + 1):
+                    t = i / steps_h
+                    x = lerp(-0.55, -2.28, t)
+                    y = 0.80 + 0.10 * math.sin(math.pi * min(1.0, t * 1.15))
+                    points.append((x, y, side * flank_z(car, x, y)))
+                mesh.ribbon("Trim", points, (0.0, 1.0, 0.0), 0.014)
             # Door handle recess and handle blade.
             hx = door_rear + 0.28
             mesh.box("Trim", (hx, belt - 0.14, side * flank_z(car, hx, belt)),
@@ -843,6 +962,72 @@ def glass_half_profile(hw, base_y, top_y):
 def build_glass(car, lod):
     mesh = Mesh("Glass")
     rear_x, front_x, roof_y, hw = car["cabin"]
+    if car["id"] == "kaze-gt":
+        # Explicit greenhouse stations (x, top y, half-width factor):
+        # a long raked windshield from the cowl at x 0.80 m, a short
+        # roof, then rear glass falling to the deck at x -1.34 m.
+        # Beltline sits at 0.88 m, so glass height is about 0.48 m
+        # against a 0.97 m deck: a coupe canopy on a tall body, not
+        # a sedan cabin. Interpolated per LOD, same silhouette.
+        base_y = 0.88
+        controls = [
+            (-1.34, 0.97, 0.84), (-1.12, 1.14, 0.90),
+            (-0.82, 1.30, 0.96), (-0.55, 1.348, 1.00),
+            (0.05, 1.352, 1.00), (0.34, 1.325, 0.98),
+            (0.58, 1.18, 0.94), (0.80, 0.94, 0.87),
+        ]
+        per = 4 if lod["detail"] >= 2 else 2 if lod["detail"] == 1 else 1
+        rows = []
+        for a, b in zip(controls, controls[1:]):
+            for j in range(per):
+                t = j / per
+                x = lerp(a[0], b[0], t)
+                top = lerp(a[1], b[1], t)
+                half = resample(
+                    glass_half_profile(hw * lerp(a[2], b[2], t),
+                                       base_y, top),
+                    lod["glass_ring"])
+                ring = [(x, y, z) for z, y in half]
+                ring += [(x, y, -z) for z, y in reversed(half[1:-1])]
+                rows.append(ring)
+        x, top, wf = controls[-1]
+        half = resample(glass_half_profile(hw * wf, base_y, top),
+                        lod["glass_ring"])
+        ring = [(x, y, z) for z, y in half]
+        ring += [(x, y, -z) for z, y in reversed(half[1:-1])]
+        rows.append(ring)
+        mesh.grid("Glass", rows, wrap=True)
+        mesh.cap("Glass", rows[0], flip=True)
+        mesh.cap("Glass", rows[-1], flip=False)
+        if lod["detail"] >= 1:
+            for side in (-1, 1):
+                steps_a = count(lod, 10, 6)
+                # A-pillar following the windshield rake.
+                a_points = []
+                for i in range(steps_a + 1):
+                    t = i / steps_a
+                    a_points.append((lerp(0.78, 0.36, t),
+                                     lerp(0.92, 1.30, t),
+                                     side * hw * lerp(0.90, 0.68, t)))
+                mesh.tube("Trim", a_points, 0.024,
+                          radial=count(lod, 8, 4))
+                # B-pillar, set ahead of the quarter window.
+                mesh.box("Trim", (-0.20, 1.10, side * hw * 0.97),
+                         (0.05, 0.42, 0.028), euler=(0.0, 0.0, 0.05))
+                # C-pillar core under the painted sail.
+                c_points = []
+                for i in range(steps_a + 1):
+                    t = i / steps_a
+                    c_points.append((lerp(-1.30, -0.60, t),
+                                     lerp(0.95, 1.30, t),
+                                     side * hw * lerp(0.86, 0.68, t)))
+                mesh.tube("Paint", c_points, 0.042,
+                          radial=count(lod, 8, 4))
+                # Beltline glass seal.
+                seal = [(lerp(-1.28, 0.76, i / steps_a), 0.895,
+                         side * hw * 0.985) for i in range(steps_a + 1)]
+                mesh.ribbon("Trim", seal, (0.0, 1.0, 0.0), 0.022)
+        return mesh
     base_y = roof_y - 0.46
     steps = lod["glass_rows"]
     rows = []
@@ -1110,10 +1295,20 @@ def build_carbon(car, lod):
                          (0.20, 0.17, 0.24), (0.16, 0.13, 0.19),
                          euler=(0.0, side * 0.30, 0.0))
     # Front intake cavity and grille treatment per car.
-    intake_y = 0.34 if car["id"] != "sakura-rz" else 0.30
-    intake_w = car["width"] * (0.56 if car["grille"] != "oval" else 0.46)
+    kaze = car["id"] == "kaze-gt"
+    intake_y = 0.36 if kaze else 0.34 if car["id"] != "sakura-rz" else 0.30
+    intake_w = car["width"] * (0.58 if kaze else
+                               0.56 if car["grille"] != "oval" else 0.46)
     mesh.box("Carbon", (nose_x - 0.045, intake_y, 0.0),
-             (0.10, 0.23, intake_w))
+             (0.10, 0.27 if kaze else 0.23, intake_w))
+    if kaze:
+        # Slim upper cooling slot separated from the main mouth by
+        # bodywork, the two-level intake read of the class. Dark
+        # cavity, three horizontal bars, no badge anywhere.
+        mesh.box("Carbon", (nose_x - 0.030, 0.60, 0.0), (0.08, 0.11, 0.82))
+        for dy in (-0.032, 0.0, 0.032):
+            mesh.box("Rim", (nose_x + 0.004, 0.60 + dy, 0.0),
+                     (0.016, 0.012, 0.78))
     if car["grille"] == "oval":
         # Generic oval intake ring with vertical slats, original trim.
         ring = []
@@ -1130,6 +1325,27 @@ def build_carbon(car, lod):
             h = 0.27 * math.sqrt(max(0.05, 1 - s * s))
             mesh.box("Carbon", (nose_x - 0.008, intake_y, s * intake_w * 0.44),
                      (0.018, h, 0.016))
+    elif car["grille"] == "trapezoid":
+        # Wide lower mouth, narrower at the top, drawn as an original
+        # trapezoid frame over a dark mesh of thin horizontal and
+        # vertical strands. The old vertical Accent barcode read as
+        # a graphic panel, not an intake.
+        frame = [(-0.145, -0.50), (0.145, -0.42), (0.145, 0.42),
+                 (-0.145, 0.50), (-0.145, -0.50)]
+        pts = [(nose_x + 0.002, intake_y + dy, zf * intake_w)
+               for dy, zf in frame]
+        mesh.tube("Trim", pts, 0.020, radial=count(lod, 8, 4),
+                  cap_ends=False)
+        rows_mesh = count(lod, 7, 4)
+        for i in range(rows_mesh):
+            y = intake_y - 0.115 + 0.23 * i / max(1, rows_mesh - 1)
+            w = intake_w * (0.96 - 0.14 * i / max(1, rows_mesh - 1))
+            mesh.box("Rim", (nose_x - 0.006, y, 0.0), (0.014, 0.010, w))
+        cols_mesh = count(lod, 17, 9)
+        for i in range(cols_mesh):
+            s = i / max(1, cols_mesh - 1) * 2 - 1
+            mesh.box("Rim", (nose_x - 0.010, intake_y, s * intake_w * 0.46),
+                     (0.012, 0.25, 0.009))
     elif car["grille"] == "hex":
         # Angular intake frame, original wedge language.
         frame = [(-0.135, -0.88), (0.135, -0.88), (0.185, -0.38),
@@ -1212,15 +1428,18 @@ def build_carbon(car, lod):
                     mesh.box("Carbon", (x, 0.52, z + side * 0.014),
                              (0.020, 0.15, 0.018), euler=(0.0, 0.0, -0.06))
         elif car["intake"] == "front_vent":
-            mesh.frustum("Trim", (car["wheelbase"] / 2 - 0.64, 0.58, z),
-                         (0.34, 0.28, 0.045), (0.28, 0.22, 0.038),
-                         euler=(0.0, 0.0, 0.20))
+            # Narrow vertical extraction vent behind the front wheel.
+            # The old wide black slab on the door front read as a
+            # hole punched in the flank.
+            mesh.frustum("Trim", (car["wheelbase"] / 2 - 0.56, 0.60, z),
+                         (0.17, 0.32, 0.045), (0.14, 0.27, 0.038),
+                         euler=(0.0, 0.0, 0.16))
             if detail >= 1:
                 for i in range(3):
                     mesh.box("Carbon",
-                             (car["wheelbase"] / 2 - 0.72 + i * 0.085,
-                              0.58, z + side * 0.014),
-                             (0.022, 0.24, 0.018), euler=(0.0, 0.0, 0.20))
+                             (car["wheelbase"] / 2 - 0.605 + i * 0.045,
+                              0.60, z + side * 0.014),
+                             (0.016, 0.27, 0.018), euler=(0.0, 0.0, 0.16))
         else:  # sculpt: long character blade with vent slats behind door
             mesh.box("Trim", (-0.28, 0.52, z), (1.02, 0.045, 0.030),
                      euler=(0.0, 0.0, 0.06))
@@ -1236,16 +1455,25 @@ def build_carbon(car, lod):
         # Hood vents: recessed panel plus slats, both sides of the crown.
         hood_y = car["stations"][6][2]
         for side in (-1, 1):
-            vx = car["wheelbase"] / 2 + 0.18
-            vz = side * half_w * 0.42
-            mesh.box("Trim", (vx, hood_y + 0.004, vz), (0.42, 0.018, 0.24),
+            # Kaze vents sit forward on the hood slope, smaller, so
+            # they read as extraction slots and not black decals.
+            vx = car["wheelbase"] / 2 + (0.34 if kaze else 0.18)
+            vz = side * half_w * (0.40 if kaze else 0.42)
+            vy = hood_y + (-0.028 if kaze else 0.004)
+            mesh.box("Trim", (vx, vy, vz),
+                     (0.32, 0.018, 0.19) if kaze else (0.42, 0.018, 0.24),
                      euler=(0.0, 0.0, -0.05))
             slats = count(lod, 6, 4)
             for i in range(slats):
-                mesh.box("Carbon", (vx - 0.18 + i * 0.072, hood_y + 0.016, vz),
-                         (0.030, 0.014, 0.21), euler=(0.0, 0.0, 0.42))
-        # Front fender top louvers.
-        for side in (-1, 1):
+                mesh.box("Carbon",
+                         (vx - (0.13 if kaze else 0.18) + i * (0.052 if kaze else 0.072),
+                          vy + 0.012, vz),
+                         (0.026, 0.014, 0.16 if kaze else 0.21),
+                         euler=(0.0, 0.0, 0.42))
+        # Front fender top louvers (not on the Kaze: its hood vents
+        # and fender crown already carry that register, and the
+        # louver boxes spiked through the peak).
+        for side in (() if kaze else (-1, 1)):
             for i in range(count(lod, 4, 3)):
                 mesh.box("Trim",
                          (car["wheelbase"] / 2 - 0.05 + i * 0.085,
@@ -1285,12 +1513,34 @@ def build_carbon(car, lod):
                        (-length / 2 + 0.02, 0.22)]
             mesh.extrude_z("Carbon", profile, z - 0.008, z + 0.008)
     mesh.box("Trim", (-length / 2 + 0.015, car["exhaust"][1], 0.0),
-             (0.05, 0.20, car["width"] * 0.44))
+             (0.05, 0.24 if kaze else 0.20,
+              car["width"] * (0.62 if kaze else 0.44)))
     # Underbody flat panel between the axles.
     mesh.box("Trim", (0.0, car["ride"] - 0.025, 0.0),
              (car["wheelbase"] + 0.55, 0.025, car["width"] * 0.78))
     # Wing treatment.
-    if car["wing"] in ("blade", "hyper"):
+    if car["wing"] == "gt_pedestal":
+        # Pedestal GT wing over the short deck: thick airfoil blade
+        # at 1.14 m (below the 1.36 m roof), two swept pedestals and
+        # shaped endplates. The old ducktail bar vanished in profile
+        # and left the long flat deck reading as a sedan trunk.
+        wing_y = deck_y + 0.17
+        wing_element(mesh, "Carbon", (-length / 2 + 0.28, wing_y, 0.0),
+                     0.40, 0.050, car["width"] * 0.86, lod,
+                     pitch=0.17, sweep=0.05, dihedral=0.02)
+        for side in (-1, 1):
+            mesh.box("Carbon",
+                     (-length / 2 + 0.34, (deck_y + wing_y) / 2,
+                      side * half_w * 0.42),
+                     (0.30, wing_y - deck_y + 0.04, 0.035),
+                     euler=(0.0, 0.0, -0.22))
+            plate = [(-length / 2 + 0.02, wing_y - 0.09),
+                     (-length / 2 + 0.50, wing_y - 0.06),
+                     (-length / 2 + 0.54, wing_y + 0.07),
+                     (-length / 2 + 0.10, wing_y + 0.09)]
+            z = side * half_w * 0.86
+            mesh.extrude_z("Carbon", plate, z - 0.010, z + 0.010)
+    elif car["wing"] in ("blade", "hyper"):
         wing_y = deck_y + (0.30 if car["wing"] == "hyper" else 0.25)
         wing_element(mesh, "Carbon", (-length / 2 + 0.30, wing_y, 0.0),
                      0.42, 0.045, car["width"] * 0.88, lod,
@@ -1352,6 +1602,77 @@ def build_carbon(car, lod):
 def build_lights(car, lod):
     length, half_w = car["length"], car["width"] / 2
     detail = lod["detail"]
+    if car["id"] == "kaze-gt":
+        # Lamp placement from the class ratios: headlamps sit high
+        # and wide on the fender crowns (centre y 0.79 m, outer edge
+        # near z 0.82 m), tail lamps are two round units per side
+        # high on the blunt tail (y 0.84 m, z 0.40 and 0.63 m).
+        # Original housings and internals, no copied lamp graphic.
+        drl = Mesh("Headlight_DRL")
+        for side in (-1, 1):
+            drl.frustum("Trim", (length / 2 - 0.24, 0.775, side * 0.60),
+                        (0.40, 0.11, 0.46), (0.34, 0.09, 0.40),
+                        euler=(0.0, side * -0.26, 0.08))
+            # Lens face, raked back toward the fender.
+            drl.box("HeadLens", (length / 2 - 0.075, 0.78, side * 0.60),
+                    (0.035, 0.078, 0.38), euler=(0.0, side * -0.26, 0.08))
+            # DRL blade along the top edge of the housing.
+            segments = count(lod, 6, 3)
+            for i in range(segments):
+                t = i / max(1, segments - 1)
+                drl.box("DRL",
+                        (length / 2 - 0.10 - 0.16 * t,
+                         0.828 + 0.012 * t,
+                         side * (0.42 + 0.36 * t)),
+                        (0.14, 0.020, 0.075),
+                        euler=(0.0, side * -0.26, 0.08))
+            # Twin projector barrels behind the lens.
+            for j, dz in enumerate((0.50, 0.68)):
+                x = length / 2 - 0.10 - j * 0.035
+                drl.cylinder("Trim", (x, 0.772, side * dz),
+                             (1.0, 0.0, side * 0.18), 0.042, 0.08,
+                             count(lod, 20, 8), radius_end=0.036)
+                drl.cylinder("HeadLens", (x + 0.042, 0.772,
+                                          side * (dz + 0.008)),
+                             (1.0, 0.0, side * 0.18), 0.031, 0.016,
+                             count(lod, 20, 8))
+            drl.box("AmberLens", (length / 2 - 0.34, 0.785, side * 0.845),
+                    (0.18, 0.032, 0.055), euler=(0.0, side * -0.26, 0.08))
+        tails = []
+        for side, name in ((-1, "Taillight_L"), (1, "Taillight_R")):
+            mesh = Mesh(name)
+            # Dark recess panel the round units sit in.
+            mesh.box("Trim", (-length / 2 + 0.010, 0.84, side * 0.515),
+                     (0.055, 0.25, 0.60))
+            for dz, radius in ((0.40, 0.068), (0.63, 0.086)):
+                # Outer ring, lens, dark centre: reads round at
+                # chase distance and in every LOD.
+                mesh.cylinder("Trim", (-length / 2 - 0.012, 0.84,
+                                       side * dz),
+                              (1.0, 0.0, 0.0), radius + 0.014, 0.030,
+                              count(lod, 28, 12))
+                mesh.cylinder("Taillight", (-length / 2 - 0.020, 0.84,
+                                            side * dz),
+                              (1.0, 0.0, 0.0), radius, 0.030,
+                              count(lod, 28, 12))
+                mesh.cylinder("Trim", (-length / 2 - 0.028, 0.84,
+                                       side * dz),
+                              (1.0, 0.0, 0.0), radius * 0.42, 0.032,
+                              count(lod, 20, 10))
+                if detail >= 1:
+                    mesh.cylinder("Taillight",
+                                  (-length / 2 - 0.032, 0.84, side * dz),
+                                  (1.0, 0.0, 0.0), radius * 0.20, 0.034,
+                                  count(lod, 14, 8))
+            tails.append(mesh)
+        reverse = Mesh("Reverse_Light")
+        reverse.box("Trim", (-length / 2 + 0.008, 0.63, 0.0),
+                    (0.045, 0.19, 0.56))
+        reverse.box("Plate", (-length / 2 - 0.012, 0.615, 0.0),
+                    (0.018, 0.115, 0.44))
+        reverse.box("ReverseLens", (-length / 2 - 0.010, 0.705, 0.0),
+                    (0.030, 0.035, 0.34))
+        return drl, tails, reverse
     drl = Mesh("Headlight_DRL")
     nose_y = car["stations"][-1][2]
     for side in (-1, 1):
@@ -1537,9 +1858,12 @@ def build_wheel(car, lod, side):
                 (cx + tx * 0.008 + rx * 0.015, cy + ty * 0.008 + ry * 0.015, zz),
                 (cx - tx * 0.008 + rx * 0.015, cy - ty * 0.008 + ry * 0.015, zz)])
     # Rim barrel and stepped lip; dish depth moves the spoke face inboard.
+    # The Kaze rim is 0.70 of the tyre radius (about a 19 inch rim in
+    # a 0.69 m tyre, the public class ratio); the generic 0.615 left
+    # a tall sidewall that read as a small wheel in a big arch.
     dish = car["dish"]
     face_z = out - side * (0.018 + dish * 0.075)
-    rim_r = radius * 0.615
+    rim_r = radius * (0.70 if car["id"] == "kaze-gt" else 0.615)
     barrel = [
         (rim_r * 0.96, -half * 0.80),
         (rim_r, -half * 0.55),
@@ -1571,7 +1895,8 @@ def build_wheel(car, lod, side):
             centre_r = rim_r * 0.55
             cx = math.cos(a) * centre_r
             cy = math.sin(a) * centre_r
-            spoke_w = rim_r * (0.30 if not offsets[0] else 0.17)
+            spoke_w = rim_r * (0.30 if not offsets[0] else
+                               0.20 if car["id"] == "kaze-gt" else 0.17)
             mesh.frustum("Rim", (cx, cy, face_z - side * 0.012),
                          (rim_r * 0.92, spoke_w, 0.040),
                          (rim_r * 0.92, spoke_w * 0.72, 0.034),
@@ -2477,6 +2802,8 @@ def main(argv=None):
     parser.add_argument("--out", default=os.path.join("public", "assets", "jp-v1", "cars"))
     parser.add_argument("--kaze-hero", default=None,
                         help="directory holding kaze-gt-lod*.glb to quantize")
+    parser.add_argument("--only", default=None,
+                        help="regenerate only this car id into --out")
     parser.add_argument("--no-meshopt", action="store_true",
                         help="write plain buffers without meshopt encoding")
     args = parser.parse_args(argv)
@@ -2488,12 +2815,24 @@ def main(argv=None):
             print("%s  %d -> %d bytes  max position error %.3f mm"
                   % (path, before, after, error_mm))
         return 0
-    os.makedirs(args.out, exist_ok=True)
-    for car in CARS:
+    cars = [car for car in CARS
+            if args.only is None or car["id"] == args.only]
+    if not cars:
+        parser.error("unknown car id %r" % args.only)
+    for car in cars:
+        # The shipped Kaze lives in the sibling models directory
+        # (src/sim/cars.ts modelLods); a default run into the cars
+        # directory routes it there instead of leaving a stale copy.
+        out = args.out
+        if (args.only is None and car["id"] == "kaze-gt"
+                and os.path.basename(os.path.normpath(out)) == "cars"):
+            out = os.path.join(os.path.dirname(os.path.normpath(out)),
+                               "models")
+        os.makedirs(out, exist_ok=True)
         for lod_index in range(3):
             data, triangles, vertices = build_glb(
                 car, lod_index, use_meshopt=not args.no_meshopt)
-            path = os.path.join(args.out,
+            path = os.path.join(out,
                                 "%s-lod%d.glb" % (car["id"], lod_index))
             with open(path, "wb") as handle:
                 handle.write(data)

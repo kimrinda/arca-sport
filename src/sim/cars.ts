@@ -120,14 +120,18 @@ export const CAR_SPECS: CarSpec[] = [
     handling: 8.6,
     drift: 6.8,
     stability: 0.92,
+    // Paint values are presentation only. The deep options were
+    // lifted after playtest screenshots read Crimson Gale as muddy
+    // brown and Indigo Squall as near black on the shade side; the
+    // hues stay, the lightness now survives the scene grade.
     colors: [
-      { name: "Gale Silver", hex: 0x9aa1a8 },
-      { name: "Indigo Squall", hex: 0x232a4a },
-      { name: "Crimson Gale", hex: 0x4d0d14 },
+      { name: "Gale Silver", hex: 0xb4bcc4 },
+      { name: "Indigo Squall", hex: 0x27386e },
+      { name: "Crimson Gale", hex: 0x8f1622 },
       { name: "Arca Pearl", hex: 0xf2f0ea },
-      { name: "Storm Graphite", hex: 0x3a3d42 },
-      { name: "Solar Amber", hex: 0xd98a1f },
-      { name: "Deep Current", hex: 0x14555a }
+      { name: "Storm Graphite", hex: 0x474c54 },
+      { name: "Solar Amber", hex: 0xe09526 },
+      { name: "Deep Current", hex: 0x17636b }
     ],
     modelLods: [
       "assets/jp-v1/models/kaze-gt-lod0.glb",
@@ -138,9 +142,9 @@ export const CAR_SPECS: CarSpec[] = [
       { name: "Exhaust_L", position: [-2.34, 0.35, -0.55] },
       { name: "Exhaust_R", position: [-2.34, 0.35, 0.55] }
     ],
-    length: 4.71,
-    width: 1.9,
-    height: 1.33,
+    length: 4.78,
+    width: 1.925,
+    height: 1.37,
     wheelbase: 2.78,
     trackWidth: 1.6,
     rideHeight: 0.115,

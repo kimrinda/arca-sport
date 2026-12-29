@@ -946,8 +946,30 @@ export function stepCar(
 
   const frontAxle = spec.frontAxle;
   const rearAxle = spec.rearAxle;
+  // Slip angles from tyre slip velocity, not from the steer angle
+  // alone. The old form, atan2(axle side speed, max(3, speed)) minus
+  // steer angle, handed the front axle a full lock slip angle at a
+  // standstill, so saturated lateral force yawed the parked car at
+  // about 0.62 rad/s and sustained a side speed to feed itself:
+  // steering left and right with no throttle spun the body in place.
+  // The perpendicular slip velocity at the steered axle is zero when
+  // the car is not rolling, grows with road speed, and flips sign in
+  // reverse, so yaw is determined by speed and reverse steering
+  // yaws the opposite way, as the kinematic bicycle model requires.
+  // The 3 m/s denominator floor stays, but it now only scales slip
+  // stiffness at crawl speed instead of inventing a slip angle: the
+  // zero force condition is slip velocity zero at any denominator,
+  // which is the geometric turn radius, about 4.5 m at full lock
+  // and 5 km/h instead of the old 1.6 m. A smaller floor makes the
+  // explicit tyre moment stiff enough to flip yaw rate sign every
+  // step at a standstill, a 60 Hz judder limit cycle. Above 3 m/s
+  // the denominator is the old value, so drift, handbrake, and
+  // countersteer balance at speed are untouched.
   const denom = Math.max(3, Math.abs(vForward));
-  const alphaFront = Math.atan2(vSide + frontAxle * state.yawRate, denom) - state.steerAngle;
+  const frontSlipVelocity =
+    (vSide + frontAxle * state.yawRate) * Math.cos(state.steerAngle) -
+    vForward * Math.sin(state.steerAngle);
+  const alphaFront = Math.atan2(frontSlipVelocity, denom);
   const alphaRear = Math.atan2(vSide - rearAxle * state.yawRate, denom);
   state.rearSlipAngle = alphaRear;
 

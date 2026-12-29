@@ -1304,6 +1304,9 @@ export function buildBrutalVegetation(
         y: groundY(sector, fraction, sample, lateral, x, z)
       };
       // Never plant in the sea or on a cliff face far from road grade.
+      // Sea sits at y -0.55, estuary channel at -3.1: under 1.0 m is
+      // water or the wet shore band.
+      if (candidate.y < 1.0) continue;
       if (candidate.y < sample.y - 9 || candidate.y > sample.y + 34) continue;
       if (!spec.accept(candidate, rng)) continue;
       spec.emit(candidate, rng);
@@ -1316,7 +1319,7 @@ export function buildBrutalVegetation(
     sector: SectorName,
     warm = 0
   ): THREE.Color => {
-    const v = 0.86 + rng() * 0.22;
+    const v = 0.84 + rng() * 0.16;
     const dry = rng() < 0.14 ? 1 : 0;
     const coffeeCool = sector === "coffee" ? 0.94 : 1.04;
     return new THREE.Color(
@@ -1471,6 +1474,7 @@ export function buildBrutalVegetation(
     accept: (c, rng) => {
       const grove = groveNoise(c.x, c.z, 5.3);
       if (rng() > 0.34 + grove * 0.85) return false;
+      if (lateralSlope(c) > 1.0) return false;
       const clearing = clearingDepth(c.sector, c.fraction, c.lateral, 0.9);
       return clearing <= 0 || rng() < 0.22;
     },
@@ -1493,7 +1497,8 @@ export function buildBrutalVegetation(
     },
     bias: 1.2,
     salt: 37,
-    accept: (c, rng) => rng() < tallGate(c.sector, c.fraction, c.lateral, 0.85) &&
+    accept: (c, rng) => lateralSlope(c) < 0.9 &&
+      rng() < tallGate(c.sector, c.fraction, c.lateral, 0.85) &&
       rng() < 0.45 + groveNoise(c.x, c.z, 8.9) * 0.7,
     emit: (c, rng) => {
       const s = 0.70 + rng() * 0.62;
@@ -1515,7 +1520,8 @@ export function buildBrutalVegetation(
     },
     bias: 1.15,
     salt: 41,
-    accept: (c, rng) => rng() < tallGate(c.sector, c.fraction, c.lateral, 0.9) &&
+    accept: (c, rng) => lateralSlope(c) < 0.9 &&
+      rng() < tallGate(c.sector, c.fraction, c.lateral, 0.9) &&
       rng() < 0.38 + groveNoise(c.x, c.z, 12.7) * 0.85,
     emit: (c, rng) => {
       const s = 1.05 + rng() * 1.2;
@@ -1539,7 +1545,8 @@ export function buildBrutalVegetation(
       bands: { coffee: [[12.5, 20, 1]] },
       bias: 1.1,
       salt: 53,
-      accept: (c, rng) => rng() < tallGate(c.sector, c.fraction, c.lateral, 0.75),
+      accept: (c, rng) => lateralSlope(c) < 0.9 &&
+        rng() < tallGate(c.sector, c.fraction, c.lateral, 0.75),
       emit: (c, rng) => {
         const s = 0.9 + rng() * 0.5;
         coffee.push(makePlacement(c.x, c.y - 0.12, c.z,

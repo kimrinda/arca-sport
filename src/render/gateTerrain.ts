@@ -659,11 +659,15 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     });
   };
   const addTuft = (x: number, y: number, z: number, scale: number): void => {
+    // Tufts stay ground cover: capped scale and never in water, so a
+    // ledge tuft cannot read as a mini cone tree on the cliff face.
+    if (y < 1.0) return;
+    const capped = Math.min(scale, 1.05);
     tufts.push({
       x, y, z,
       rotY: rng() * Math.PI * 2,
-      scale,
-      scaleY: scale * (0.8 + rng() * 0.55),
+      scale: capped,
+      scaleY: capped * (0.8 + rng() * 0.4),
       tiltX: (rng() - 0.5) * 0.16,
       tiltZ: (rng() - 0.5) * 0.16,
       color: tuftColor()

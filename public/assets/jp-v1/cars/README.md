@@ -6,9 +6,9 @@ are used. Sakura RZ is an original front-engine drift coupe with bolted
 widebody flares and deep-dish wheels. Toro V12 is an original low wedge
 with large side scoops, a louvered engine deck, and close centre exhaust
 tips. Mistral W16 is an original hyper GT with a generic oval intake,
-sweeping side scallop, centre fin, and paired exhaust tips. The contract
-Kaze GT is an original all-wheel-drive GT coupe. The separate detailed
-hero Kaze lives in `public/assets/models/`.
+sweeping side scallop, centre fin, and paired exhaust tips. The Kaze GT is an original all-wheel-drive GT coupe built to
+researched public class proportions and lives in
+`public/assets/jp-v1/models/`.
 
 Regenerate the contract cars with:
 
@@ -16,11 +16,6 @@ Regenerate the contract cars with:
 python3 tools/generate_car_glbs.py
 ```
 
-Quantize the detailed hero Kaze in place with:
-
-```sh
-python3 tools/generate_car_glbs.py --kaze-hero public/assets/models
-```
 
 The generator uses the project `meshoptimizer` package through Node when
 it is available. Without Node or that package, contract cars fall back to
@@ -34,7 +29,7 @@ counts divided by three.
 
 | Car | LOD0 | LOD1 | LOD2 |
 | --- | ---: | ---: | ---: |
-| Kaze GT contract | 514,688 B, 52,032 tris | 230,648 B, 17,058 tris | 97,400 B, 5,168 tris |
+| Kaze GT | 546,024 B, 55,184 tris | 242,808 B, 18,202 tris | 111,552 B, 6,304 tris |
 | Sakura RZ | 507,648 B, 51,244 tris | 228,448 B, 16,814 tris | 98,080 B, 5,108 tris |
 | Toro V12 | 520,516 B, 51,084 tris | 236,568 B, 16,910 tris | 99,372 B, 5,100 tris |
 | Mistral W16 | 532,936 B, 53,372 tris | 238,020 B, 17,274 tris | 105,912 B, 5,560 tris |
@@ -44,22 +39,6 @@ LOD1 and LOD2 are below the 400 KB and 150 KB size targets. Their
 triangle counts remain above the approximate 15k and 4k targets because
 the wheels, brakes, lamps, glasshouse, interior, and silhouette still
 need readable structure at those distances.
-
-## Detailed hero Kaze metrics
-
-| File | Before quantization | After quantization | Triangles |
-| --- | ---: | ---: | ---: |
-| `public/assets/models/kaze-gt-lod0.glb` | 4,438,832 B | 2,302,992 B | 207,876 |
-| `public/assets/models/kaze-gt-lod1.glb` | 2,974,892 B | 1,675,588 B | 110,973 |
-| `public/assets/models/kaze-gt-lod2.glb` | 1,356,552 B | 780,336 B | 47,715 |
-
-Quantization preserves node names, materials, external shared textures,
-and triangle counts. Maximum reported position error is 0.073 mm.
-LOD0 remains above 1.2 MB. At the achieved encoding density, reaching
-1.2 MB without dropping attributes requires roughly 100k to 113k
-triangles instead of 207,876. That is a visible simplification decision,
-not a compression-only change, so the detailed hero was not decimated
-blindly.
 
 ## Axis and origin contract
 

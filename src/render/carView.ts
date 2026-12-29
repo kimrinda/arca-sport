@@ -155,9 +155,9 @@ const PROFILES: Record<string, Profile> = {
   // Japanese AWD twin turbo GT coupe: muscular, wide, tall beltline, big
   // haunches, deep splitter, pedestal GT wing, quad exhaust.
   "kaze-gt": {
-    belt: 0.92, noseTop: 0.72, hoodTop: 0.86, cowlTop: 0.90, deckTop: 0.95,
-    tailTop: 0.93, roofTop: 1.33, cabinFront: 0.15, cabinRear: -0.31,
-    roofFront: 0.02, roofRear: -0.21, cabinHalf: 0.82, haunch: 0.075,
+    belt: 0.92, noseTop: 0.70, hoodTop: 0.88, cowlTop: 0.92, deckTop: 0.97,
+    tailTop: 0.96, roofTop: 1.36, cabinFront: 0.15, cabinRear: -0.20,
+    roofFront: 0.07, roofRear: -0.14, cabinHalf: 0.76, haunch: 0.075,
     fenderPeak: 0.035, archLip: 0.026, archGap: 0.034, shoulderDrop: 0.20,
     hoodCrown: 0.035, deckCrown: 0.02, grille: "honeycomb", grilleW: 0.52,
     grilleH: 0.26, grilleY: 0.50, head: "twin", tail: "pods", wing: "ducktail",
@@ -5779,9 +5779,10 @@ export class CarView {
     publishHero(false);
     const lodIndex = this.ghost || this.detailLevel === 2 ? 2
       : this.detailLevel === 1 ? 1 : 0;
-    // Kaze keeps the detailed hero GLB set; the other three cars use
-    // the Phase 6 authored contract GLBs. Procedural remains only as
-    // load failure fallback for every car.
+    // All four cars load authored contract GLBs; the Kaze set lives
+    // in the models directory (research redesign, same node and
+    // grounding contract). Procedural remains only as load failure
+    // fallback for every car.
     const lodFile = this.spec.modelLods[lodIndex];
     const spec = this.spec;
     const colorHex = this.colorHex;
