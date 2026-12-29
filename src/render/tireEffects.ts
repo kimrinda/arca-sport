@@ -65,6 +65,7 @@
 
 import * as THREE from "three";
 import type { QualityName } from "../sim/quality.js";
+import { SKID_MARK_LIFT } from "../sim/surfaceHeight.js";
 import type { SurfaceKind } from "../sim/track.js";
 
 export type { SurfaceKind };
@@ -330,6 +331,32 @@ const BUDGETS: Record<QualityName, QualityBudget> = {
 function budgetFor(quality: QualityName | { name: QualityName }): QualityBudget {
   const name = typeof quality === "string" ? quality : quality.name;
   return BUDGETS[name] ?? BUDGETS.high;
+}
+
+/** Pool budgets per quality tier, exported for perf tests and HUD.
+ *  Smoke is one instanced flipbook draw: 120 low, 200 medium,
+ *  320 high, 450 ultra. Marks and spray are one draw each. */
+export function tireEffectsBudget(
+  quality: QualityName | { name: QualityName }
+): Readonly<QualityBudget> {
+  return budgetFor(quality);
+}
+
+/** Drift amount 0 to 1 driving smoke emission. Rear slip past
+ *  about 0.14 rad, handbrake lock, or driven wheelspin all count;
+ *  clean rolling returns near zero so cruising lays no smoke. */
+export function smokeDriftAmount(state: TireCarStateLike): number {
+  const speed = Math.hypot(state.forwardSpeed, state.sideSpeed);
+  const slipDeg = Math.abs(state.slipAngle) * 57.2958;
+  return clamp(
+    Math.max(
+      (state.feedbackSkid - 0.08) / 0.92,
+      clamp((slipDeg - 4) / 22, 0, 1) * clamp(speed / 14, 0, 1),
+      state.wheelSlip * clamp(1 - speed / 30, 0.25, 1),
+      (state.handbrakeLock ?? 0) * clamp(speed / 12, 0, 1)
+    ),
+    0, 1
+  );
 }
 
 /** Flipbook frame 0 to 15 for a smoke particle at age01 of its life.
@@ -615,9 +642,24 @@ export class TireMarkSystem {
         ? this.prevSideX[w] : sideX;
       const startSideZ = this.prevSideX[w] !== 0 || this.prevSideZ[w] !== 0
         ? this.prevSideZ[w] : sideZ;
+      // Sample height at every ribbon vertex, not only the wheel
+      // centre. On a banked road the uphill edge sits up to about
+      // 17 mm above centre height, more than the 8 mm decal lift,
+      // so centre height alone sinks that edge under the asphalt.
+      const y00 = heightAt
+        ? heightAt(this.prevX[w] - startSideX, this.prevZ[w] - startSideZ)
+        : this.prevY[w];
+      const y01 = heightAt
+        ? heightAt(this.prevX[w] + startSideX, this.prevZ[w] + startSideZ)
+        : this.prevY[w];
+      const y10 = heightAt
+        ? heightAt(wheel.x - sideX, wheel.z - sideZ) : groundY;
+      const y11 = heightAt
+        ? heightAt(wheel.x + sideX, wheel.z + sideZ) : groundY;
       this.emitSegment(
-        this.prevX[w], this.prevY[w], this.prevZ[w],
-        wheel.x, groundY, wheel.z,
+        this.prevX[w], this.prevZ[w],
+        wheel.x, wheel.z,
+        y00, y01, y10, y11,
         startSideX, startSideZ, sideX, sideZ, alpha,
         this.markScratch[0], this.markScratch[1], this.markScratch[2],
         grammar
@@ -631,8 +673,9 @@ export class TireMarkSystem {
   }
 
   private emitSegment(
-    x0: number, y0: number, z0: number,
-    x1: number, y1: number, z1: number,
+    x0: number, z0: number,
+    x1: number, z1: number,
+    y00: number, y01: number, y10: number, y11: number,
     startSideX: number, startSideZ: number,
     endSideX: number, endSideZ: number,
     alpha: number, r: number, g: number, b: number,
@@ -648,13 +691,13 @@ export class TireMarkSystem {
     // road. The sub millimetre cycle only separates overlapping
     // joints from each other. Start edge reuses the previous joint
     // side vector, so the strip is connected with zero wedge gaps.
-    const lift = 0.008 + (i % 4) * 0.0006;
+    const lift = SKID_MARK_LIFT + (i % 4) * 0.0006;
     const v = i * 4;
     const p = this.positions;
-    p[v * 3] = x0 - startSideX;     p[v * 3 + 1] = y0 + lift; p[v * 3 + 2] = z0 - startSideZ;
-    p[v * 3 + 3] = x0 + startSideX; p[v * 3 + 4] = y0 + lift; p[v * 3 + 5] = z0 + startSideZ;
-    p[v * 3 + 6] = x1 - endSideX;   p[v * 3 + 7] = y1 + lift; p[v * 3 + 8] = z1 - endSideZ;
-    p[v * 3 + 9] = x1 + endSideX;   p[v * 3 + 10] = y1 + lift; p[v * 3 + 11] = z1 + endSideZ;
+    p[v * 3] = x0 - startSideX;     p[v * 3 + 1] = y00 + lift; p[v * 3 + 2] = z0 - startSideZ;
+    p[v * 3 + 3] = x0 + startSideX; p[v * 3 + 4] = y01 + lift; p[v * 3 + 5] = z0 + startSideZ;
+    p[v * 3 + 6] = x1 - endSideX;   p[v * 3 + 7] = y10 + lift; p[v * 3 + 8] = z1 - endSideZ;
+    p[v * 3 + 9] = x1 + endSideX;   p[v * 3 + 10] = y11 + lift; p[v * 3 + 11] = z1 + endSideZ;
     const c = this.colors;
     for (let k = 0; k < 4; k++) {
       const o = (v + k) * 4;
@@ -670,8 +713,8 @@ export class TireMarkSystem {
   }
 
   private ageSegments(dt: number): void {
-    if (dt <= 0) return;
-    let touched = false;
+    if (dt <= 0 || this.activeSegments <= 0) return;
+    let touched = 0;
     for (let i = 0; i < this.capacity; i++) {
       const age = this.age[i];
       if (age >= this.life[i]) continue;
@@ -683,13 +726,16 @@ export class TireMarkSystem {
       const alpha = this.baseAlpha[i] * fade * fade;
       const v = i * 4;
       for (let k = 0; k < 4; k++) this.colors[(v + k) * 4 + 3] = alpha;
-      this.colorAttr.addUpdateRange(v * 4 + 3, 13);
-      touched = true;
+      // Cap update ranges: thousands of fading segments each
+      // adding a range costs more than one full buffer upload.
+      if (touched < 32) this.colorAttr.addUpdateRange(v * 4 + 3, 13);
+      touched++;
       if (next >= this.life[i]) {
         this.activeSegments = Math.max(0, this.activeSegments - 1);
       }
     }
-    if (touched) this.colorAttr.needsUpdate = true;
+    if (touched > 32) this.colorAttr.clearUpdateRanges();
+    if (touched > 0) this.colorAttr.needsUpdate = true;
   }
 
   dispose(): void {
@@ -876,6 +922,7 @@ export class MudSpraySystem {
   private readonly emitAcc = new Float64Array(4);
   private cursor = 0;
   private disposed = false;
+  private wasAlive = false;
 
   constructor(scene: THREE.Object3D | null, quality: QualityName | { name: QualityName }) {
     const budget = budgetFor(quality);
@@ -1109,10 +1156,13 @@ export class MudSpraySystem {
       this.colors[i * 4 + 3] = this.baseAlpha[i] * fadeIn * fadeOut * fadeOut;
     }
     this.activeParticles = alive;
-    this.posAttr.needsUpdate = true;
-    this.colorAttr.needsUpdate = true;
-    this.sizeAttr.needsUpdate = true;
-    this.rotAttr.needsUpdate = true;
+    if (alive > 0 || this.wasAlive) {
+      this.posAttr.needsUpdate = true;
+      this.colorAttr.needsUpdate = true;
+      this.sizeAttr.needsUpdate = true;
+      this.rotAttr.needsUpdate = true;
+    }
+    this.wasAlive = alive > 0;
   }
 
   dispose(): void {
@@ -1299,7 +1349,7 @@ export function makeSplatterDecalTexture(): THREE.Texture {
 // A procedural 512x512 canvas holds a 4x4 billowing flipbook: each
 // frame the blob cluster drifts outward, grows, and thins, so a puff
 // visibly boils as it ages instead of scaling one static sprite.
-// Particles are a preallocated ring buffer in one Points cloud.
+// Particles are a preallocated ring buffer in one instanced draw.
 // Per particle attributes carry size, rotation, flipbook frame, seed,
 // and shade. The fragment shader lights the puff: texture luminance
 // mixes a cool slate shadow tint into a warm sun tint, and a view
@@ -1418,27 +1468,33 @@ export function makeSmokeFlipbookTexture(): THREE.Texture {
   return texture;
 }
 
+// Instanced billboard quads, not gl_Points: point size clamps at
+// a few hundred pixels on many GPUs, which squares off a close
+// drift cloud exactly when it fills the chase camera. One
+// InstancedBufferGeometry draw carries the whole flipbook pool.
 const SMOKE_VERTEX = [
-  "attribute vec4 aColor;",
-  "attribute float aSize;",
-  "attribute float aRot;",
-  "attribute float aFrame;",
-  "uniform float uPixelScale;",
-  "uniform float uMaxPointSize;",
+  "attribute vec3 iPos;",
+  "attribute vec4 iColor;",
+  "attribute float iSize;",
+  "attribute float iRot;",
+  "attribute float iFrame;",
   "varying vec4 vColor;",
-  "varying float vRot;",
+  "varying vec2 vUv;",
   "varying float vFrame;",
   "varying vec3 vWorldPos;",
   "void main() {",
-  "  vColor = aColor;",
-  "  vRot = aRot;",
-  "  vFrame = aFrame;",
-  "  vec4 world = modelMatrix * vec4(position, 1.0);",
-  "  vWorldPos = world.xyz;",
-  "  vec4 mv = viewMatrix * world;",
-  "  float size = aSize * uPixelScale / max(0.6, -mv.z);",
-  "  gl_PointSize = clamp(size, 0.0, uMaxPointSize);",
-  "  gl_Position = projectionMatrix * mv;",
+  "  vColor = iColor;",
+  "  vUv = uv;",
+  "  vFrame = iFrame;",
+  "  float c = cos(iRot);",
+  "  float sn = sin(iRot);",
+  "  vec2 q = vec2(position.x * c - position.y * sn,",
+  "    position.x * sn + position.y * c);",
+  "  vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);",
+  "  vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);",
+  "  vec3 world = iPos + (right * q.x + up * q.y) * iSize;",
+  "  vWorldPos = world;",
+  "  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);",
   "}"
 ].join("\n");
 
@@ -1448,17 +1504,12 @@ const SMOKE_FRAGMENT = [
   "uniform vec3 uSunTint;",
   "uniform vec3 uShadowTint;",
   "varying vec4 vColor;",
-  "varying float vRot;",
+  "varying vec2 vUv;",
   "varying float vFrame;",
   "varying vec3 vWorldPos;",
   "void main() {",
-  "  vec2 pc = gl_PointCoord - vec2(0.5);",
-  "  float c = cos(vRot);",
-  "  float s = sin(vRot);",
-  "  vec2 rotated = vec2(pc.x * c - pc.y * s, pc.x * s + pc.y * c) + vec2(0.5);",
-  "  if (rotated.x < 0.0 || rotated.x > 1.0 || rotated.y < 0.0 || rotated.y > 1.0) discard;",
   "  vec2 cell = vec2(mod(vFrame, 4.0), floor(vFrame / 4.0));",
-  "  vec2 uv = (cell + rotated) * 0.25;",
+  "  vec2 uv = (cell + vUv) * 0.25;",
   "  vec4 tex = texture2D(uMap, uv);",
   "  float a = tex.a * vColor.a;",
   "  if (a < 0.004) discard;",
@@ -1481,10 +1532,13 @@ export class TireSmokeSystem {
   /** Master switch. Facade exposes setSmokeEnabled for the handover
    *  while carView legacy smoke is being retired. */
   enabled = true;
+  /** One instanced flipbook draw for the whole pool. */
+  readonly isInstanced = true;
+  readonly drawCalls = 1;
 
   private readonly scene: THREE.Object3D | null;
-  private readonly points: THREE.Points;
-  private readonly geometry: THREE.BufferGeometry;
+  private readonly mesh: THREE.Mesh;
+  private readonly geometry: THREE.InstancedBufferGeometry;
   private readonly material: THREE.ShaderMaterial;
   private readonly texture: THREE.Texture;
   private readonly positions: Float32Array;
@@ -1499,11 +1553,12 @@ export class TireSmokeSystem {
   private readonly baseAlpha: Float32Array;
   private readonly life: Float32Array;
   private readonly maxLife: Float32Array;
-  private readonly posAttr: THREE.BufferAttribute;
-  private readonly colorAttr: THREE.BufferAttribute;
-  private readonly sizeAttr: THREE.BufferAttribute;
-  private readonly rotAttr: THREE.BufferAttribute;
-  private readonly frameAttr: THREE.BufferAttribute;
+  private readonly posAttr: THREE.InstancedBufferAttribute;
+  private readonly colorAttr: THREE.InstancedBufferAttribute;
+  private readonly sizeAttr: THREE.InstancedBufferAttribute;
+  private readonly rotAttr: THREE.InstancedBufferAttribute;
+  private readonly frameAttr: THREE.InstancedBufferAttribute;
+  private wasAlive = false;
   private readonly emitAcc = new Float64Array(4);
   private brakeAcc = 0;
   private cursor = 0;
@@ -1529,22 +1584,33 @@ export class TireSmokeSystem {
     this.life = new Float32Array(cap);
     this.maxLife = new Float32Array(cap).fill(1);
     for (let i = 0; i < cap; i++) this.positions[i * 3 + 1] = -999;
-    this.geometry = new THREE.BufferGeometry();
-    this.posAttr = new THREE.BufferAttribute(this.positions, 3);
+    this.geometry = new THREE.InstancedBufferGeometry();
+    this.geometry.instanceCount = cap;
+    // Unit billboard quad. Dead instances have size 0 and collapse.
+    this.geometry.setAttribute("position", new THREE.BufferAttribute(
+      new Float32Array([
+        -0.5, -0.5, 0, 0.5, -0.5, 0, -0.5, 0.5, 0, 0.5, 0.5, 0
+      ]), 3));
+    // Flipbook texture is flipY false, so the top quad edge reads
+    // v 0, matching the old gl_PointCoord orientation.
+    this.geometry.setAttribute("uv", new THREE.BufferAttribute(
+      new Float32Array([0, 1, 1, 1, 0, 0, 1, 0]), 2));
+    this.geometry.setIndex([0, 1, 2, 1, 3, 2]);
+    this.posAttr = new THREE.InstancedBufferAttribute(this.positions, 3);
     this.posAttr.setUsage(THREE.DynamicDrawUsage);
-    this.colorAttr = new THREE.BufferAttribute(this.colors, 4);
+    this.colorAttr = new THREE.InstancedBufferAttribute(this.colors, 4);
     this.colorAttr.setUsage(THREE.DynamicDrawUsage);
-    this.sizeAttr = new THREE.BufferAttribute(this.sizes, 1);
+    this.sizeAttr = new THREE.InstancedBufferAttribute(this.sizes, 1);
     this.sizeAttr.setUsage(THREE.DynamicDrawUsage);
-    this.rotAttr = new THREE.BufferAttribute(this.rotations, 1);
+    this.rotAttr = new THREE.InstancedBufferAttribute(this.rotations, 1);
     this.rotAttr.setUsage(THREE.DynamicDrawUsage);
-    this.frameAttr = new THREE.BufferAttribute(this.frames, 1);
+    this.frameAttr = new THREE.InstancedBufferAttribute(this.frames, 1);
     this.frameAttr.setUsage(THREE.DynamicDrawUsage);
-    this.geometry.setAttribute("position", this.posAttr);
-    this.geometry.setAttribute("aColor", this.colorAttr);
-    this.geometry.setAttribute("aSize", this.sizeAttr);
-    this.geometry.setAttribute("aRot", this.rotAttr);
-    this.geometry.setAttribute("aFrame", this.frameAttr);
+    this.geometry.setAttribute("iPos", this.posAttr);
+    this.geometry.setAttribute("iColor", this.colorAttr);
+    this.geometry.setAttribute("iSize", this.sizeAttr);
+    this.geometry.setAttribute("iRot", this.rotAttr);
+    this.geometry.setAttribute("iFrame", this.frameAttr);
     this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
     this.texture = makeSmokeFlipbookTexture();
     this.material = new THREE.ShaderMaterial({
@@ -1552,8 +1618,6 @@ export class TireSmokeSystem {
       fragmentShader: SMOKE_FRAGMENT,
       uniforms: {
         uMap: { value: this.texture },
-        uPixelScale: { value: 560 },
-        uMaxPointSize: { value: 420 },
         // Direction toward the sun, warm sun tint, cool shadow tint.
         // Coordinator may retune with setSun when the sky changes.
         uSunDir: { value: new THREE.Vector3(-0.45, 0.72, -0.35) },
@@ -1564,18 +1628,18 @@ export class TireSmokeSystem {
       depthWrite: false,
       depthTest: true
     });
-    this.points = new THREE.Points(this.geometry, this.material);
-    this.points.frustumCulled = false;
+    this.mesh = new THREE.Mesh(this.geometry, this.material);
+    this.mesh.frustumCulled = false;
     // Above marks and spray, below UI. Same band the old smoke used.
-    this.points.renderOrder = 10;
-    this.group.add(this.points);
+    this.mesh.renderOrder = 10;
+    this.group.add(this.mesh);
     if (scene) scene.add(this.group);
   }
 
   setViewport(heightPx: number, fovDeg: number): void {
-    const half = Math.tan(clamp(fovDeg, 20, 120) * Math.PI / 360);
-    this.material.uniforms.uPixelScale.value =
-      clamp(heightPx, 120, 4320) * 0.5 / Math.max(0.1, half);
+    // Instanced billboards scale in world space, so viewport size
+    // no longer feeds a point size uniform. Kept for the facade.
+    void heightPx; void fovDeg;
   }
 
   /** Sun direction toward the sun plus optional tints, display space. */
@@ -1626,16 +1690,7 @@ export class TireSmokeSystem {
     const rx = -fz;
     const rz = fx;
     const smokeScale = clamp(state.smokeScale ?? 1, 0.2, 2);
-    const slipDeg = Math.abs(state.slipAngle) * 57.2958;
-    const driftAmount = clamp(
-      Math.max(
-        (state.feedbackSkid - 0.08) / 0.92,
-        clamp((slipDeg - 4) / 22, 0, 1) * clamp(speed / 14, 0, 1),
-        state.wheelSlip * clamp(1 - speed / 30, 0.25, 1),
-        (state.handbrakeLock ?? 0) * clamp(speed / 12, 0, 1)
-      ),
-      0, 1
-    );
+    const driftAmount = smokeDriftAmount(state);
     const count = Math.min(4, wheels.length);
     for (let w = 0; w < count; w++) {
       const wheel = wheels[w];
@@ -1798,11 +1853,16 @@ export class TireSmokeSystem {
       this.colors[i * 4 + 3] = smokeAlphaAt(age01, this.baseAlpha[i]);
     }
     this.activeParticles = alive;
-    this.posAttr.needsUpdate = true;
-    this.colorAttr.needsUpdate = true;
-    this.sizeAttr.needsUpdate = true;
-    this.rotAttr.needsUpdate = true;
-    this.frameAttr.needsUpdate = true;
+    // Idle pool uploads nothing. The frame the last puff dies
+    // still uploads once so its quad collapses on screen.
+    if (alive > 0 || this.wasAlive) {
+      this.posAttr.needsUpdate = true;
+      this.colorAttr.needsUpdate = true;
+      this.sizeAttr.needsUpdate = true;
+      this.rotAttr.needsUpdate = true;
+      this.frameAttr.needsUpdate = true;
+    }
+    this.wasAlive = alive > 0;
   }
 
   dispose(): void {

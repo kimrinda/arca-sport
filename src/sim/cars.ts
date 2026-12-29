@@ -3,7 +3,7 @@
 // arcade tuning derived from the headline stats, not measured data.
 //
 // Phase 6 roster: four authored multi-LOD GLB cars (see
-// tools/generate_car_glbs.py and public/assets/cars/README.md). The old
+// tools/generate_car_glbs.py and public/assets/jp-v1/cars/README.md). The old
 // procedural Alpen RS and Vulcano V10 are replaced by the Mistral W16 and
 // Toro V12; their ids survive as save migration aliases below.
 
@@ -130,9 +130,9 @@ export const CAR_SPECS: CarSpec[] = [
       { name: "Deep Current", hex: 0x14555a }
     ],
     modelLods: [
-      "assets/cars/kaze-gt-lod0.glb",
-      "assets/cars/kaze-gt-lod1.glb",
-      "assets/cars/kaze-gt-lod2.glb"
+      "assets/jp-v1/models/kaze-gt-lod0.glb",
+      "assets/jp-v1/models/kaze-gt-lod1.glb",
+      "assets/jp-v1/models/kaze-gt-lod2.glb"
     ],
     exhaustNodes: [
       { name: "Exhaust_L", position: [-2.34, 0.35, -0.55] },
@@ -200,9 +200,9 @@ export const CAR_SPECS: CarSpec[] = [
       { name: "Plum Wine", hex: 0x5e2233 }
     ],
     modelLods: [
-      "assets/cars/sakura-rz-lod0.glb",
-      "assets/cars/sakura-rz-lod1.glb",
-      "assets/cars/sakura-rz-lod2.glb"
+      "assets/jp-v1/cars/sakura-rz-lod0.glb",
+      "assets/jp-v1/cars/sakura-rz-lod1.glb",
+      "assets/jp-v1/cars/sakura-rz-lod2.glb"
     ],
     exhaustNodes: [
       { name: "Exhaust_L", position: [-2.3, 0.32, -0.48] },
@@ -270,9 +270,9 @@ export const CAR_SPECS: CarSpec[] = [
       { name: "Cobalt Charge", hex: 0x1b3a8f }
     ],
     modelLods: [
-      "assets/cars/toro-v12-lod0.glb",
-      "assets/cars/toro-v12-lod1.glb",
-      "assets/cars/toro-v12-lod2.glb"
+      "assets/jp-v1/cars/toro-v12-lod0.glb",
+      "assets/jp-v1/cars/toro-v12-lod1.glb",
+      "assets/jp-v1/cars/toro-v12-lod2.glb"
     ],
     exhaustNodes: [
       { name: "Exhaust_L", position: [-2.35, 0.44, -0.19] },
@@ -340,9 +340,9 @@ export const CAR_SPECS: CarSpec[] = [
       { name: "Violet Front", hex: 0x3d2a5e }
     ],
     modelLods: [
-      "assets/cars/mistral-w16-lod0.glb",
-      "assets/cars/mistral-w16-lod1.glb",
-      "assets/cars/mistral-w16-lod2.glb"
+      "assets/jp-v1/cars/mistral-w16-lod0.glb",
+      "assets/jp-v1/cars/mistral-w16-lod1.glb",
+      "assets/jp-v1/cars/mistral-w16-lod2.glb"
     ],
     exhaustNodes: [
       { name: "Exhaust_L", position: [-2.41, 0.4, -0.31] },

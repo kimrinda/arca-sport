@@ -5,7 +5,7 @@ import type { GroundKind } from "./textures.js";
 //
 // The photographic layer stack itself lives in textures.ts
 // (applyGroundBlend): six CC0 color layers from
-// public/assets/desktop-v4/nature (grass, forest floor leaf litter, dirt,
+// public/assets/jp-v1/nature (grass, forest floor leaf litter, dirt,
 // scree gravel, cliff strata, concrete; height field in the color
 // alpha channel) plus four detail normals, height sharpened
 // blending, a triplanar dominant pair for cliff, a second rotated
@@ -49,12 +49,12 @@ export const SPLAT_NEUTRAL: SplatData = [0, 0, 0, 0];
 
 /** Layer inventory for reports: file, tile metres, role. */
 export const TERRAIN_SPLAT_LAYERS = [
-  { layer: "grass", file: "desktop-v4/nature/grass-color.webp", tileMeters: 3.2, source: "Poly Haven leafy_grass, CC0 1.0" },
-  { layer: "forest leaf litter", file: "desktop-v4/nature/forest-color.webp", tileMeters: 3.6, source: "Poly Haven forest_leaves_02, CC0 1.0" },
-  { layer: "dirt", file: "desktop-v4/nature/dirt-color.webp", tileMeters: 2.8, source: "Poly Haven gravel_road, CC0 1.0" },
-  { layer: "scree gravel", file: "desktop-v4/nature/scree-color.webp", tileMeters: 2.4, source: "Poly Haven rocky_gravel, CC0 1.0" },
-  { layer: "cliff strata", file: "desktop-v4/nature/cliff-color.webp", tileMeters: 2.9, source: "Poly Haven cliff_side, CC0 1.0" },
-  { layer: "concrete", file: "desktop-v4/nature/concrete-color.webp", tileMeters: 3.4, source: "Poly Haven concrete_floor_worn_001, CC0 1.0" },
+  { layer: "grass", file: "jp-v1/nature/grass-color.webp", tileMeters: 3.2, source: "Poly Haven leafy_grass, CC0 1.0" },
+  { layer: "forest leaf litter", file: "jp-v1/nature/forest-color.webp", tileMeters: 3.6, source: "Poly Haven forest_leaves_02, CC0 1.0" },
+  { layer: "dirt", file: "jp-v1/nature/dirt-color.webp", tileMeters: 2.8, source: "Poly Haven gravel_road, CC0 1.0" },
+  { layer: "scree gravel", file: "jp-v1/nature/scree-color.webp", tileMeters: 2.4, source: "Poly Haven rocky_gravel, CC0 1.0" },
+  { layer: "cliff strata", file: "jp-v1/nature/cliff-color.webp", tileMeters: 2.9, source: "Poly Haven cliff_side, CC0 1.0" },
+  { layer: "concrete", file: "jp-v1/nature/concrete-color.webp", tileMeters: 3.4, source: "Poly Haven concrete_floor_worn_001, CC0 1.0" },
   { layer: "moss", file: "derived register", tileMeters: 0, source: "shader grade from moisture, curvature and canopy data" },
   { layer: "wet drainage", file: "derived register", tileMeters: 0, source: "shader grade from road distance and moisture data" }
 ] as const;

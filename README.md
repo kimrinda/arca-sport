@@ -5,11 +5,12 @@ touge circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.16.1 is a desktop alpha. A desktop browser with a discrete or
+Version 0.17.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
-hardware and touch devices. The full game download is about 86
-MB. First open is a light menu over a scene image. Pressing Drive shows
+hardware and touch devices. The production dist is 27,993,645 bytes. First load critical cold
+transfer is measured at 6,431,712 bytes and transfer to the ready
+button floor at 8,801,896 bytes by `tools/audit_dist.py --budget`. First open is a light menu over a scene image. Pressing Drive shows
 a real loading bar that stays until the circuit is truly ready, so a
 fast connection helps on first load.
 
@@ -104,7 +105,13 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.16.1 is the master overhaul pass: one road height formula
+Version 0.17.0 is the audit followup pass: the Japan valley is no
+longer dressing over the old tropical sectors, suppressed building,
+palm, and coffee assets are deleted, every shipped asset lives under
+`assets/jp-v1/`, Sakura RZ, Toro V12, and Mistral W16 are sculpted
+51k to 53k triangle authored GLBs, and smoke, skid, exhaust, horn,
+free rev, collision margin, and terrain trench checks are covered by
+tests. It builds on the 0.16 master overhaul: one road height formula
 for physics, ribbon, relief, skid marks, and contact shadow, spatial
 hash collision for guardrails and registered props, leaner post and
 shadow budgets, crossed plane exhaust flames with one pooled light,
@@ -131,8 +138,8 @@ the GPU saturates. The performance overlay reports FPS, frame p95,
 render size, governor scale, draw calls, triangles, active smoke, road
 pitch, and lateral offset for playtest reports. It builds on the
 0.13.1 loading gate fix. The pass sector runs about
-1.30 km from the switchbacks through coffee, hairpin, crest, and coast
-descent. Road elevation rises from about 2 m at the harbor to 118 m at
+1.30 km from the switchbacks through cedar forest, hairpin, crest, and
+valley descent. Road elevation rises from about 2 m in the village to 118 m at
 the crest. Smoothed grade reaches about 18.7 percent on the climb and
 22.8 percent on the descent, and slope force in the simulation follows
 the same spline the road ribbon renders. Terrain cross section is now
@@ -140,8 +147,8 @@ one sided mountain road: fractured cliff with strata, ledges, drip
 stains, lichen, talus, and selective retaining close to one shoulder,
 deep ravine with gullies, scree, valley forest, and a river line far
 below on the other. Cliff and ravine swap sides across the crest
-saddle. Farmhouses sit on ledge shelves above the drop, the lighthouse
-keeps its spur pad, guardrail follows the ravine lip through the pass
+saddle. Village houses and retaining walls sit on ledge shelves above
+the drop, guardrail follows the ravine lip through the pass
 and only joins the cliff side at the hairpin and sharp corners, and
 corridor collision still scrapes and deflects instead of dropping the
 car. AI braking now accounts for slope, so descent braking points move
@@ -183,12 +190,11 @@ residency ceiling both fall.
 It builds on 0.8.0 residual feel fixes, 0.7.0 drift smoothness, 0.6.0
 pointer lock mouse look, tire marks, mud, staged startup, and the 0.5.0
 anchored chase camera, pedal and brake ramps, rebuilt Kaze GT nose and
-rear, and rebalanced synthesized engine. The Kaze GT,
-vegetation species, and building kit are authored models made for this
+rear, and rebalanced synthesized engine. The Kaze GT and vegetation species are authored models made for this
 project in Blender and shipped as GLB levels of detail with impostors.
-The harbor, coffee highland, spawn, and lighthouse hairpin sectors carry
-the authored placement: a regraded coffee corridor with terraces and a
-farmhouse clearing, forest carpet backdrops, harbor street fabric, and a
+The village, cedar pass, spawn, and hairpin sectors carry the authored
+placement: cedar and cypress forest, rice paddies, a brand free
+convenience store, houses, curve mirrors, retaining walls, and a
 seven layer photographic ground blend (grass, forest floor, dirt, scree,
 cliff, concrete, sand) driven by slope, moisture, curvature, and road distance.
 Road, rock, bark, carbon, and leather surfaces use photographic CC0
@@ -204,9 +210,8 @@ color grade, SMAA or MSAA, and a staggered reflection probe for paint and
 glass. Every texture and model has a canvas or procedural fallback, so a
 failed asset request degrades the frame instead of breaking the game.
 
-Visuals are stylized rather than photoreal. The authored sectors and the
-Kaze GT lead; sectors outside the authored gate and the other three cars
-are visibly simpler. There is no online leaderboard, traffic, damage
+Visuals are stylized rather than photoreal. The authored sectors and
+the Kaze GT lead; sectors outside the authored gate remain simpler. There is no online leaderboard, traffic, damage
 model, or tuning parts yet.
 
 ## Performance
@@ -218,12 +223,15 @@ width, High 1920 px, Medium 1600 px, Low 1280 px. An adaptive governor
 steps render scale through 1, 0.85, 0.7, and 0.6 under sustained frame
 pressure and recovers when there is headroom. Touch devices start on Low.
 
-The 0.10.0 nature pass deleted superseded texture generations: dist
-falls from about 93.3 MB to 86.1 MB, first load critical estimate from
-22.49 MB to about 22.1 MB, and texture residency ceiling from about
-0.80 GB to 0.62 GB. Coffee sector visible vegetation triangles fall in
-the lane harness while verge grass density rises. Those are budget measurements,
-not frame rate claims. Real GPU frame rate, thermals, and driving feel
+The 0.17.0 audit followup deletes suppressed identity assets and
+consolidates the pack: dist is 27,993,645 bytes, first load critical
+cold transfer is 6,431,712 bytes, transfer to ready floor is
+8,801,896 bytes, deferred stream is 12,944,412 bytes, and texture
+residency ceiling is 143,601,806 bytes. Headless sector proxy draw
+calls still miss the 140 target in most sectors and cedar pass proxy
+triangles remain above 650k, so draw, triangle, submit, startup, GPU
+percentage, and frame rate are not claimed here. Those are budget
+measurements, not frame rate claims. Real GPU frame rate, thermals, and driving feel
 still need desktop playtesting. Press O or use the garage button for the
 performance overlay: FPS, frame p50, p95, p99, simulation and submit
 milliseconds, draw calls, triangles, render size, governor scale, car,
@@ -240,7 +248,7 @@ npm run dev
 npm run build
 ```
 
-Forty eight tests cover car spec separation, AI full laps for all four cars,
+One hundred tests cover car spec separation, AI full laps for all four cars,
 drift initiation and catch, braking and top speed ordering, rear wheel
 drive versus all wheel drive behavior, gear shifts, exhaust bang triggers and per car character, mountain pass elevation and grade, track
 query, lap sectors, drift scoring, ghost sampling, input recording round
@@ -257,13 +265,13 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.16.1 is a desktop alpha, not a clean alpha. Known limits: the
-download is large for a browser game, first load streams tens of megabytes
-of textures and models, texture residency is still high without GPU
-compressed textures, the authored presentation covers the harbor, coffee,
-spawn, and hairpin sectors more deeply than the rest of the circuit, only
-the Kaze GT has the authored hero model, and desktop GPU frame rate and
-handling feel are still being playtested.
+Version 0.17.0 is a desktop alpha, not a clean alpha. Known limits:
+headless proxy draw calls miss the 140 target in most sectors, cedar
+pass proxy triangles remain above 650k, startup time and GPU
+percentage still need measurement on the target desktop, the Kaze GT
+LOD0 GLB is 2,302,992 bytes at 207,876 triangles and remains above
+the 1.2 MB audit target without mesh simplification, and handling
+feel is still being playtested.
 
 ## Credits
 

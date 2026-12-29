@@ -1,33 +1,25 @@
 #!/usr/bin/env python3
-"""Texture tier pass: resize low frequency maps, re-encode the
-heaviest color maps at a measured quality floor.
+"""Texture tier pass: resize low frequency maps to the Route A
+caps, with vectors renormalized for normal maps.
 
-Residency is the target, not just download bytes. A 1024 map
-is 5.3 MiB of RGBA GPU memory with mips, a 512 map is
-1.3 MiB, a 2048 map is 21.3 MiB. Roughness and ORM style
-data is low frequency, so halving it is invisible at chase
-distance and quarters its residency. The three 2048 building
-normal maps halve to 1024 with vectors renormalized after
-the resize, matching the rest of the facade pack. Atlas and
-roof color halve to 1024 for the same reason: both are
-repeat or atlas surfaces read at distance, never hero close
-ups. Hero close surfaces keep their size on purpose: road
-asphalt, ground color, cliff, bark, rock, alpha cards and
-the sign atlas are not touched here.
-
-Re-encode targets were measured before this pass: WebP
-quality 84 against the shipped files holds PSNR at or above
-39 dB on ground and asphalt detail and at or above 40 dB on
-the desktop-v2 ground layers, alpha height field included,
-which clears the 38 dB floor tools/compress_assets.py uses
-for that alpha. A file is only replaced when the new encode
-is smaller.
+Caps: building facade color 1024 and ORM 512 in KTX2 (owned
+by tools/encode_ktx2.mjs --tier-facade), building normals 512
+WebP here, critical road roughness and normal 512 WebP here.
+Normal maps stay WebP on purpose: ETC1S banding shows first
+in tangent space data, so the tier lever for normals is
+resolution, not codec. A 1024 map is 5.3 MiB of RGBA GPU
+memory with mips, a 512 map is 1.3 MiB, so halving quarters
+residency and cuts first load at the same time. Roughness is
+low frequency data; halving it is invisible at chase
+distance. Hero color surfaces keep their size: asphalt and
+ground color, alpha cards and the sign atlas move to KTX2
+instead of shrinking.
 
 Manifests that carry bytes or dimensions for a changed file
-are updated in place: desktop-v2 and desktop-v3 buildings.
-The desktop manifest carries no sizes. Licence ledger rows
-in docs/LICENSES.md are a coordinator update; this tool
-prints the new numbers for that pass.
+are updated in place: jp-v1 buildings and jp-v1
+nature. The desktop manifest carries no sizes. Licence
+ledger rows in docs/LICENSES.md are a coordinator update;
+this tool prints the new numbers for that pass.
 
 Usage: python3 tools/texture_tier.py [--dry-run]
        [--report out.json]
@@ -47,37 +39,32 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "public"
 
 # (relative path, max dimension, webp quality, kind)
+BUILDING_NORMALS = [
+    "brick", "concrete", "door", "metal", "metal-roof", "paint",
+    "plaster", "roof-tile", "siding", "stone", "timber",
+]
 RESIZE = [
-    ("assets/desktop-v3/buildings/metal-roof-normal.webp", 1024, 92, "normal"),
-    ("assets/desktop-v3/buildings/roof-tile-normal.webp", 1024, 92, "normal"),
-    ("assets/desktop-v3/buildings/siding-normal.webp", 1024, 92, "normal"),
-    ("assets/desktop/final/road-asphalt-rough.webp", 512, 88, "data"),
-    ("assets/desktop/final/road-concrete-rough.webp", 512, 88, "data"),
-    ("assets/desktop/final/road-gravel-rough.webp", 512, 88, "data"),
-    ("assets/desktop/final/road-dirt-rough.webp", 512, 88, "data"),
-    ("assets/desktop/asphalt-rough.webp", 512, 88, "data"),
-    ("assets/desktop/grass-leafy-rough.webp", 512, 88, "data"),
-    ("assets/desktop/rock-face-rough.webp", 512, 88, "data"),
-    ("assets/desktop/cliff-rough.webp", 512, 88, "data"),
-    ("assets/desktop-v2/grass-normal.webp", 512, 92, "normal"),
-    ("assets/desktop-v2/forest-normal.webp", 512, 92, "normal"),
-    ("assets/desktop-v2/cliff-normal.webp", 512, 92, "normal"),
-    ("assets/desktop-v2/gravel-normal.webp", 512, 92, "normal"),
-    ("assets/desktop/final/atlas-color.webp", 1024, 84, "color"),
-    ("assets/desktop/final/roof-color.webp", 1024, 84, "color"),
+    (f"assets/jp-v1/buildings/{name}-normal.webp", 512, 92, "normal")
+    for name in BUILDING_NORMALS
+] + [
+    # Critical road data maps. Asphalt color stays 2048; its
+    # roughness and normal are low frequency relief read at
+    # chase distance, and roadRelief shares both files, so
+    # one tier serves both loaders with no duplicate copy.
+    ("assets/jp-v1/nature/asphalt-rough.webp", 512, 88, "data"),
+    ("assets/jp-v1/nature/asphalt-normal.webp", 512, 92, "normal"),
+    # Deferred nature normals above the 512 cap. Cliff, dirt,
+    # rock and bark relief reads through the color layer and
+    # macro shading at driving distance.
+    ("assets/jp-v1/nature/cliff-normal.webp", 512, 92, "normal"),
+    ("assets/jp-v1/nature/dirt-normal.webp", 512, 92, "normal"),
+    ("assets/jp-v1/nature/rock-normal.webp", 512, 92, "normal"),
+    ("assets/jp-v1/nature/bark-normal.webp", 512, 92, "normal"),
+    ("assets/jp-v1/nature/concrete-normal.webp", 512, 92, "normal"),
 ]
 
 # (relative path, webp quality) same dimensions, smaller file.
-REENCODE = [
-    ("assets/desktop-v2/grass-color.webp", 84),
-    ("assets/desktop-v2/forest-color.webp", 84),
-    ("assets/desktop-v2/cliff-color.webp", 84),
-    ("assets/desktop-v2/dirt-color.webp", 84),
-    ("assets/desktop-v2/scree-color.webp", 84),
-    ("assets/desktop-v2/concrete-color.webp", 84),
-    ("assets/desktop/final/ground-color.webp", 84),
-    ("assets/desktop/final/asphalt-detail-color.webp", 84),
-]
+REENCODE = []
 
 
 def residency(width: int, height: int) -> int:
@@ -121,37 +108,12 @@ def update_manifests(changed: dict[str, dict]) -> list[str]:
     """Refresh bytes, sha256 and dimensions where a manifest
     records them for a changed file."""
     updated = []
-    v2_path = PUBLIC / "assets/desktop-v2/manifest.json"
-    if v2_path.exists():
-        manifest = json.loads(v2_path.read_text())
-        touched = False
-        for section in ("layers", "normals"):
-            for entry in manifest.get(section, []):
-                rel = f"assets/desktop-v2/{entry['file']}"
-                if rel in changed:
-                    info = changed[rel]
-                    entry["bytes"] = info["bytesAfter"]
-                    entry["sha256"] = info["sha256After"]
-                    entry["width"] = info["widthAfter"]
-                    entry["height"] = info["heightAfter"]
-                    touched = True
-        if touched:
-            entries = manifest.get("layers", []) + manifest.get("normals", [])
-            manifest["totalBytes"] = sum(e["bytes"] for e in entries)
-            pixels = sum(e["width"] * e["height"] for e in entries)
-            manifest["totalMegapixels"] = round(pixels / 1_000_000, 3)
-            manifest["gpuMegabytesWithMips"] = round(
-                sum(residency(e["width"], e["height"]) for e in entries)
-                / 1_000_000, 1
-            )
-            v2_path.write_text(json.dumps(manifest, indent=1) + "\n")
-            updated.append(str(v2_path.relative_to(ROOT)))
-    buildings_path = PUBLIC / "assets/desktop-v3/buildings/manifest.json"
+    buildings_path = PUBLIC / "assets/jp-v1/buildings/manifest.json"
     if buildings_path.exists():
         manifest = json.loads(buildings_path.read_text())
         touched = False
         for entry in manifest.get("files", []):
-            rel = f"assets/desktop-v3/buildings/{entry['file']}"
+            rel = f"assets/jp-v1/buildings/{entry['file']}"
             if rel in changed:
                 info = changed[rel]
                 entry["bytes"] = info["bytesAfter"]
@@ -166,6 +128,27 @@ def update_manifests(changed: dict[str, dict]) -> list[str]:
                 json.dumps(manifest, indent=1) + "\n"
             )
             updated.append(str(buildings_path.relative_to(ROOT)))
+    nature_path = PUBLIC / "assets/jp-v1/nature/manifest.json"
+    if nature_path.exists():
+        manifest = json.loads(nature_path.read_text())
+        touched = False
+        for entry in manifest.get("assets", []):
+            rel = f"assets/jp-v1/nature/{entry['file']}"
+            if rel in changed:
+                info = changed[rel]
+                entry["bytes"] = info["bytesAfter"]
+                entry["sha256"] = info["sha256After"]
+                entry["width"] = info["widthAfter"]
+                entry["height"] = info["heightAfter"]
+                touched = True
+        if touched:
+            manifest["totalBytes"] = sum(
+                e["bytes"] for e in manifest["assets"]
+            )
+            nature_path.write_text(
+                json.dumps(manifest, indent=1) + "\n"
+            )
+            updated.append(str(nature_path.relative_to(ROOT)))
     return updated
 
 

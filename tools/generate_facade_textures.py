@@ -10,9 +10,9 @@ brick courses), given baked ambient occlusion plus original streak
 and damp weathering, and packed as color, normal and ORM
 (occlusion in R, roughness in G, metalness in B) WebP files.
 
-Output: public/assets/desktop-v3/buildings/*.webp plus manifest.json
+Output: public/assets/jp-v1/buildings/*.webp plus manifest.json
 with per file provenance. The building GLBs reference these files by
-relative URI (../desktop-v3/buildings/...) so one shared pack serves
+relative URI (../jp-v1/buildings/...) so one shared pack serves
 all 22 building files instead of embedding a copy per GLB.
 
 Usage:
@@ -36,7 +36,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "public" / "assets" / "desktop-v3" / "buildings"
+OUT = ROOT / "public" / "assets" / "jp-v1" / "buildings"
 LEDGER = ROOT / "docs" / "desktop-sources.json"
 
 # Archive file stem -> shipped material key. Physical tile meters and
@@ -272,7 +272,7 @@ def main() -> int:
             ledger[f["name"]] = f
     OUT.mkdir(parents=True, exist_ok=True)
     only = {k.strip() for k in args.only.split(",") if k.strip()}
-    manifest = {"pack": "desktop-v3 buildings facade PBR",
+    manifest = {"pack": "jp-v1 buildings facade PBR",
                 "generator": "tools/generate_facade_textures.py",
                 "orm": "R occlusion, G roughness, B metalness",
                 "files": []}

@@ -29,16 +29,15 @@ export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
     anisotropy: 4, grassScale: 0.64, drawDistance: 380,
     reflectionTier: 1, postTier: 1, maxDpr: 1.5
   },
-  // High is the default desktop tier, so it is budgeted for a smooth
-  // frame first: 2048 shadow map over a tighter distance, unit
-  // vegetation and grass density, anisotropy 8 and a 620 m draw
-  // distance. The old profile paid a 4096 shadow map, 760 m draw
-  // distance and above unit density before the governor ever reacted,
-  // which is the heaviness players feel. Ultra keeps the heavy tier.
-  // Shadow distance 165 m: the caster gate in world update scales
-  // with it, so edge cells stop replaying into the shadow map a
-  // little sooner and the 2048 map covers a tighter span, which
-  // sharpens contact shadows instead of thinning the frame.
+  // High is the default desktop tier, budgeted for a smooth
+  // frame first at 1080p: 1024 shadow map over 92 m, 460 m
+  // draw distance, vegetation 0.85, grass 0.75, anisotropy 4,
+  // post tier 2 (2x MSAA, grade, no bloom, no SMAA),
+  // reflection tier 1 (HDRI environment only, no probe scene
+  // renders) and DPR capped at 1.5. Ultra keeps the heavy
+  // tier: 2560 target width, 2048 shadow, bloom, reflection
+  // probe and DPR 2.0. The governor only moves render width
+  // inside these profiles; it never relabels a lower tier.
   high: {
     name: "high", targetWidth: 1920, minWidth: 1152, shadowMap: 1024,
     shadowDistance: 92, vegetationScale: 0.85, particleScale: 0.65,

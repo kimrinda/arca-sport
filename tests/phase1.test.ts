@@ -11,6 +11,7 @@ import {
   TRACK_SAMPLES
 } from "../src/sim/track.js";
 import {
+  applyTerrainTrench,
   ROAD_BASE_LIFT,
   ROAD_CROWN_HEIGHT,
   ROAD_HALF_WIDTH,
@@ -21,6 +22,9 @@ import {
   roadShoulderDrop,
   roadTerrainCeiling,
   sampleRoadHeight,
+  terrainTrenchLimit,
+  TERRAIN_TRENCH_CLEARANCE,
+  TERRAIN_TRENCH_MARGIN,
   sampleRoadHeightInterpolated,
   sampleRoadSurface
 } from "../src/sim/surfaceHeight.js";
@@ -33,10 +37,22 @@ import {
   guardrailLateral,
   isPlacementClear,
   minPropLateral,
+  obbPlacementRadius,
   placementClearance,
   setCarCapsuleBody,
   type CarCapsuleBody
 } from "../src/sim/collision.js";
+import {
+  createCarState,
+  sampleGroundPose,
+  stepCar,
+  SIM_STEP
+} from "../src/sim/car.js";
+import { CAR_SPECS, getCarSpec } from "../src/sim/cars.js";
+import {
+  ensureGuardrailColliders,
+  worldCollision
+} from "../src/sim/worldColliders.js";
 
 const EPS = 1e-9;
 
@@ -313,4 +329,147 @@ test("scrub factor stays inside the 0.88 to 0.96 band for impacts", () => {
     const keep = collisionScrubFactor(speed);
     assert.ok(keep >= 0.88 && keep <= 0.96, `scrub at ${speed}: ${keep}`);
   }
+});
+
+test("terrain trench ceiling holds inside margin and rises smoothly outside", () => {
+  for (const sample of TRACK_SAMPLES) {
+    for (const lateral of [-8.05, -5.55, 0, 5.55, 8.05]) {
+      const limit = terrainTrenchLimit(sample, lateral);
+      approx(limit, sampleRoadHeight(sample, lateral) - TERRAIN_TRENCH_CLEARANCE,
+        EPS, `trench inside station ${sample.s} lateral ${lateral}`);
+      assert.ok(applyTerrainTrench(1e6, sample, lateral) <=
+        sampleRoadHeight(sample, lateral) - 0.12,
+        "terrain can never poke through the road inside the margin");
+    }
+  }
+  const sample = TRACK_SAMPLES[400];
+  const edge = ROAD_HALF_WIDTH + TERRAIN_TRENCH_MARGIN;
+  const inside = terrainTrenchLimit(sample, edge);
+  const justOutside = terrainTrenchLimit(sample, edge + 0.01);
+  assert.ok(Math.abs(justOutside - inside) < 0.01,
+    "trench limit is continuous at the margin, no step for a triangle to bridge");
+  let previous = -Infinity;
+  for (let lateral = edge; lateral <= edge + 8; lateral += 0.5) {
+    const limit = terrainTrenchLimit(sample, lateral) -
+      sampleRoadHeight(sample, lateral);
+    assert.ok(limit >= previous - EPS, "trench wall rises monotonically");
+    previous = limit;
+  }
+  approx(applyTerrainTrench(Number.NaN, sample, 0),
+    terrainTrenchLimit(sample, 0), EPS, "nan terrain clamps to the limit");
+});
+
+test("surface height never returns NaN for bad input", () => {
+  const sample = { y: Number.NaN, bank: Number.POSITIVE_INFINITY };
+  assert.ok(Number.isFinite(sampleRoadHeight(sample, Number.NaN)));
+  assert.ok(Number.isFinite(
+    sampleRoadHeightInterpolated(sample, sample, Number.NaN, Number.NaN)));
+  assert.ok(Number.isFinite(roadProfileDelta(Number.NaN)));
+});
+
+test("visual ribbon lateral interpolation stays under 5 mm grounding error", () => {
+  // Offsets mirror buildRoad in world.ts. Between vertices the
+  // ribbon is linear while the formula curves through crown and
+  // ruts; that gap is the true tire to visual road error on the
+  // paved surface and shoulder out to 7.4 m.
+  const offsets = [-7.4, -6.4, -5.9, -5.55, -4.6, -3.6, -3.4, -2.35,
+    -1.95, -1.7, -0.85, 0, 0.85, 1.7, 1.95, 2.35, 3.4, 3.6, 4.6,
+    5.55, 5.9, 6.4, 7.4];
+  let maxError = 0;
+  for (const sample of TRACK_SAMPLES) {
+    for (let i = 0; i < offsets.length - 1; i++) {
+      const a = offsets[i];
+      const b = offsets[i + 1];
+      const ha = sampleRoadHeight(sample, a);
+      const hb = sampleRoadHeight(sample, b);
+      for (let k = 1; k < 10; k++) {
+        const lateral = a + (b - a) * k / 10;
+        const linear = ha + (hb - ha) * k / 10;
+        maxError = Math.max(maxError,
+          Math.abs(linear - sampleRoadHeight(sample, lateral)));
+      }
+    }
+  }
+  assert.ok(maxError <= 0.005, `ribbon grounding error ${maxError} m`);
+});
+
+test("corner hit deflects velocity off both walls", () => {
+  const world = new CollisionWorld();
+  world.addSegment(-20, 5, 5, 5, 0.15);
+  world.addSegment(5, 5, 5, -20, 0.15);
+  const body = makeBody(3.6, 3.6, 7, 7, Math.PI / 4);
+  const result = world.resolveCar(body, createCollisionResult());
+  assert.equal(result.hit, true);
+  assertCarClear(world, body);
+  assert.ok(body.vx < 0, `vx deflects off the side wall, got ${body.vx}`);
+  assert.ok(body.vz < 0, `vz deflects off the top wall, got ${body.vz}`);
+});
+
+test("obb placement radius follows rotation against the road", () => {
+  approx(obbPlacementRadius(4, 2, 0), 2, EPS, "aligned box lateral extent");
+  approx(obbPlacementRadius(4, 2, Math.PI / 2), 4, EPS, "square box extent");
+  const radius = obbPlacementRadius(4, 2, Math.PI / 4);
+  approx(radius, (4 + 2) * Math.SQRT1_2, EPS, "diagonal box extent");
+  assert.equal(isPlacementClear(8.8, 8.8 + 0.8 + radius, radius), true);
+  assert.equal(isPlacementClear(8.8, 8.8 + 0.79 + radius, radius), false);
+});
+
+test("guardrail spatial hash candidate count stays bounded on a full lap", () => {
+  assert.equal(ensureGuardrailColliders() >= 900, true);
+  const out: number[] = [];
+  let max = 0;
+  let sum = 0;
+  for (const sample of TRACK_SAMPLES) {
+    const count = worldCollision.queryIds(sample.x, sample.z, 2.4, out);
+    max = Math.max(max, count);
+    sum += count;
+  }
+  assert.ok(max <= 32, `broadphase max candidates ${max}`);
+  assert.ok(sum / TRACK_SAMPLES.length <= 12,
+    `broadphase mean candidates ${sum / TRACK_SAMPLES.length}`);
+});
+
+test("ground plane residual stays inside suspension travel on a full lap", () => {
+  for (const spec of CAR_SPECS) {
+    let maxResidual = 0;
+    for (let i = 0; i < TRACK_SAMPLES.length; i += 3) {
+      const sample = TRACK_SAMPLES[i];
+      for (const yawOffset of [0, 0.5, -0.5]) {
+        const pose = sampleGroundPose(
+          sample.x, sample.z, sample.heading + yawOffset, spec, i);
+        for (const residual of pose.residual) {
+          maxResidual = Math.max(maxResidual, Math.abs(residual));
+        }
+        assert.ok(Number.isFinite(pose.y), `${spec.id} finite ground y`);
+      }
+    }
+    assert.ok(maxResidual < 0.04,
+      `${spec.id} max plane residual ${maxResidual} m`);
+    assert.ok(maxResidual < 0.085,
+      `${spec.id} residual inside suspension clamp`);
+  }
+});
+
+test("limiter state is exposed for exhaust and audio", () => {
+  const spec = getCarSpec("kaze-gt");
+  const car = createCarState(spec);
+  assert.equal(car.atLimiter, false);
+  // Top gear at the limiter: place the car on the start straight
+  // at near top speed under full throttle.
+  const topSpeed = spec.gearSpeeds[spec.gearSpeeds.length - 1];
+  car.vx = Math.cos(car.yaw) * topSpeed * 0.99;
+  car.vz = Math.sin(car.yaw) * topSpeed * 0.99;
+  car.gear = spec.gearSpeeds.length;
+  car.throttlePedal = 1;
+  const bangsBefore = car.exhaustBangCount;
+  let sawLimiter = false;
+  for (let i = 0; i < 240; i++) {
+    stepCar(car, {
+      steer: 0, throttle: 1, brake: 0, handbrake: false, nitro: false
+    }, SIM_STEP, spec);
+    if (car.atLimiter) sawLimiter = true;
+    assert.ok(Number.isFinite(car.x + car.z + car.y), "finite pose at limiter");
+  }
+  assert.equal(sawLimiter, true);
+  assert.ok(car.exhaustBangCount > bangsBefore, "limiter spends bang events");
 });

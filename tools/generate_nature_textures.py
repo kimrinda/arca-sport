@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seamless nature surface pack for Arca Sport (desktop-v4/nature).
+"""Seamless nature surface pack for Arca Sport (jp-v1/nature).
 
 Why this pack exists: the 0.10.0 nature audit measured the shipped
 ground layers and found the Minecraft read was not texel density.
@@ -37,7 +37,7 @@ is an original derivation:
 - normals seamless blended and renormalized, never mirrored, so
   tangent direction stays honest across the tile border.
 
-Outputs land in public/assets/desktop-v4/nature with a manifest
+Outputs land in public/assets/jp-v1/nature with a manifest
 recording provenance, dimensions, bytes, sha256 and before after
 seam and saturation statistics. Dimensions match the files they
 replace, so GPU residency is unchanged when the loader paths move.
@@ -55,7 +55,7 @@ from PIL import Image, ImageFilter
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 ASSETS = os.path.join(ROOT, "public", "assets")
-OUT = os.path.join(ASSETS, "desktop-v4", "nature")
+OUT = os.path.join(ASSETS, "jp-v1", "nature")
 
 
 def load(rel: str, size: int | None = None) -> np.ndarray:
@@ -229,13 +229,13 @@ COLORS = [
     ("concrete-color.webp", "desktop-v2/concrete-color.webp", None, 0.88,
      (0.99, 1.0, 1.01), 1.0, 0.60, True, 3.4,
      "Poly Haven concrete_floor_worn_001 CC0 1.0 via desktop-v2 concrete layer"),
-    ("asphalt-color.webp", "desktop-v3/road/asphalt-color.webp", None, 0.92,
+    ("asphalt-color.webp", "jp-v1/road/asphalt-color.webp", None, 0.92,
      (0.99, 1.0, 1.02), 1.0, 0.30, False, 5.55,
      "Poly Haven asphalt_02 CC0 1.0 via desktop-v3 road asphalt"),
-    ("shoulder-color.webp", "desktop-v3/road/shoulder-color.webp", None, 0.76,
+    ("shoulder-color.webp", "jp-v1/road/shoulder-color.webp", None, 0.76,
      (0.96, 1.0, 1.05), 1.02, 0.34, False, 3.1,
      "Poly Haven rocky_gravel and gravel_road CC0 1.0 via desktop-v3 shoulder"),
-    ("grassdirt-color.webp", "desktop-v3/road/grassdirt-color.webp", None, 0.78,
+    ("grassdirt-color.webp", "jp-v1/road/grassdirt-color.webp", None, 0.78,
      (0.97, 1.0, 0.95), 1.03, 0.30, False, 4.3,
      "Poly Haven leafy_grass and gravel_road CC0 1.0 via desktop-v3 grass dirt"),
     ("rock-color.webp", "desktop/rock-face-color.webp", None, 0.84,
@@ -259,9 +259,9 @@ NORMALS = [
      "Poly Haven gravel_road CC0 1.0 normal via desktop road dirt set"),
     ("concrete-normal.webp", "desktop/final/road-concrete-normal.webp", 1024, 3.4,
      "Poly Haven concrete_floor_worn_001 CC0 1.0 normal via desktop road concrete set"),
-    ("asphalt-normal.webp", "desktop-v3/road/asphalt-normal.webp", None, 5.55,
+    ("asphalt-normal.webp", "jp-v1/road/asphalt-normal.webp", None, 5.55,
      "Poly Haven asphalt_02 CC0 1.0 normal via desktop-v3 road asphalt"),
-    ("shoulder-normal.webp", "desktop-v3/road/shoulder-normal.webp", None, 3.1,
+    ("shoulder-normal.webp", "jp-v1/road/shoulder-normal.webp", None, 3.1,
      "Poly Haven rocky_gravel CC0 1.0 normal via desktop-v3 shoulder"),
     ("rock-normal.webp", "desktop/rock-face-normal.webp", None, 5.0,
      "Rock face CC0 normal via desktop pack, ledgered in docs/LICENSES.md"),
@@ -355,7 +355,7 @@ def main() -> None:
     # Roughness maps: seamless only, values preserved so wet and
     # polished registers keep their authored response.
     for name, source, tile, provenance in [
-        ("asphalt-rough.webp", "desktop-v3/road/asphalt-rough.webp", 5.55,
+        ("asphalt-rough.webp", "jp-v1/road/asphalt-rough.webp", 5.55,
          "Poly Haven asphalt_02 CC0 1.0 roughness via desktop-v3 road asphalt"),
         ("rock-rough.webp", "desktop/rock-face-rough.webp", 5.0,
          "Rock face CC0 roughness via desktop pack, ledgered in docs/LICENSES.md"),

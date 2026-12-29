@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the desktop-v3 road relief texture set for Arca Sport.
+"""Generate the jp-v1 road relief texture set for Arca Sport.
 
 Provenance: every photographic input is an existing CC0 1.0 file already
 recorded in docs/LICENSES.md (Poly Haven asphalt_02, rocky_gravel,
@@ -9,7 +9,7 @@ seams, blotch registers, a hand painted decal atlas (cracks, repair
 patches, tar seams, tire marks) and worn road paint. No external asset,
 no brand artwork and no reference game material is used.
 
-Outputs land in public/assets/desktop-v3/road/ with a manifest.json
+Outputs land in public/assets/jp-v1/road/ with a manifest.json
 recording dimensions, bytes, sha256 and per file provenance so the
 coordinator can fold the set into docs/LICENSES.md at integration time.
 
@@ -28,7 +28,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "public" / "assets" / "desktop-v3" / "road"
+OUT = ROOT / "public" / "assets" / "jp-v1" / "road"
 SEED = 20261226
 
 
@@ -134,7 +134,7 @@ def crop_band(rel: str, size: int, x0: float, x1: float) -> np.ndarray:
 
 def build_asphalt(rng: np.random.Generator) -> list[dict]:
     size = 2048
-    base = crop_band("public/assets/desktop/final/road-asphalt-color.webp",
+    base = crop_band("public/assets/jp-v1/final/road-asphalt-color.webp",
                      size, 0.105, 0.845)
     # Inpaint any baked paint remnants (bright or yellow pixels) from a
     # shifted copy of the lane interior; markings are geometry here.
@@ -174,7 +174,7 @@ def build_asphalt(rng: np.random.Generator) -> list[dict]:
     entries = [save_webp(color, "asphalt-color.webp", 90)]
     entries[-1]["provenance"] = (
         "Derived from Poly Haven asphalt_02 CC0 1.0 via "
-        "public/assets/desktop/final/road-asphalt-color.webp; original "
+        "public/assets/jp-v1/final/road-asphalt-color.webp; original "
         "grade, aggregate speckle, blotch registers and tar seams painted "
         "by tools/generate_road_textures.py."
     )
@@ -183,7 +183,7 @@ def build_asphalt(rng: np.random.Generator) -> list[dict]:
 
     nsize = 1024
     cc0_normal = load_rgb(
-        "public/assets/desktop/final/road-asphalt-normal.webp", nsize)
+        "public/assets/jp-v1/final/road-asphalt-normal.webp", nsize)
     agg = speckle(rng, nsize, 20000, (0.6, 1.9))
     grain = tileable_noise(rng, nsize, 140, 40)
     height = agg * 0.75 + grain * 0.35
@@ -199,7 +199,7 @@ def build_asphalt(rng: np.random.Generator) -> list[dict]:
     )
     entries[-1]["srgb"] = False
 
-    rough = load_rgb("public/assets/desktop/final/road-asphalt-rough.webp",
+    rough = load_rgb("public/assets/jp-v1/final/road-asphalt-rough.webp",
                      nsize)
     r_blotch = tileable_noise(rng, nsize, 70, 5)
     rough[..., 1] = np.clip(rough[..., 1] * (0.92 + r_blotch * 0.14), 0, 1)
@@ -223,7 +223,7 @@ def build_asphalt(rng: np.random.Generator) -> list[dict]:
 def build_shoulder(rng: np.random.Generator) -> list[dict]:
     size = 1024
     gravel = make_tileable(crop_band(
-        "public/assets/desktop/final/road-gravel-color.webp",
+        "public/assets/jp-v1/final/road-gravel-color.webp",
         size, 0.16, 0.84), fade=140)
     dirt = load_rgb("public/assets/desktop-v2/dirt-color.webp", size)
     mask = tileable_noise(rng, size, 80, 5)
@@ -250,7 +250,7 @@ def build_shoulder(rng: np.random.Generator) -> list[dict]:
     entries[-1]["srgb"] = True
     entries[-1]["tileMeters"] = 3.1
 
-    normal = load_rgb("public/assets/desktop/final/road-gravel-normal.webp",
+    normal = load_rgb("public/assets/jp-v1/final/road-gravel-normal.webp",
                       512)
     entries.append(save_webp(normal, "shoulder-normal.webp", 90))
     entries[-1]["provenance"] = (

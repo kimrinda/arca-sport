@@ -1,6 +1,6 @@
 # Technique notes
 
-How Arca Sport 0.16.0 Desktop Alpha is built, and which general techniques
+How Arca Sport 0.17.0 Desktop Alpha is built, and which general techniques
 it uses. Code, car and circuit designs, authored models, signs, and audio
 synthesis are original to this project. Photographic surface textures and
 the sky HDRI are CC0 1.0, recorded per file in
@@ -10,12 +10,13 @@ layout, or brand identity is used.
 ## Scope discipline
 
 One circuit, one sun direction, one lighting condition, four cars, desktop
-browser first. Version 0.16.0 spends the asset budget on authored models
-and photographic ground in the harbor, coffee highland, spawn, and
-lighthouse hairpin sectors instead of spreading a thin upgrade over the
-whole circuit. Cost is moved into offline authoring, precomputation,
-instancing, and batching. The production dist is about 86 MB,
-streamed progressively over fallbacks.
+browser first. Version 0.17.0 spends the asset budget on the Japan
+valley identity, authored cars, and photographic ground in the
+village, cedar pass, spawn, and hairpin sectors instead of spreading
+a thin upgrade over the whole circuit. Cost is moved into offline
+authoring, precomputation, instancing, and batching. The production
+dist is 27,993,645 bytes, streamed progressively over fallbacks.
+Every shipped asset lives under `public/assets/jp-v1/`.
 
 ## Spline as source of truth
 
@@ -28,7 +29,7 @@ and rendering so what you see is what the tires feel.
 
 ## Authored assets and placement
 
-The Kaze GT, vegetation species, and building kit are authored in Blender
+The Kaze GT and vegetation species are authored in Blender
 by the reproducible scripts in `tools/blender/` and shipped as GLB levels
 of detail with matched impostors for trees. Wheel steering, spin, camber,
 and caliper nodes keep a named contract the runtime drives directly.
@@ -36,8 +37,9 @@ and caliper nodes keep a named contract the runtime drives directly.
 primitive.
 
 Placement records are generated from the spline with biome, slope, and
-moisture rules, then loaded in progressive waves: buildings and hero
-trees first, detail and impostors after. Instances merge per material and
+moisture rules, then loaded in progressive waves: tree LOD1, ground
+singles, and impostors first, hero tree LOD0 after, variant B detail
+behind the ready gate. Instances merge per material and
 spatial cell, switch level of detail by distance, and drop out by quality
 scaled radii. Old procedural dressing is suppressed inside the authored
 sectors by an explicit gate mask so two asset generations never stack.
@@ -63,13 +65,11 @@ section and a merged corridor skin put fractured cliff, strata ledges,
 drip stains, lichen, talus, and selective retaining close to one
 shoulder, and a deep gullied ravine with scree, valley forest, and a
 river line far below on the other. Sides swap across the crest saddle.
-Coffee terraces and farmhouses sit on ledge shelves, the lighthouse
-keeps a spur pad, guardrail follows the ravine lip, and corridor
-collision scrapes and deflects instead of dropping the car. AI braking
-includes slope gravity. Forest carpet
-instancing covers backdrop slopes in a single draw. Harbor street fabric
-composes warehouse, quay, containers, cranes, poles, wires, and props
-along the road.
+Cedar terraces, village houses, rice paddies, retaining walls, and
+curve mirrors sit on ledge shelves, guardrail follows the ravine lip,
+and corridor collision scrapes and deflects instead of dropping the
+car. AI braking includes slope gravity. Forest carpet instancing
+covers backdrop slopes in a single draw.
 
 Scenery value is audited per sector. Backdrop silhouettes sit outside the
 gameplay fog range, so they use baked aerial perspective tiers instead of
@@ -87,9 +87,11 @@ valley and haunch curvature, layered intake and splitter, projector
 headlights, dark grille, quad ring taillights, diffuser, quad exhausts,
 wing, mirrors, glass seals, and a cockpit with dash, cluster, screen,
 door cards, and mirrors. Level of detail 0 is about 214k triangles.
-Alpen RS, Sakura RZ, and Vulcano V10 keep the earlier procedural loft
-construction with merged detail parts and the same clearcoat paint,
-carbon, leather, glass, rubber, and lamp materials. Wheels steer with
+Sakura RZ, Toro V12, and Mistral W16 are sculpted authored GLBs at
+51,244, 51,084, and 53,372 LOD0 triangles with clearcoat paint,
+glass, carbon aero, forged rims, drilled rotors, calipers, lamps,
+interiors, and rolled exhaust tips. Procedural construction remains
+only as a load failure fallback. Wheels steer with
 Ackermann geometry, spin, camber, and suspension travel on every car.
 
 ## Physics
@@ -142,22 +144,27 @@ vegetation and grass density, draw distance, reflection tier, post tier,
 particles, alpha to coverage, and anisotropy together. Touch devices
 start on Low.
 
-The 0.10.0 nature pass deletes superseded texture generations. Dist is
-about 86.1 MB, first load critical estimate about 22.1 MB, deferred
-stream about 68.7 MB, and texture residency ceiling about 0.62 GB.
+The 0.17.0 audit followup deletes suppressed identity assets and
+consolidates the pack under jp-v1. Dist is 27,993,645 bytes, first
+load critical cold transfer is 6,431,712 bytes, transfer to ready
+floor is 8,801,896 bytes, deferred stream is 12,944,412 bytes, and
+texture residency ceiling is 143,601,806 bytes. Headless proxy draw
+and cedar pass triangle targets are still missed, so runtime draw,
+submit, startup, GPU percentage, and frame rate are not claimed.
 These are budget measurements, not device frame rate claims. Startup
 is staged: first open is a light menu shell over a scene image with no
 3D world load, Drive lazy loads the game chunk behind a real loading
 bar, and the bar stays until textures, authored placement, and the hero
 car are truly ready. Heavy dressing, merges, texture uploads, and
-shader compiles run under a frame budget scheduler. Building color and ORM maps ship as KTX2 ETC1S
-with a lazily loaded Basis transcoder, which cuts texture residency
-ceiling by about 38 percent at a small download cost.
+shader compiles run under a frame budget scheduler. Color, alpha, and selected roughness maps ship as KTX2 ETC1S where
+measured smaller than WebP, with a lazily loaded Basis transcoder.
+Normal maps stay WebP where ETC1S banding would show.
 
 ## Asset pipeline
 
-- `tools/blender/kaze_gt.py`, `vegetation_kit.py`, and `building_kit.py`
-  author the GLB kits. Blender scene files are working files and are not
+- `tools/blender/kaze_gt.py` and `vegetation_kit.py` author the GLB
+  kits. `tools/generate_car_glbs.py` authors Sakura RZ, Toro V12, and
+  Mistral W16 and quantizes the Kaze GT hero set. Blender scene files are working files and are not
   shipped; the scripts regenerate the models.
 - `tools/generate_desktop_textures.py` derives the desktop photographic
   composites from CC0 sources. `tools/generate_nature_textures.py`
@@ -167,8 +174,8 @@ ceiling by about 38 percent at a small download cost.
   repaints far crown impostors from the photographic leaf atlas.
   `tools/generate_slice_textures.py` paints the original sign atlas and
   the retired slice set.
-- `tools/encode_ktx2.mjs` encodes building color and ORM maps to KTX2
-  ETC1S and rewrites building GLBs to reference them.
+- `tools/encode_ktx2.mjs` encodes color, alpha, and selected
+  roughness maps to KTX2 ETC1S where measured smaller than WebP.
   `tools/texture_tier.py` records texture tier resizing and re-encoding.
 - Manifests beside each pack record files, roles, dimensions, and hashes.
   [LICENSES.md](LICENSES.md) is the per file licence ledger, backed by

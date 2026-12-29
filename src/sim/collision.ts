@@ -193,6 +193,25 @@ export function guardrailLateral(corridorHalf: number, side: number): number {
   return (side < 0 ? -1 : 1) * corridorHalf;
 }
 
+/**
+ * Footprint radius of an OBB along the road lateral axis, for the
+ * placement helpers above. relativeYaw is the angle between the
+ * box halfX axis and the road tangent: aligned with the road the
+ * lateral extent is halfZ, square across it the extent is halfX.
+ * Pass the result as propRadius to isPlacementClear or
+ * minPropLateral so a rotated building keeps the full margin.
+ */
+export function obbPlacementRadius(
+  halfX: number,
+  halfZ: number,
+  relativeYaw: number
+): number {
+  const hx = Math.max(0, Number.isFinite(halfX) ? halfX : 0);
+  const hz = Math.max(0, Number.isFinite(halfZ) ? halfZ : 0);
+  const yaw = Number.isFinite(relativeYaw) ? relativeYaw : 0;
+  return Math.abs(Math.sin(yaw)) * hx + Math.abs(Math.cos(yaw)) * hz;
+}
+
 // Internal flat collider record. One shape for every kind keeps the
 // narrowphase branch cheap and avoids per-kind object layouts.
 interface ColliderRecord {
@@ -224,6 +243,14 @@ export class CollisionWorld {
   private testNx = 0;
   private testNz = 0;
   private testPenetration = 0;
+  // Distinct contact normals for this resolve, reused. A corner hit
+  // touches two walls at once and velocity must deflect off both,
+  // not only the deepest one, or the car keeps driving into the
+  // second wall and judders against it next step.
+  private readonly contactNx = new Float64Array(4);
+  private readonly contactNz = new Float64Array(4);
+  private readonly contactRestitution = new Float64Array(4);
+  private contactCount = 0;
 
   constructor(cellSize: number = COLLISION_CELL_SIZE) {
     this.cellSize = cellSize > 0 ? cellSize : COLLISION_CELL_SIZE;
@@ -350,7 +377,6 @@ export class CollisionWorld {
   resolveCircle(body: CircleBody, out: CollisionResult = createCollisionResult()): CollisionResult {
     this.resetResult(out);
     this.gather(body.x, body.z, body.radius + 0.5);
-    let strongestRestitution = COLLISION_RESTITUTION;
     for (let pass = 0; pass < MAX_RESOLVE_PASSES; pass++) {
       let moved = false;
       for (let i = 0; i < this.candidates.length; i++) {
@@ -360,12 +386,11 @@ export class CollisionWorld {
         body.x += this.testNx * this.testPenetration;
         body.z += this.testNz * this.testPenetration;
         moved = true;
-        const restitution = this.noteContact(out, id, record, body.vx, body.vz);
-        if (restitution >= 0) strongestRestitution = restitution;
+        this.noteContact(out, id, record, body.vx, body.vz);
       }
       if (!moved) break;
     }
-    this.respondVelocity(body, out, strongestRestitution);
+    this.respondVelocity(body, out);
     return out;
   }
 
@@ -384,7 +409,6 @@ export class CollisionWorld {
     this.gather(body.x, body.z, reach + 0.5);
     const fx = Math.cos(body.yaw);
     const fz = Math.sin(body.yaw);
-    let strongestRestitution = COLLISION_RESTITUTION;
     for (let pass = 0; pass < MAX_RESOLVE_PASSES; pass++) {
       let moved = false;
       for (let axle = 0; axle < 2; axle++) {
@@ -398,13 +422,12 @@ export class CollisionWorld {
           body.x += this.testNx * this.testPenetration;
           body.z += this.testNz * this.testPenetration;
           moved = true;
-          const restitution = this.noteContact(out, id, record, body.vx, body.vz);
-          if (restitution >= 0) strongestRestitution = restitution;
+          this.noteContact(out, id, record, body.vx, body.vz);
         }
       }
       if (!moved) break;
     }
-    this.respondVelocity(body, out, strongestRestitution);
+    this.respondVelocity(body, out);
     return out;
   }
 
@@ -417,19 +440,20 @@ export class CollisionWorld {
     out.impactSpeed = 0;
     out.colliderId = -1;
     out.tag = undefined;
+    this.contactCount = 0;
   }
 
-  // Record one contact from the narrowphase scratch. Returns the
-  // collider restitution when this contact becomes the strongest one,
-  // otherwise -1. Strongest means deepest penetration, with impact
-  // speed as the tie breaker through the stored normal.
+  // Record one contact from the narrowphase scratch. Strongest
+  // means deepest penetration and owns the reported normal, tag
+  // and impact speed. Every distinct normal is also kept for the
+  // velocity response, so a corner deflects off both walls.
   private noteContact(
     out: CollisionResult,
     id: number,
     record: ColliderRecord,
     vx: number,
     vz: number
-  ): number {
+  ): void {
     out.hit = true;
     out.contacts++;
     const inward = -(vx * this.testNx + vz * this.testNz);
@@ -440,36 +464,58 @@ export class CollisionWorld {
       out.impactSpeed = inward > 0 ? inward : 0;
       out.colliderId = id;
       out.tag = record.tag;
-      return record.restitution;
-    }
-    if (inward > out.impactSpeed && this.testPenetration > 0.001) {
+    } else if (inward > out.impactSpeed && this.testPenetration > 0.001) {
       out.impactSpeed = inward;
     }
-    return -1;
+    for (let i = 0; i < this.contactCount; i++) {
+      const dot = this.contactNx[i] * this.testNx
+        + this.contactNz[i] * this.testNz;
+      if (dot > 0.999) {
+        if (record.restitution > this.contactRestitution[i]) {
+          this.contactRestitution[i] = record.restitution;
+        }
+        return;
+      }
+    }
+    if (this.contactCount < this.contactNx.length) {
+      const i = this.contactCount++;
+      this.contactNx[i] = this.testNx;
+      this.contactNz[i] = this.testNz;
+      this.contactRestitution[i] = record.restitution;
+    }
   }
 
-  // Tangential slide with restitution and scrub along the strongest
-  // contact normal. Resting scrapes only cancel inward velocity, so
-  // riding a guardrail keeps tangential speed instead of sticking.
+  // Tangential slide with restitution and scrub. Inward velocity
+  // is cancelled along every distinct contact normal, with each
+  // collider restitution, then tangential speed is scrubbed once
+  // by the hardest impact so a corner is never scrubbed twice.
+  // Resting scrapes only cancel inward velocity, so riding a
+  // guardrail keeps tangential speed instead of sticking.
   private respondVelocity(
     body: { vx: number; vz: number },
-    out: CollisionResult,
-    restitution: number
+    out: CollisionResult
   ): void {
     if (!out.hit) return;
-    const nx = out.normalX;
-    const nz = out.normalZ;
-    const vn = body.vx * nx + body.vz * nz;
-    if (vn >= 0) return;
-    const impact = -vn;
-    const bounce = impact > COLLISION_RESTING_SPEED ? restitution : 0;
-    body.vx -= (1 + bounce) * vn * nx;
-    body.vz -= (1 + bounce) * vn * nz;
-    const keep = collisionScrubFactor(impact);
+    let maxImpact = 0;
+    for (let i = 0; i < this.contactCount; i++) {
+      const nx = this.contactNx[i];
+      const nz = this.contactNz[i];
+      const vn = body.vx * nx + body.vz * nz;
+      if (vn >= 0) continue;
+      const impact = -vn;
+      if (impact > maxImpact) maxImpact = impact;
+      const bounce = impact > COLLISION_RESTING_SPEED
+        ? this.contactRestitution[i] : 0;
+      body.vx -= (1 + bounce) * vn * nx;
+      body.vz -= (1 + bounce) * vn * nz;
+    }
+    if (maxImpact <= 0) return;
+    const keep = collisionScrubFactor(maxImpact);
     if (keep < 1) {
-      // Scale only the tangential component, keep the separation.
-      const tx = -nz;
-      const tz = nx;
+      // Scale only the tangential component along the strongest
+      // normal, keep every separation component.
+      const tx = -out.normalZ;
+      const tz = out.normalX;
       const vt = body.vx * tx + body.vz * tz;
       body.vx -= vt * (1 - keep) * tx;
       body.vz -= vt * (1 - keep) * tz;

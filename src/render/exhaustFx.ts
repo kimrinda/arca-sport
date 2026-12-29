@@ -33,6 +33,9 @@ const clamp = (value: number, min: number, max: number): number =>
 const clamp01 = (value: number): number => clamp(value, 0, 1);
 
 export interface ExhaustTipSpec {
+  /** Longitudinal offset from group origin, metres. Default 0.
+   *  Staggered tips keep their own mouth position. */
+  x?: number;
   /** Height above road level under the car, metres. */
   y: number;
   /** Lateral offset, minus left, plus right, metres. */
@@ -167,6 +170,22 @@ const FLAME_FRAGMENT = [
   "}"
 ].join("\n");
 
+/**
+ * Pooled light intensity for a bang pulse and nitro blend. Bang
+ * peaks at 4.0 orange, nitro holds cyan at 3.2, whichever is
+ * stronger. Pure, mirrored by update.
+ */
+export function exhaustLightIntensity(
+  lightPulse: number,
+  nitroBlend: number
+): number {
+  const pulse = clamp01(lightPulse);
+  const nitro = clamp01(nitroBlend);
+  return nitro > 0.35
+    ? Math.max(pulse * 4.0, nitro * 3.2)
+    : pulse * pulse * 4.0;
+}
+
 const MAX_TIPS = 4;
 const PLANES_PER_TIP = 3;
 
@@ -175,6 +194,9 @@ export class ExhaustFxSystem {
   /** The one pooled light. Coordinator must not add another. */
   readonly light: THREE.PointLight;
   readonly tipCount: number;
+  /** Flame mesh plus merged heat rings. The pooled light is not
+   *  a draw call, and no other emitter lives in this module. */
+  readonly drawCalls = 2;
   /** Live flame intensity 0 to 1, for metrics. */
   intensity = 0;
   /** Live nitro blend 0 to 1, for metrics. */
@@ -184,7 +206,7 @@ export class ExhaustFxSystem {
   private readonly mesh: THREE.Mesh;
   private readonly geometry: THREE.BufferGeometry;
   private readonly material: THREE.ShaderMaterial;
-  private readonly rings: THREE.Mesh[] = [];
+  private readonly ringMesh: THREE.Mesh;
   private readonly ringMaterial: THREE.MeshBasicMaterial;
   private readonly tipPulse = new Float32Array(MAX_TIPS);
   private tune: number;
@@ -225,11 +247,12 @@ export class ExhaustFxSystem {
         const v = vp * vertsPerPlane;
         // Root pair at the tip mouth, end pair one metre back. The
         // group scale in update stretches length with intensity.
+        const tipX = tip.x ?? 0;
         const corners: Array<[number, number, number, number]> = [
-          [0, -halfWidth, 0, 0],
-          [0, halfWidth, 0, 1],
-          [-1, -halfWidth, 1, 0],
-          [-1, halfWidth, 1, 1]
+          [tipX, -halfWidth, 0, 0],
+          [tipX, halfWidth, 0, 1],
+          [tipX - 1, -halfWidth, 1, 0],
+          [tipX - 1, halfWidth, 1, 1]
         ];
         for (let k = 0; k < vertsPerPlane; k++) {
           const [lx, across, u, vCoord] = corners[k];
@@ -273,8 +296,9 @@ export class ExhaustFxSystem {
     this.mesh.visible = false;
     this.group.add(this.mesh);
 
-    // Heat shimmer rings: faint additive torus per tip, pulsing with
-    // exhaust heat so a hot tip reads even between pops.
+    // Heat shimmer rings: faint additive torus per tip, merged
+    // into one geometry so four tips still cost one draw call.
+    // Pulsing with exhaust heat so a hot tip reads between pops.
     this.ringMaterial = new THREE.MeshBasicMaterial({
       color: 0xff9a4a,
       transparent: true,
@@ -283,18 +307,57 @@ export class ExhaustFxSystem {
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide
     });
-    for (const tip of tips) {
-      const radius = tip.radius ?? 0.055;
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(radius * 1.25, radius * 0.22, 6, 18),
-        this.ringMaterial
-      );
-      ring.position.set(-0.03, tip.y, tip.z);
-      ring.rotation.y = Math.PI / 2;
-      ring.renderOrder = 11;
-      ring.visible = false;
-      this.rings.push(ring);
-      this.group.add(ring);
+    {
+      let vertCount = 0;
+      let indexCount = 0;
+      const parts: THREE.BufferGeometry[] = [];
+      for (const tip of tips) {
+        const radius = tip.radius ?? 0.055;
+        const ring = new THREE.TorusGeometry(radius * 1.25, radius * 0.22, 6, 18);
+        const matrix = new THREE.Matrix4()
+          .makeRotationY(Math.PI / 2)
+          .setPosition((tip.x ?? 0) - 0.03, tip.y, tip.z);
+        ring.applyMatrix4(matrix);
+        parts.push(ring);
+        vertCount += ring.getAttribute("position").count;
+        indexCount += ring.getIndex()?.count ?? 0;
+      }
+      const positions = new Float32Array(vertCount * 3);
+      const normals = new Float32Array(vertCount * 3);
+      const uvs = new Float32Array(vertCount * 2);
+      const index = new Uint32Array(indexCount);
+      let vOffset = 0;
+      let iOffset = 0;
+      for (const part of parts) {
+        const pos = part.getAttribute("position");
+        positions.set(pos.array as Float32Array, vOffset * 3);
+        normals.set(
+          part.getAttribute("normal").array as Float32Array, vOffset * 3);
+        uvs.set(part.getAttribute("uv").array as Float32Array, vOffset * 2);
+        const partIndex = part.getIndex();
+        if (partIndex) {
+          for (let i = 0; i < partIndex.count; i++) {
+            index[iOffset + i] = partIndex.getX(i) + vOffset;
+          }
+          iOffset += partIndex.count;
+        }
+        vOffset += pos.count;
+        part.dispose();
+      }
+      const ringGeometry = new THREE.BufferGeometry();
+      ringGeometry.setAttribute(
+        "position", new THREE.BufferAttribute(positions, 3));
+      ringGeometry.setAttribute(
+        "normal", new THREE.BufferAttribute(normals, 3));
+      ringGeometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+      ringGeometry.setIndex(new THREE.BufferAttribute(index, 1));
+      ringGeometry.boundingSphere =
+        new THREE.Sphere(new THREE.Vector3(-0.1, 0.3, 0), 3);
+      this.ringMesh = new THREE.Mesh(ringGeometry, this.ringMaterial);
+      this.ringMesh.frustumCulled = false;
+      this.ringMesh.renderOrder = 11;
+      this.ringMesh.visible = false;
+      this.group.add(this.ringMesh);
     }
 
     // One pooled light behind the bumper. Decay 2, distance 4.5 m.
@@ -395,21 +458,15 @@ export class ExhaustFxSystem {
     this.ringMaterial.opacity = heat * 0.16 *
       (0.75 + 0.25 * Math.sin(this.time * 23));
     this.ringMaterial.color.setHex(this.nitroBlend > 0.5 ? 0x2ab8ff : 0xff9a4a);
-    for (const ring of this.rings) {
-      ring.visible = heat > 0.04;
-      const s = 1 + heat * 0.35 + 0.06 * Math.sin(this.time * 31);
-      ring.scale.set(s, s, s);
-    }
+    // Merged rings pulse by opacity only. Scaling the merged
+    // mesh around the group origin would drag ring centres off
+    // their tips.
+    this.ringMesh.visible = heat > 0.04;
 
     // Pooled light: bang pulse orange to 4.0, nitro cyan hold 3.2.
-    if (this.nitroBlend > 0.35) {
-      this.light.color.setHex(0x2ab8ff);
-      this.light.intensity = Math.max(
-        this.lightPulse * 4.0, this.nitroBlend * 3.2);
-    } else {
-      this.light.color.setHex(0xff8a3a);
-      this.light.intensity = this.lightPulse * this.lightPulse * 4.0;
-    }
+    this.light.color.setHex(this.nitroBlend > 0.35 ? 0x2ab8ff : 0xff8a3a);
+    this.light.intensity = exhaustLightIntensity(
+      this.lightPulse, this.nitroBlend);
   }
 
   clear(): void {
@@ -419,7 +476,7 @@ export class ExhaustFxSystem {
     this.tipPulse.fill(0);
     this.mesh.visible = false;
     this.light.intensity = 0;
-    for (const ring of this.rings) ring.visible = false;
+    this.ringMesh.visible = false;
   }
 
   dispose(): void {
@@ -428,7 +485,7 @@ export class ExhaustFxSystem {
     if (this.parent) this.parent.remove(this.group);
     this.geometry.dispose();
     this.material.dispose();
-    for (const ring of this.rings) ring.geometry.dispose();
+    this.ringMesh.geometry.dispose();
     this.ringMaterial.dispose();
   }
 }

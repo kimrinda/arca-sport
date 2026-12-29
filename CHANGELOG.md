@@ -1,5 +1,62 @@
 # Changelog
 
+## [0.17.0] - 2026-12-29
+
+Audit followup release, desktop alpha. The previous master overhaul
+was partial against the audit files, so this pass follows them item
+by item before asking for another playtest verdict. GPU percentage,
+startup time, draw calls, submit time, and frame rate on the target
+desktop still need playtest measurement with the performance overlay.
+
+- First load and asset consolidation: every shipped asset now lives
+  under `assets/jp-v1/`. Suppressed authored building, palm, and
+  coffee GLBs, the facade texture pack, shared building and palm
+  textures, and the duplicate contract Kaze GLB set are deleted after
+  a per file reference scan. Dist is 27,993,645 bytes, first load
+  critical cold transfer is 6,431,712 bytes, transfer to ready floor
+  is 8,801,896 bytes, and texture residency ceiling is 143,601,806
+  bytes by `tools/audit_dist.py --budget`.
+- KTX2: asphalt, bark, shoulder, grass dirt, leaf cluster atlas,
+  vegetation clusters and impostors, road decal and marking, sign
+  atlas, ground layers, and suede cabin maps ship as KTX2 ETC1S where
+  measured smaller than WebP. Normal maps stay WebP, and maps where
+  KTX2 measured larger stay WebP with the measurement recorded.
+- World identity: harbor and lighthouse phases, procedural palm and
+  coffee planting, and authored building, palm, and coffee placement
+  are removed from the main sectors. The valley reads through the
+  convenience store, houses, rice paddies, cedar and cypress, curve
+  mirrors, guardrail reflectors, retaining walls, torii, snow peak,
+  dual scale asphalt, painted markings, triplanar ground splat, and
+  FogExp2 time presets.
+- Cars: Sakura RZ, Toro V12, and Mistral W16 are sculpted authored
+  GLBs at 51,244, 51,084, and 53,372 LOD0 triangles, about 0.51 to
+  0.53 MB each, with clearcoat paint, glass, carbon aero, rims,
+  drilled rotors, calipers, lamps, interiors, and exhaust tips. The
+  Kaze GT hero LOD0 is 2,302,992 bytes at 207,876 triangles after
+  quantization and meshopt, still above the 1.2 MB audit target;
+  reaching it needs mesh simplification, not compression alone.
+- VFX and audio: tire smoke is one instanced flipbook pool, skid
+  ribbons sample height at every corner with heat color and width,
+  exhaust flames are crossed planes with one pooled light, and horn,
+  free rev, engine layers, flutter, blow off, nitro, and slapback
+  gates are covered by tests. Legacy smoke and skid emitters are
+  retired so there is one smoke authority.
+- Collision and grounding: placement margin helpers, terrain trench
+  ceiling, corner collision deflection, spatial hash bounds, skid
+  grounding error under 5 mm, and full lap ground plane residual
+  inside suspension travel are covered by tests. AI drives a full
+  clean lap in every car.
+- Known limits: headless sector proxy draw calls still miss the 140
+  target in most sectors, cedar pass proxy triangles remain above
+  650k, and startup, submit, GPU percentage, and frame rate are not
+  claimed until measured on the target desktop.
+
+## [0.16.1] - 2026-12-29
+
+- Retired the legacy drift and brake smoke emitters so flipbook smoke
+  is the single smoke authority. This was a second push inside the
+  same hour as 0.16.0 and should have been folded into that batch.
+
 ## [0.16.0] - 2026-12-29
 
 Master overhaul release, desktop alpha. Not a clean alpha claim: GPU

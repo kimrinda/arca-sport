@@ -64,7 +64,16 @@ export interface BrutalRoadsideStats {
   textureBytes: number;
   chunkDraws: number;
   quality: string;
+  colliders: number;
+  visibleDraws: number;
+  visibleTriangles: number;
+  shadowDraws: number;
 }
+
+export type BrutalRoadsideCollider =
+  | { kind: "circle"; x: number; z: number; radius: number; tag: string }
+  | { kind: "segment"; ax: number; az: number; bx: number; bz: number;
+      radius: number; tag: string };
 
 const SAMPLE_COUNT = TRACK_SAMPLES.length;
 const SAMPLE_SPACING = TRACK_LENGTH / SAMPLE_COUNT;
@@ -830,18 +839,21 @@ interface RailRun {
 export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
   group: THREE.Group;
   stats: BrutalRoadsideStats;
+  colliders: BrutalRoadsideCollider[];
+  update: (focus: { x: number; z: number }) => void;
 } {
   const quality = options.quality;
   const isHigh = quality === "high" || quality === "ultra";
   const isMedium = quality === "medium";
   const density = quality === "ultra" ? 1.25 : isHigh ? 1 : isMedium ? 0.55 : 0.28;
-  const stationStep = isHigh ? 1 : isMedium ? 2 : 3;
+  const stationStep = isHigh ? 2 : isMedium ? 3 : 4;
   const chunkCount = isHigh ? 14 : 7;
   const random = rng(90210);
   const textures = buildTextures(isHigh ? 1 : isMedium ? 0.5 : 0.25, isHigh ? 16 : isMedium ? 8 : 4);
 
   const group = new THREE.Group();
   group.name = "BrutalRoadsideV4";
+  const colliders: BrutalRoadsideCollider[] = [];
 
   const stats: BrutalRoadsideStats = {
     instances: 0,
@@ -859,7 +871,11 @@ export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
     wearDecals: 0,
     textureBytes: textures.bytes,
     chunkDraws: 0,
-    quality
+    quality,
+    colliders: 0,
+    visibleDraws: 0,
+    visibleTriangles: 0,
+    shadowDraws: 0
   };
 
   // Materials. Galvanized steel carries the canvas spangle map, a
@@ -1540,6 +1556,12 @@ export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
         );
       }
       stats.chevrons++;
+      colliders.push({
+        kind: "circle",
+        x: sample.x + sample.nx * offset,
+        z: sample.z + sample.nz * offset,
+        radius: 0.45, tag: "chevron-board"
+      });
     }
   }
 
@@ -1587,6 +1609,7 @@ export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
           );
         }
         stats.tireStacks++;
+        colliders.push({ kind: "circle", x, z, radius: 0.62, tag: "tire-stack" });
       }
     }
   }
@@ -1916,7 +1939,7 @@ export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
   ): THREE.InstancedMesh[] => {
     const bins = new Map<string, Placement[]>();
     for (const item of placements) {
-      const key = `${Math.floor(item.x / 240)},${Math.floor(item.z / 240)}`;
+      const key = `${Math.floor(item.x / 150)},${Math.floor(item.z / 150)}`;
       const bin = bins.get(key) ?? [];
       bin.push(item);
       bins.set(key, bin);
@@ -1957,6 +1980,20 @@ export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
 
   let chunkTriangles = 0;
   let chunkDraws = 0;
+  const cullMeshes: Array<{
+    mesh: THREE.Mesh; center: THREE.Vector3; radius: number;
+    triangles: number; range: number; shadow: boolean;
+  }> = [];
+  const registerCull = (mesh: THREE.Mesh, triangles: number,
+    range: number, shadow: boolean): void => {
+    const sphere = (mesh as THREE.InstancedMesh).boundingSphere
+      ?? mesh.geometry.boundingSphere;
+    if (!sphere) return;
+    cullMeshes.push({
+      mesh, center: sphere.center.clone(), radius: sphere.radius,
+      triangles, range, shadow
+    });
+  };
   const addChunkMesh = (
     builder: Builder,
     material: THREE.Material,
@@ -1975,8 +2012,17 @@ export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
     group.add(mesh);
     chunkTriangles += builder.triangles;
     chunkDraws++;
+    const range = name === "roadWear" || name === "drainageDitch"
+      ? 340 : name === "rumbleShoulder" ? 420 : 560;
+    registerCull(mesh, builder.triangles, range, castShadow);
   };
 
+  for (const mesh of scatterMeshes) {
+    const count = mesh.count;
+    const geoTris = (mesh.geometry.index ? mesh.geometry.index.count
+      : mesh.geometry.attributes.position.count) / 3;
+    registerCull(mesh, geoTris * count, 300, mesh.castShadow);
+  }
   for (const chunk of chunks) {
     addChunkMesh(chunk.rail, galvanizedMaterial, isHigh, true, 0, "guardrailRibbon");
     addChunkMesh(chunk.props, propMaterial, isHigh, true, 0, "roadsideProps");
@@ -1990,6 +2036,7 @@ export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
       mesh.frustumCulled = true;
       mesh.computeBoundingSphere();
       group.add(mesh);
+      registerCull(mesh, postTriangles * chunk.posts.length, 460, isHigh);
       chunkTriangles += postTriangles * chunk.posts.length;
       chunkDraws++;
     }
@@ -1999,5 +2046,28 @@ export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
   stats.trianglesEstimate = scatterTriangles + chunkTriangles;
   stats.chunkDraws = chunkDraws;
   stats.draws = chunkDraws + scatterMeshes.length;
-  return { group, stats };
+  stats.colliders = colliders.length;
+  stats.visibleDraws = stats.draws;
+  stats.visibleTriangles = stats.trianglesEstimate;
+  const update = (focus: { x: number; z: number }): void => {
+    let draws = 0;
+    let triangles = 0;
+    let shadowDraws = 0;
+    for (const entry of cullMeshes) {
+      const dist = Math.hypot(focus.x - entry.center.x,
+        focus.z - entry.center.z) - entry.radius;
+      const visible = dist < entry.range;
+      entry.mesh.visible = visible;
+      // Shadow whitelist by distance: rail and props past the shadow
+      // camera reach stop replaying into the shadow map.
+      const cast = visible && entry.shadow && dist < 110;
+      entry.mesh.castShadow = cast;
+      if (visible) { draws++; triangles += entry.triangles; }
+      if (cast) shadowDraws++;
+    }
+    stats.visibleDraws = draws;
+    stats.visibleTriangles = Math.round(triangles);
+    stats.shadowDraws = shadowDraws;
+  };
+  return { group, stats, colliders, update };
 }

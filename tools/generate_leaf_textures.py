@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Photographic leaf cluster textures for Arca Sport vegetation class change.
 
-Builds the desktop-v3 vegetation pack from verified CC0 photographic alpha
+Builds the jp-v1 vegetation pack from verified CC0 photographic alpha
 atlases already recorded in docs/desktop-sources.json and docs/LICENSES.md:
 
 - Poly Haven island_tree_02 (canopy-broadleaf-alpha.webp), CC0 1.0
@@ -30,7 +30,7 @@ deliberately darker and less saturated than the raw atlases: the far
 canopy failure mode was a bright flat green mass, so solid pixel mean
 luminance is measured per tile and recorded in the manifest.
 
-Outputs in public/assets/desktop-v3/vegetation/:
+Outputs in public/assets/jp-v1/vegetation/:
 - leaf-cluster-atlas.webp, 2048, 4 by 4 tiles of 512 for runtime use
 - one 1024 tile per species for GLB embedding by vegetation_kit.py
 - impostor silhouette tiles at 512, matched dark, for far LOD
@@ -54,7 +54,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-OUT = os.path.join(ROOT, "public", "assets", "desktop-v3", "vegetation")
+OUT = os.path.join(ROOT, "public", "assets", "jp-v1", "vegetation")
 rng = random.Random(20261226)
 
 
@@ -607,7 +607,7 @@ def main() -> None:
         manifest_files.append(save_webp(img.convert("RGBA"), out_name, quality=88))
 
     manifest = {
-        "pack": "desktop-v3 vegetation photographic leaf clusters",
+        "pack": "jp-v1 vegetation photographic leaf clusters",
         "generatedBy": "tools/generate_leaf_textures.py",
         "method": (
             "Photographic CC0 leaf, sprig and fern sprites extracted as "

@@ -3747,7 +3747,7 @@ def main(argv):
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_dir = os.path.abspath(os.path.join(script_dir, "..", ".."))
     models_dir = args.models_dir or os.path.join(
-        project_dir, "public", "assets", "models")
+        project_dir, "public", "assets", "jp-v1", "models")
     os.makedirs(models_dir, exist_ok=True)
     os.makedirs(args.outdir, exist_ok=True)
     lods = [0, 1, 2] if args.lod == "all" else [int(args.lod)]

@@ -12,12 +12,11 @@ import {
 } from "./startupScheduler.js";
 
 // Authored Blender GLB loading and instancing for the desktop asset gate.
-// Models are original project assets under public/assets/models. The game
+// Models are original project assets under public/assets/jp-v1/models. The game
 // keeps its procedural fallback until a model resolves, so a missing or
 // slow GLB never blanks the car or the circuit.
 
-// Building GLBs share the desktop-v3 facade pack by relative URI and
-// model GLBs share external textures under models/shared. Without the
+// Model GLBs share external textures under jp-v1/models/shared. Without the
 // three.js cache every GLB decode re-downloads and re-decodes the same
 // 2048 WebP into a fresh bitmap, which exhausted capture memory in
 // wave 3. Cache shares the decoded image across loaders.
@@ -141,7 +140,7 @@ export interface AuthoredPlacement {
 export function authoredAssetUrl(file: string): string {
   const configured = import.meta.env?.BASE_URL ?? "/arca-sport/";
   const base = configured.endsWith("/") ? configured : `${configured}/`;
-  return file.startsWith("assets/") ? `${base}${file}` : `${base}assets/models/${file}`;
+  return file.startsWith("assets/") ? `${base}${file}` : `${base}assets/jp-v1/models/${file}`;
 }
 
 // Canonical shared textures. THREE.Cache shares the decoded image
@@ -1526,6 +1525,7 @@ function* instantiateAuthoredModelSteps(
       if (depth) instanced.customDepthMaterial = depth;
     }
     instanced.receiveShadow = options.receiveShadow ?? true;
+    instanced.frustumCulled = true;
     yield* fillSteps(instanced, true);
     group.add(instanced);
   }
@@ -1536,6 +1536,7 @@ function* instantiateAuthoredModelSteps(
     proxy.castShadow = true;
     proxy.userData.baseCastShadow = true;
     proxy.receiveShadow = false;
+    proxy.frustumCulled = true;
     proxy.layers.set(1);
     yield* fillSteps(proxy, false);
     group.add(proxy);
@@ -1658,6 +1659,8 @@ function* instantiateAuthoredSuperCellSteps(
       if (depth) mesh.customDepthMaterial = depth;
     }
     mesh.receiveShadow = options.receiveShadow ?? true;
+    mesh.frustumCulled = true;
+    if (!part.geometry.boundingSphere) part.geometry.computeBoundingSphere();
     group.add(mesh);
   }
   if (useProxy && opaque.length > 0) {
@@ -1668,6 +1671,8 @@ function* instantiateAuthoredSuperCellSteps(
       proxy.castShadow = true;
       proxy.userData.baseCastShadow = true;
       proxy.receiveShadow = false;
+      proxy.frustumCulled = true;
+      if (!proxyGeometry.boundingSphere) proxyGeometry.computeBoundingSphere();
       proxy.layers.set(1);
       group.add(proxy);
     }

@@ -748,7 +748,7 @@ test("hairpin fidelity slice range is 600 meters around the lighthouse", () => {
 });
 
 test("slice texture manifest stays inside the download budget and licence ledger", () => {
-  const manifest = JSON.parse(readFileSync("public/assets/slice/manifest.json", "utf8")) as {
+  const manifest = JSON.parse(readFileSync("public/assets/jp-v1/signs/manifest.json", "utf8")) as {
     generator: string;
     totalBytes: number;
     totalMegapixels: number;
@@ -760,13 +760,13 @@ test("slice texture manifest stays inside the download budget and licence ledger
   // role is overridden by the desktop photographic pack at runtime, so the
   // retired files were dead download weight in dist.
   assert.equal(manifest.files.length, 1);
-  assert.equal(manifest.files[0].name, "sign-atlas.webp");
+  assert.equal(manifest.files[0].name, "sign-atlas.ktx2");
   assert.ok(manifest.totalBytes > 100_000 && manifest.totalBytes < 1_000_000);
   assert.ok(manifest.totalMegapixels > 1 && manifest.totalMegapixels < 5);
   let bytes = 0;
   for (const file of manifest.files) {
     assert.ok(file.width >= 512 && file.height >= 512, file.name);
-    assert.equal(statSync(`public/assets/slice/${file.name}`).size, file.bytes, file.name);
+    assert.equal(statSync(`public/assets/jp-v1/signs/${file.name}`).size, file.bytes, file.name);
     assert.ok(ledger.includes(file.name), `${file.name} missing from licence ledger`);
     assert.ok(ledger.includes(`${file.width}x${file.height}`), `${file.name} dimensions missing`);
     bytes += file.bytes;

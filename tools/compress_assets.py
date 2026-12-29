@@ -23,13 +23,18 @@ WebP files at lower quality only when smaller and PSNR stays at
 or above 32 dB (38 dB for the alpha height field). Originals are
 never touched; a coordinator decides what ships.
 
-KTX2 is not produced: toktx and ktx2check are not on this
-machine and there is no Basis encoder in node_modules. The
-report records that blocker instead of claiming KTX2.
+KTX2 is owned by tools/encode_ktx2.mjs (ktx2-encoder
+Basis Universal ETC1S in devDependencies): facade tier,
+critical and deferred color maps, and shared GLB textures
+convert there, with transcode validation through the
+three.js Basis transcoder. This script stays the meshopt
+and embedded image staging pass; shipped GLBs already
+carry EXT_meshopt_compression, which tools/audit_dist.py
+counts per file.
 
 Usage:
   python3 tools/compress_assets.py --out <staging-dir>
-      [--models public/assets/models] [--textures]
+      [--models public/assets/jp-v1/models] [--textures]
       [--report <staging-dir>/compression-report.json]
 """
 from __future__ import annotations
@@ -446,7 +451,7 @@ def psnr(a: bytes, b: bytes) -> tuple[float, float]:
 def compress_textures(public_dir: Path, out_dir: Path) -> dict:
     from PIL import Image
     rows = {}
-    for pack in ("desktop", "desktop-v2"):
+    for pack in ("jp-v1",):
         for path in sorted((public_dir / "assets" / pack).rglob("*.webp")):
             # Bounded pass: only files large enough to matter for
             # first load. Small maps stay byte identical.
@@ -487,21 +492,21 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True,
                         help="staging output directory, never public models")
-    parser.add_argument("--models", default="public/assets/models")
+    parser.add_argument("--models", default="public/assets/jp-v1/models")
     parser.add_argument("--public", default="public")
     parser.add_argument("--textures", action="store_true")
     parser.add_argument("--report", default="")
     args = parser.parse_args()
     project_root = Path(__file__).resolve().parent.parent
     out_dir = Path(args.out)
-    if (project_root / "public" / "assets" / "models").resolve() == \
+    if (project_root / "public" / "assets" / "jp-v1" / "models").resolve() == \
             out_dir.resolve():
         raise SystemExit("refusing to overwrite source models in place")
     report: dict = {
         "encoder": "meshoptimizer JS 1.1.1 from node_modules "
                    "(three.js dependency, MIT), EXT_meshopt_compression",
-        "ktx2": "not produced: toktx/ktx2check absent, no Basis "
-                "encoder in node_modules",
+        "ktx2": "owned by tools/encode_ktx2.mjs, Basis "
+                "Universal ETC1S via ktx2-encoder",
         "models": compress_models(Path(args.models), out_dir, project_root),
     }
     if args.textures:

@@ -8,6 +8,7 @@ import {
 } from "../sim/track.js";
 import { roadProfileDelta } from "../sim/surfaceHeight.js";
 import type { QualityName } from "../sim/quality.js";
+import { loadCompressedTextureInto } from "./textures.js";
 
 // Road relief mesh with baked AO for the authored gate corridors.
 //
@@ -21,7 +22,7 @@ import type { QualityName } from "../sim/quality.js";
 // edges, a gravel shoulder, a drainage channel, a guardrail contact
 // bench and a splat blend into dirt and grass, all shaded by baked
 // vertex AO plus a three layer splat shader over photographic CC0
-// derived textures in public/assets/desktop-v4/nature/.
+// derived textures in public/assets/jp-v1/nature/.
 //
 // Integration contract for the coordinator:
 // - Call createRoadRelief({ quality, heightAt: terrainHeight }) and add
@@ -41,7 +42,7 @@ import type { QualityName } from "../sim/quality.js";
 //
 // Original work only: geometry, shader and painted decals are original,
 // photographic bases are CC0 derivations recorded in the
-// desktop-v4 nature manifest. No reference game or brand material is used.
+// jp-v1 nature manifest. No reference game or brand material is used.
 
 export interface RoadReliefCorridor {
   /** Label used in stats, for example "coffee". */
@@ -66,7 +67,7 @@ export interface RoadReliefOptions {
   /**
    * Base URL the assets folder hangs from. Defaults to the Vite base,
    * matching textures.ts. Textures load from
-   * `${baseUrl}assets/desktop-v4/nature/`.
+   * `${baseUrl}assets/jp-v1/nature/`.
    */
   baseUrl?: string;
   /** Texture anisotropy override. Defaults from the quality tier. */
@@ -118,14 +119,14 @@ export interface RoadRelief {
   stats: RoadReliefStats;
   /** Resolves when every texture has loaded or fallen back. */
   ready: Promise<void>;
-  /** Optional per frame hook: puddle reflection breathing only. */
-  update: (dtSeconds: number) => void;
+  /** Per frame hook: puddle breathing plus corridor distance gate. */
+  update: (dtSeconds: number, focus?: { x: number; z: number }) => void;
   dispose: () => void;
 }
 
 export const ROAD_RELIEF_DEFAULT_CORRIDORS: RoadReliefCorridor[] = [
   // Coffee gate corridor, ending where the gravel sector begins.
-  { name: "coffee", startFraction: 0.368, endFraction: 0.4705, canopy: 1 },
+  { name: "cedarPass", startFraction: 0.368, endFraction: 0.4705, canopy: 1 },
   // Garage and spawn approach across the start line wrap.
   { name: "garageApproach", startFraction: -0.045, endFraction: 0.062,
     canopy: 0.45 }
@@ -148,18 +149,18 @@ export function inRoadReliefCorridor(fraction: number): boolean {
   return false;
 }
 
-// Download bytes from the desktop-v4 nature and desktop-v3 road manifests,
+// Download bytes from the jp-v1 nature and road manifests,
 // kept in sync by tools/generate_road_textures.py output. GPU estimate
 // assumes RGBA8 with a full mip chain, a factor of 4/3.
 const TEXTURE_FILES = [
-  { file: "asphalt-color.webp", srgb: true, bytes: 1317410, w: 2048, h: 2048 },
+  { file: "asphalt-color.ktx2", srgb: true, bytes: 726235, w: 2048, h: 2048 },
   { file: "asphalt-normal.webp", srgb: false, bytes: 362820, w: 1024, h: 1024 },
   { file: "asphalt-rough.webp", srgb: false, bytes: 236878, w: 1024, h: 1024 },
-  { file: "shoulder-color.webp", srgb: true, bytes: 378490, w: 1024, h: 1024 },
+  { file: "shoulder-color.ktx2", srgb: true, bytes: 198496, w: 1024, h: 1024 },
   { file: "shoulder-normal.webp", srgb: false, bytes: 85750, w: 512, h: 512 },
-  { file: "grassdirt-color.webp", srgb: true, bytes: 242678, w: 1024, h: 1024 },
-  { file: "decal-atlas.webp", srgb: true, bytes: 125410, w: 1024, h: 1024 },
-  { file: "marking-worn.webp", srgb: true, bytes: 63708, w: 256, h: 1024 }
+  { file: "grassdirt-color.ktx2", srgb: true, bytes: 188205, w: 1024, h: 1024 },
+  { file: "decal-atlas.ktx2", srgb: true, bytes: 102256, w: 1024, h: 1024 },
+  { file: "marking-worn.ktx2", srgb: true, bytes: 63128, w: 256, h: 1024 }
 ] as const;
 
 interface TierSpec {
@@ -847,9 +848,16 @@ function buildMarkings(
       prev = ids;
     }
   };
-  strip(-5.18, 0.15, 0, 0, [0.78, 0.77, 0.72]);
-  strip(5.18, 0.15, 0, 0, [0.78, 0.77, 0.72]);
-  strip(0, 0.16, 3, 7.5, [0.80, 0.76, 0.64]);
+  strip(-5.18, 0.15, 0, 0, [0.82, 0.81, 0.76]);
+  strip(5.18, 0.15, 0, 0, [0.82, 0.81, 0.76]);
+  // Japanese prefectural road centre line: solid yellow no passing
+  // through the touge pass corridor, dashed white on the village
+  // straight.
+  if (corridor.name === "cedarPass") {
+    strip(0, 0.15, 0, 0, [0.85, 0.62, 0.16]);
+  } else {
+    strip(0, 0.15, 3, 7.5, [0.82, 0.81, 0.76]);
+  }
 
   // Start checker and grid slots, only on the corridor that wraps the
   // start line. This replaces the old world.ts flat opaque squares,
@@ -1179,17 +1187,24 @@ interface RoadTextures {
 function loadRoadTextures(baseUrl: string, anisotropy: number): RoadTextures {
   const loader = new THREE.TextureLoader();
   const jobs: Array<Promise<void>> = [];
-  // Surface photographs come from the seamless desktop-v4 nature
+  // Surface photographs come from the seamless jp-v1 nature
   // pack; the painted decal atlas and marking strip stay in
-  // desktop-v3, where their authored cells already tile cleanly.
+  // jp-v1 road, where their authored cells already tile cleanly.
   const make = (
     file: string, srgb: boolean, placeholder: THREE.Texture,
-    pack = "desktop-v4/nature"
+    pack = "jp-v1/nature"
   ): THREE.Texture => {
     const texture: THREE.Texture = placeholder;
     texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     texture.anisotropy = anisotropy;
     jobs.push(new Promise<void>((resolve) => {
+      if (file.endsWith(".ktx2")) {
+        void loadCompressedTextureInto(
+          texture, `${baseUrl}assets/${pack}/${file}`,
+          { srgb, repeat: !file.includes("atlas"), anisotropy }
+        ).then(() => resolve());
+        return;
+      }
       loader.load(
         `${baseUrl}assets/${pack}/${file}`,
         (loaded) => {
@@ -1203,24 +1218,24 @@ function loadRoadTextures(baseUrl: string, anisotropy: number): RoadTextures {
     }));
     return texture;
   };
-  const asphaltColor = make("asphalt-color.webp", true,
+  const asphaltColor = make("asphalt-color.ktx2", true,
     placeholderTexture(52, 54, 56));
   const asphaltNormal = make("asphalt-normal.webp", false,
     placeholderTexture(128, 128, 255));
   const asphaltRough = make("asphalt-rough.webp", false,
     placeholderTexture(235, 235, 235));
-  const shoulderColor = make("shoulder-color.webp", true,
+  const shoulderColor = make("shoulder-color.ktx2", true,
     placeholderTexture(112, 96, 74));
   const shoulderNormal = make("shoulder-normal.webp", false,
     placeholderTexture(128, 128, 255));
-  const grassDirtColor = make("grassdirt-color.webp", true,
+  const grassDirtColor = make("grassdirt-color.ktx2", true,
     placeholderTexture(74, 88, 52));
-  const decalAtlas = make("decal-atlas.webp", true,
-    placeholderTexture(0, 0, 0), "desktop-v3/road");
+  const decalAtlas = make("decal-atlas.ktx2", true,
+    placeholderTexture(0, 0, 0), "jp-v1/road");
   decalAtlas.wrapS = THREE.ClampToEdgeWrapping;
   decalAtlas.wrapT = THREE.ClampToEdgeWrapping;
-  const marking = make("marking-worn.webp", true,
-    placeholderTexture(220, 216, 200), "desktop-v3/road");
+  const marking = make("marking-worn.ktx2", true,
+    placeholderTexture(220, 216, 200), "jp-v1/road");
   return {
     asphaltColor, asphaltNormal, asphaltRough, shoulderColor,
     shoulderNormal, grassDirtColor, decalAtlas, marking,
@@ -1519,6 +1534,9 @@ export function createRoadRelief(
   };
   let draws = 0;
   const corridorStats: RoadReliefStats["corridors"] = [];
+  const cullMeshes: Array<{
+    mesh: THREE.Mesh; center: THREE.Vector3; radius: number;
+  }> = [];
 
   for (const corridor of corridors) {
     const parts: CorridorParts = {
@@ -1569,7 +1587,14 @@ export function createRoadRelief(
       mesh.castShadow = false;
       mesh.renderOrder = renderOrder;
       mesh.matrixAutoUpdate = false;
+      mesh.frustumCulled = true;
       group.add(mesh);
+      if (geometry.boundingSphere) {
+        cullMeshes.push({
+          mesh, center: geometry.boundingSphere.center.clone(),
+          radius: geometry.boundingSphere.radius
+        });
+      }
       trianglesByPart[name] += accum.triangles;
       draws++;
     }
@@ -1601,9 +1626,16 @@ export function createRoadRelief(
     group,
     stats,
     ready: textures.ready,
-    update: (dtSeconds: number) => {
+    update: (dtSeconds: number, focus?: { x: number; z: number }) => {
       time += dtSeconds;
       materials.polish.envMapIntensity = 0.92 + Math.sin(time * 0.7) * 0.08;
+      if (focus) {
+        for (const entry of cullMeshes) {
+          const dist = Math.hypot(focus.x - entry.center.x,
+            focus.z - entry.center.z) - entry.radius;
+          entry.mesh.visible = dist < 430;
+        }
+      }
     },
     dispose: () => {
       for (const geometry of geometries) geometry.dispose();

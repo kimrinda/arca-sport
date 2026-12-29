@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Original procedural car GLB generator for Arca Sport (Phase 6 roster).
+"""Original authored car GLB generator for Arca Sport (sculpt pass).
 
 Licence: original work created for Arca Sport. The geometry, names, and
 silhouettes below are invented for this game and may be used, modified, and
 redistributed as part of the Arca Sport project. No third-party model, badge,
-trade dress, texture, or manufacturer design is reproduced.
+trade dress, texture, or manufacturer design is reproduced. Class language
+only: FR drift coupe, mid-engine wedge, hyper GT, AWD GT coupe.
 
 Axis and origin contract (all four cars, all LODs):
   +X forward (nose), +Y up, +Z right side of the car.
@@ -13,28 +14,50 @@ Axis and origin contract (all four cars, all LODs):
   Wheel_FL therefore sits at (+wheelbase/2, wheelRadius, -trackWidth/2).
 
 Node contract (present in every LOD file):
-  Body_Paint, Glass, Carbon_Aero, Headlight_DRL, Taillight_L, Taillight_R,
-  Reverse_Light, Exhaust_L, Exhaust_R,
-  Wheel_FL/FR/RL/RR (spin pivots at the hub centres; each has a Rotor_*
-  child so the brake disc spins with the wheel), Caliper_FL/FR/RL/RR
-  (root level, does not spin). Exhaust_L/R node translations are the
-  exhaust tip centres and match `exhaustNodes` in src/sim/cars.ts.
+  Body_Paint, Glass, Carbon_Aero, Interior, SteeringWheel,
+  Headlight_DRL, Taillight_L, Taillight_R, Reverse_Light,
+  Exhaust_L, Exhaust_R, Wheel_FL/FR/RL/RR (spin pivots at the hub
+  centres; each has a Rotor_* child so the brake disc spins with the
+  wheel), Caliper_FL/FR/RL/RR (root level, does not spin).
+  Exhaust_L/R node translations are the exhaust tip centres and match
+  `exhaustNodes` in src/sim/cars.ts.
 
-Geometry is authored as lofted cross-sections (body, glasshouse) plus
-shaped primitives (splitter, diffuser, wing, intakes, mirrors, lamps,
-cylinder wheels with spoke boxes). Standard library only; the GLB writer
-below emits plain float32 positions/normals/uvs and indexed triangles,
-no meshopt or other extensions, so any glTF 2.0 loader reads the files.
+Sculpt pass: lofted body and glasshouse with sculpted cross-section
+registers (hood crown, fender peak, shoulder crease, door valley, lower
+crest, rocker tuck), haunch and waist width modulation along the flank,
+panel shut lines, grille and intake slats, lamp internals, a modelled
+interior, lathe-profile tyres with tread blocks, forged spoke rims,
+vented drilled rotors, arc calipers, rolled exhaust tips and airfoil
+aero. LOD0 targets 45k to 65k triangles, LOD1 about 15k, LOD2 about 4k.
 
-Usage: python3 tools/generate_car_glbs.py [--out public/assets/cars]
+Encoding: interleaved float32 positions, int8 normals and uint16 UVs
+(stride 20), indexed triangles, EXT_meshopt_compression on every buffer
+view when node plus the project meshoptimizer encoder are available
+(the runtime loader already registers the meshopt decoder). Without
+node the files stay plain glTF 2.0 and simply grow. Paint, glass,
+carbon, caliper, rim and lens materials carry KHR_materials_clearcoat;
+lamp emissives carry KHR_materials_emissive_strength.
+
+Usage:
+  python3 tools/generate_car_glbs.py [--out public/assets/jp-v1/cars]
+  python3 tools/generate_car_glbs.py --kaze-hero public/assets/jp-v1/models
+
+The --kaze-hero mode quantizes the detailed hero Kaze GLBs in place
+(KHR_mesh_quantization int16 positions with per-mesh node scale and
+offset, int8 normals, uint16 UVs, uint8 vertex colours) and re-encodes
+them with meshopt. It is idempotent: already quantized files are
+skipped. Triangle counts and node names never change.
 """
 
 import argparse
 import json
 import math
 import os
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 
 # ---------------------------------------------------------------------------
 # Small vector helpers (tuples, metres).
@@ -58,8 +81,12 @@ def cross(a, b):
             a[0] * b[1] - a[1] * b[0])
 
 
+def dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
 def norm(a):
-    length = math.sqrt(a[0] ** 2 + a[1] ** 2 + a[2] ** 2)
+    length = math.sqrt(dot(a, a))
     if length < 1e-9:
         return (0.0, 1.0, 0.0)
     return (a[0] / length, a[1] / length, a[2] / length)
@@ -81,9 +108,18 @@ def rotate(point, euler):
     return (x, y, z)
 
 
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
+def clamp(v, lo, hi):
+    return lo if v < lo else hi if v > hi else v
+
+
 # ---------------------------------------------------------------------------
-# Mesh builder: vertices shared only where a smooth surface asks for it,
-# flat parts get their own vertices so panel edges stay crisp.
+# Mesh builder. Vertices are welded at write time by position plus a
+# normal angle split, so smooth lofts and lathes share vertices while
+# panel edges, box corners and cap rims stay crisp.
 # ---------------------------------------------------------------------------
 
 class Mesh:
@@ -100,13 +136,13 @@ class Mesh:
         self.primitives.setdefault(material, []).extend((a, b, c))
 
     def poly(self, material, points):
-        """Flat-shaded polygon (fan triangulation, own vertices)."""
+        """Flat polygon (fan triangulation, own vertices)."""
         ids = [self._vertex(p) for p in points]
         for i in range(1, len(ids) - 1):
             self._tri(material, ids[0], ids[i], ids[i + 1])
 
     def grid(self, material, rows, wrap=False, flip=False):
-        """Smooth-shaded quad strip through rows of equal-length points."""
+        """Quad strip through rows of equal-length points."""
         ids = [[self._vertex(p) for p in row] for row in rows]
         cols = len(rows[0])
         for r in range(len(rows) - 1):
@@ -121,9 +157,10 @@ class Mesh:
                     self._tri(material, a, b, d)
                     self._tri(material, b, e, d)
 
-    def cap(self, material, ring, flip=False):
-        """Flat fan cap over a ring of points (own vertices)."""
-        centre = tuple(sum(p[i] for p in ring) / len(ring) for i in range(3))
+    def cap(self, material, ring, flip=False, centre=None):
+        """Fan cap over a ring of points."""
+        if centre is None:
+            centre = tuple(sum(p[i] for p in ring) / len(ring) for i in range(3))
         centre_id = self._vertex(centre)
         ids = [self._vertex(p) for p in ring]
         for i in range(len(ids)):
@@ -138,9 +175,24 @@ class Mesh:
         corners = [(sx * hx, sy * hy, sz * hz)
                    for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
         corners = [add(centre, rotate(c, euler)) for c in corners]
-        # index bits: x*4 + y*2 + z
         faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1),
                  (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+        for face in faces:
+            self.poly(material, [corners[i] for i in face])
+
+    def frustum(self, material, centre, size_lo, size_hi, euler=(0.0, 0.0, 0.0)):
+        """Tapered box: size_lo at -Y, size_hi at +Y, before rotation."""
+        corners = []
+        for sy, size in ((-1, size_lo), (1, size_hi)):
+            hx, hz = size[0] / 2, size[2] / 2
+            hy = (size_lo[1] if sy < 0 else size_hi[1]) / 2
+            for sx in (-1, 1):
+                for sz in (-1, 1):
+                    corners.append((sx * hx, sy * hy, sz * hz))
+        # index: y-major, then x, then z
+        corners = [add(centre, rotate(c, euler)) for c in corners]
+        faces = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4),
+                 (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
         for face in faces:
             self.poly(material, [corners[i] for i in face])
 
@@ -192,63 +244,210 @@ class Mesh:
             rows.append(row)
         self.grid(material, rows, wrap=True, flip=axis[2] < 0)
 
-    def arch_lip(self, material, centre, radius, tube, z, segments):
-        """Half-torus wheel-arch lip in the XY plane at fixed z."""
+    def lathe_z(self, material, profile, segments, centre=(0.0, 0.0, 0.0),
+                phase=0.0):
+        """Revolve a (radius, z) profile around the Z axis (wheels)."""
         rows = []
-        tube_steps = 5
-        for i in range(segments + 1):
-            t = math.pi * i / segments  # rear of arch to front, over the top
-            cx = centre[0] + math.cos(t) * radius
-            cy = centre[1] + math.sin(t) * radius
+        for r, z in profile:
             row = []
-            for j in range(tube_steps + 1):
-                s = 2 * math.pi * j / tube_steps
-                radial = (math.cos(t), math.sin(t), 0.0)
-                point = (cx + radial[0] * math.cos(s) * tube,
-                         cy + radial[1] * math.cos(s) * tube,
-                         z + math.sin(s) * tube)
-                row.append(point)
+            for i in range(segments):
+                t = phase + 2 * math.pi * i / segments
+                row.append((centre[0] + math.cos(t) * r,
+                            centre[1] + math.sin(t) * r,
+                            centre[2] + z))
             rows.append(row)
+        self.grid(material, rows, wrap=True)
+
+    def lathe_x(self, material, profile, segments, centre=(0.0, 0.0, 0.0),
+                z_scale=1.0):
+        """Revolve an (x, radius) profile around the X axis (exhaust)."""
+        rows = []
+        for x, r in profile:
+            row = []
+            for i in range(segments):
+                t = 2 * math.pi * i / segments
+                row.append((centre[0] + x,
+                            centre[1] + math.cos(t) * r,
+                            centre[2] + math.sin(t) * r * z_scale))
+            rows.append(row)
+        self.grid(material, rows, wrap=True)
+
+    def tube(self, material, path, radius, radial=8, cap_ends=True):
+        """Sweep a round section along a path of points."""
+        rows = []
+        count = len(path)
+        for i, point in enumerate(path):
+            if i == 0:
+                tangent = norm(sub(path[1], path[0]))
+            elif i == count - 1:
+                tangent = norm(sub(path[-1], path[-2]))
+            else:
+                tangent = norm(sub(path[i + 1], path[i - 1]))
+            helper = (0.0, 0.0, 1.0) if abs(tangent[2]) < 0.9 else (0.0, 1.0, 0.0)
+            u = norm(cross(tangent, helper))
+            v = cross(tangent, u)
+            row = []
+            for j in range(radial):
+                t = 2 * math.pi * j / radial
+                offset = add(scale(u, math.cos(t) * radius),
+                             scale(v, math.sin(t) * radius))
+                row.append(add(point, offset))
+            rows.append(row)
+        self.grid(material, rows, wrap=True)
+        if cap_ends:
+            self.cap(material, rows[0], flip=True)
+            self.cap(material, rows[-1], flip=False)
+
+    def arch_lip(self, material, centre, radius, tube_r, z, segments,
+                 tube_steps=8, sweep=math.pi):
+        """Wheel-arch lip: a tube following the arch arc at fixed z."""
+        path = []
+        start = (math.pi - sweep) / 2
+        for i in range(segments + 1):
+            t = start + sweep * i / segments
+            path.append((centre[0] + math.cos(t) * radius,
+                         centre[1] + math.sin(t) * radius, z))
+        self.tube(material, path, tube_r, radial=tube_steps)
+
+    def ribbon(self, material, points, width_dir, width):
+        """Flat strip: centre points swept by width_dir * width."""
+        rows = []
+        for p in points:
+            rows.append([add(p, scale(width_dir, -width / 2)),
+                         add(p, scale(width_dir, width / 2))])
         self.grid(material, rows)
 
-    def normals(self):
-        normals = [[0.0, 0.0, 0.0] for _ in self.positions]
-        for indices in self.primitives.values():
+    def extrude_z(self, material, polygon, z0, z1):
+        """Prism from an XY polygon extruded between z0 and z1."""
+        front = [(x, y, z1) for x, y in polygon]
+        back = [(x, y, z0) for x, y in polygon]
+        self.poly(material, front)
+        self.poly(material, list(reversed(back)))
+        count = len(polygon)
+        for i in range(count):
+            a, b = polygon[i], polygon[(i + 1) % count]
+            self.poly(material, [(a[0], a[1], z0), (b[0], b[1], z0),
+                                 (b[0], b[1], z1), (a[0], a[1], z1)])
+
+    def torus_x(self, material, centre, ring_r, tube_r, segments, tube_steps):
+        """Torus whose axis is X (steering wheel rim)."""
+        rows = []
+        for i in range(segments):
+            t = 2 * math.pi * i / segments
+            cy = centre[1] + math.cos(t) * ring_r
+            cz = centre[2] + math.sin(t) * ring_r
+            row = []
+            for j in range(tube_steps):
+                s = 2 * math.pi * j / tube_steps
+                row.append((centre[0] + math.cos(s) * tube_r,
+                            cy + math.sin(s) * tube_r * math.cos(t),
+                            cz + math.sin(s) * tube_r * math.sin(t)))
+            rows.append(row)
+        # Close both directions by repeating the first row.
+        rows.append(rows[0])
+        self.grid(material, rows, wrap=True)
+
+    def finalize(self, angle_degrees=55.0):
+        """Weld by position, split by normal angle.
+
+        Returns (positions, normals, primitives) with smooth shading on
+        lofts and lathes and crisp edges where faces meet past the
+        angle threshold.
+        """
+        cos_limit = math.cos(math.radians(angle_degrees))
+        clusters = {}   # rounded position -> list of cluster ids
+        positions = []
+        normal_sums = []
+        out = {}
+        for material, indices in self.primitives.items():
+            remapped = []
             for i in range(0, len(indices), 3):
-                a, b, c = (self.positions[indices[i + k]] for k in range(3))
-                face = cross(sub(b, a), sub(c, a))
-                for k in range(3):
-                    n = normals[indices[i + k]]
+                a, b, c = indices[i], indices[i + 1], indices[i + 2]
+                pa, pb, pc = (self.positions[a], self.positions[b],
+                              self.positions[c])
+                face = cross(sub(pb, pa), sub(pc, pa))
+                area2 = math.sqrt(dot(face, face))
+                if area2 < 1e-12:
+                    continue
+                face_n = scale(face, 1.0 / area2)
+                tri = []
+                for p in (pa, pb, pc):
+                    key = (round(p[0], 5), round(p[1], 5), round(p[2], 5))
+                    found = None
+                    for cid in clusters.get(key, ()):  # few per position
+                        existing = norm(normal_sums[cid])
+                        if dot(existing, face_n) > cos_limit:
+                            found = cid
+                            break
+                    if found is None:
+                        found = len(positions)
+                        positions.append(p)
+                        normal_sums.append([0.0, 0.0, 0.0])
+                        clusters.setdefault(key, []).append(found)
+                    n = normal_sums[found]
                     n[0] += face[0]
                     n[1] += face[1]
                     n[2] += face[2]
-        return [norm(tuple(n)) for n in normals]
+                    tri.append(found)
+                remapped.extend(tri)
+            if remapped:
+                out[material] = remapped
+        normals = [norm(tuple(n)) for n in normal_sums]
+        return positions, normals, out
 
     def triangle_count(self):
         return sum(len(v) // 3 for v in self.primitives.values())
 
 
 # ---------------------------------------------------------------------------
-# Materials: plain PBR factors, the runtime may override paint and lamps.
+# Materials: PBR factors plus clearcoat. The runtime overrides paint
+# colour and lamp emissive from sim state; names are the contract.
 # ---------------------------------------------------------------------------
 
 MATERIALS = {
-    "Paint":        dict(color=(0.55, 0.57, 0.60, 1.0), metallic=0.35, roughness=0.32),
-    "Glass":        dict(color=(0.05, 0.08, 0.11, 1.0), metallic=0.10, roughness=0.12),
-    "Carbon":       dict(color=(0.03, 0.03, 0.035, 1.0), metallic=0.25, roughness=0.45),
-    "Trim":         dict(color=(0.02, 0.02, 0.02, 1.0), metallic=0.05, roughness=0.80),
-    "Tire":         dict(color=(0.015, 0.015, 0.017, 1.0), metallic=0.0, roughness=0.95),
-    "Rim":          dict(color=(0.16, 0.17, 0.19, 1.0), metallic=0.85, roughness=0.35),
-    "BrakeDisc":    dict(color=(0.45, 0.46, 0.48, 1.0), metallic=0.90, roughness=0.40),
-    "Caliper":      dict(color=(0.55, 0.05, 0.04, 1.0), metallic=0.20, roughness=0.45),
-    "DRL":          dict(color=(0.85, 0.92, 1.0, 1.0), metallic=0.0, roughness=0.25,
-                         emissive=(0.65, 0.80, 1.0)),
-    "Taillight":    dict(color=(0.45, 0.02, 0.03, 1.0), metallic=0.0, roughness=0.30,
-                         emissive=(0.55, 0.02, 0.03)),
-    "ReverseLens":  dict(color=(0.80, 0.83, 0.85, 1.0), metallic=0.0, roughness=0.35,
-                         emissive=(0.35, 0.37, 0.38)),
-    "ExhaustMetal": dict(color=(0.30, 0.29, 0.28, 1.0), metallic=0.90, roughness=0.38),
-    "Accent":       dict(color=(0.60, 0.08, 0.10, 1.0), metallic=0.20, roughness=0.40),
+    "Paint":        dict(color=(0.55, 0.57, 0.60, 1.0), metallic=0.0, roughness=0.30,
+                         clearcoat=1.0, clearcoat_roughness=0.05, double=True),
+    "Glass":        dict(color=(0.04, 0.07, 0.10, 0.82), metallic=0.0, roughness=0.03,
+                         clearcoat=1.0, clearcoat_roughness=0.04, alpha_blend=True),
+    "Carbon":       dict(color=(0.012, 0.012, 0.014, 1.0), metallic=0.10, roughness=0.44,
+                         clearcoat=0.55, clearcoat_roughness=0.20, double=True),
+    "Trim":         dict(color=(0.016, 0.017, 0.019, 1.0), metallic=0.05, roughness=0.72,
+                         double=True),
+    "Tire":         dict(color=(0.012, 0.012, 0.013, 1.0), metallic=0.0, roughness=0.92),
+    "Rim":          dict(color=(0.16, 0.17, 0.19, 1.0), metallic=0.85, roughness=0.32,
+                         clearcoat=0.4, clearcoat_roughness=0.25),
+    "BrakeDisc":    dict(color=(0.42, 0.43, 0.45, 1.0), metallic=0.90, roughness=0.36),
+    "Caliper":      dict(color=(0.55, 0.05, 0.04, 1.0), metallic=0.05, roughness=0.30,
+                         clearcoat=0.65, clearcoat_roughness=0.18),
+    "DRL":          dict(color=(0.75, 0.85, 0.95, 1.0), metallic=0.0, roughness=0.18,
+                         emissive=(0.65, 0.80, 1.0), emissive_strength=1.0,
+                         clearcoat=0.9, clearcoat_roughness=0.08),
+    "HeadLens":     dict(color=(0.55, 0.62, 0.68, 1.0), metallic=0.10, roughness=0.10,
+                         emissive=(0.45, 0.38, 0.22), emissive_strength=0.6,
+                         clearcoat=1.0, clearcoat_roughness=0.05),
+    "AmberLens":    dict(color=(0.45, 0.20, 0.03, 1.0), metallic=0.0, roughness=0.25,
+                         emissive=(0.40, 0.16, 0.02), emissive_strength=0.5,
+                         clearcoat=0.7, clearcoat_roughness=0.12),
+    "Taillight":    dict(color=(0.42, 0.02, 0.03, 1.0), metallic=0.0, roughness=0.18,
+                         emissive=(0.55, 0.02, 0.03), emissive_strength=1.0,
+                         clearcoat=0.9, clearcoat_roughness=0.08),
+    "ReverseLens":  dict(color=(0.78, 0.81, 0.83, 1.0), metallic=0.0, roughness=0.25,
+                         emissive=(0.35, 0.37, 0.38), emissive_strength=0.8,
+                         clearcoat=0.9, clearcoat_roughness=0.08),
+    "ExhaustMetal": dict(color=(0.30, 0.29, 0.28, 1.0), metallic=0.90, roughness=0.34),
+    "ExhaustTip":   dict(color=(0.16, 0.14, 0.22, 1.0), metallic=0.85, roughness=0.28,
+                         clearcoat=0.5, clearcoat_roughness=0.20),
+    "Accent":       dict(color=(0.60, 0.08, 0.10, 1.0), metallic=0.20, roughness=0.40,
+                         clearcoat=0.6, clearcoat_roughness=0.15),
+    "Interior":     dict(color=(0.030, 0.031, 0.034, 1.0), metallic=0.0, roughness=0.90),
+    "Leather":      dict(color=(0.045, 0.038, 0.032, 1.0), metallic=0.0, roughness=0.82),
+    "Fabric":       dict(color=(0.055, 0.060, 0.070, 1.0), metallic=0.0, roughness=0.95),
+    "Screen":       dict(color=(0.02, 0.03, 0.04, 1.0), metallic=0.0, roughness=0.22,
+                         emissive=(0.25, 0.45, 0.60), emissive_strength=0.9,
+                         clearcoat=0.8, clearcoat_roughness=0.12),
+    "MirrorGlass":  dict(color=(0.06, 0.08, 0.10, 1.0), metallic=0.90, roughness=0.05,
+                         clearcoat=1.0, clearcoat_roughness=0.05),
+    "Plate":        dict(color=(0.72, 0.73, 0.74, 1.0), metallic=0.0, roughness=0.38),
 }
 
 
@@ -262,8 +461,13 @@ CARS = [
     dict(
         id="kaze-gt", length=4.71, width=1.90, height=1.33, wheelbase=2.78,
         track=1.60, ride=0.115, wheel_r=0.345, wheel_w=0.29,
-        exhaust=( -2.34, 0.35, 0.55), exhaust_tips=2, wing="ducktail",
-        cabin=(-0.62, 0.72, 1.33, 0.78),  # rear x, front x, roof y, half width
+        exhaust=(-2.34, 0.35, 0.55), exhaust_tips=2, exhaust_r=0.048,
+        wing="ducktail", intake="front_vent", splitter=0.55, diffuser=5,
+        spokes=5, spoke_pairs=True, dish=0.35, flare=0.0,
+        haunch=(0.012, 0.020), waist=0.010, grille="bars", deck="plain",
+        cabin=(-0.85, 0.78, 1.33, 0.78),
+        rim=(0.10, 0.11, 0.12), caliper=(0.55, 0.05, 0.04),
+        accent=(0.60, 0.08, 0.10),
         stations=[
             (-0.500, 0.86, 0.93, 0.86), (-0.460, 0.97, 0.95, 0.88),
             (-0.340, 1.00, 0.95, 0.89), (-0.180, 0.98, 0.92, 0.86),
@@ -271,13 +475,17 @@ CARS = [
             ( 0.320, 0.98, 0.86, 0.81), ( 0.430, 0.95, 0.78, 0.72),
             ( 0.500, 0.82, 0.66, 0.60),
         ],
-        intake="front_vent", splitter=0.55, diffuser=5, spokes=5, spoke_pairs=True,
     ),
     dict(
         id="sakura-rz", length=4.62, width=1.86, height=1.22, wheelbase=2.85,
         track=1.57, ride=0.12, wheel_r=0.335, wheel_w=0.27,
-        exhaust=(-2.30, 0.32, 0.48), exhaust_tips=1, wing="ducktail_tall",
-        cabin=(-0.88, 0.28, 1.22, 0.74),
+        exhaust=(-2.30, 0.32, 0.48), exhaust_tips=1, exhaust_r=0.066,
+        wing="ducktail_tall", intake="sculpt", splitter=0.45, diffuser=4,
+        spokes=6, spoke_pairs=False, dish=0.85, flare=1.0,
+        haunch=(0.010, 0.026), waist=0.016, grille="mesh", deck="plain",
+        cabin=(-1.12, 0.52, 1.22, 0.74),
+        rim=(0.30, 0.17, 0.07), caliper=(0.58, 0.40, 0.05),
+        accent=(0.72, 0.30, 0.42),
         stations=[
             (-0.500, 0.84, 0.84, 0.78), (-0.450, 0.96, 0.88, 0.81),
             (-0.320, 1.00, 0.87, 0.80), (-0.150, 0.96, 0.83, 0.77),
@@ -285,13 +493,17 @@ CARS = [
             ( 0.380, 0.96, 0.68, 0.63), ( 0.460, 0.90, 0.60, 0.55),
             ( 0.500, 0.76, 0.50, 0.45),
         ],
-        intake="sculpt", splitter=0.45, diffuser=4, spokes=5, spoke_pairs=False,
     ),
     dict(
         id="toro-v12", length=4.72, width=2.02, height=1.20, wheelbase=2.75,
         track=1.70, ride=0.09, wheel_r=0.355, wheel_w=0.32,
-        exhaust=(-2.35, 0.44, 0.19), exhaust_tips=1, wing="blade",
-        cabin=(-0.30, 1.02, 1.16, 0.76),
+        exhaust=(-2.35, 0.44, 0.19), exhaust_tips=1, exhaust_r=0.058,
+        wing="blade", intake="scoop", splitter=0.75, diffuser=6,
+        spokes=5, spoke_pairs=True, dish=0.30, flare=0.0,
+        haunch=(0.014, 0.024), waist=0.012, grille="hex", deck="louver",
+        cabin=(-0.62, 1.08, 1.16, 0.76),
+        rim=(0.045, 0.045, 0.05), caliper=(0.68, 0.46, 0.02),
+        accent=(0.85, 0.30, 0.03),
         stations=[
             (-0.500, 0.90, 0.86, 0.80), (-0.440, 1.00, 0.89, 0.83),
             (-0.300, 1.00, 0.88, 0.82), (-0.100, 0.94, 0.84, 0.78),
@@ -299,13 +511,17 @@ CARS = [
             ( 0.420, 0.96, 0.61, 0.55), ( 0.480, 0.88, 0.51, 0.45),
             ( 0.500, 0.74, 0.44, 0.39),
         ],
-        intake="scoop", splitter=0.75, diffuser=6, spokes=5, spoke_pairs=False,
     ),
     dict(
         id="mistral-w16", length=4.85, width=2.05, height=1.28, wheelbase=2.85,
         track=1.72, ride=0.10, wheel_r=0.36, wheel_w=0.33,
-        exhaust=(-2.41, 0.40, 0.31), exhaust_tips=2, wing="hyper",
-        cabin=(-0.55, 0.85, 1.21, 0.78),
+        exhaust=(-2.41, 0.40, 0.31), exhaust_tips=2, exhaust_r=0.052,
+        wing="hyper", intake="scallop", splitter=0.85, diffuser=6,
+        spokes=7, spoke_pairs=False, dish=0.45, flare=0.0,
+        haunch=(0.012, 0.028), waist=0.014, grille="oval", deck="fin",
+        cabin=(-0.82, 0.92, 1.21, 0.78),
+        rim=(0.52, 0.54, 0.57), caliper=(0.55, 0.05, 0.04),
+        accent=(0.10, 0.22, 0.48),
         stations=[
             (-0.500, 0.88, 0.88, 0.82), (-0.450, 0.99, 0.91, 0.85),
             (-0.310, 1.00, 0.90, 0.84), (-0.120, 0.96, 0.86, 0.80),
@@ -313,243 +529,927 @@ CARS = [
             ( 0.410, 0.97, 0.66, 0.59), ( 0.475, 0.90, 0.55, 0.48),
             ( 0.500, 0.78, 0.46, 0.40),
         ],
-        intake="scallop", splitter=0.85, diffuser=6, spokes=7, spoke_pairs=False,
     ),
 ]
 
 LOD_DETAIL = [
-    dict(subdiv=3, wheel_seg=40, arch_seg=28, detail=True),   # LOD0
-    dict(subdiv=2, wheel_seg=28, arch_seg=20, detail=True),   # LOD1
-    dict(subdiv=1, wheel_seg=16, arch_seg=12, detail=False),  # LOD2
+    dict(subdiv=9, ring=17, glass_rows=37, glass_ring=11, wheel_seg=64,
+         tread=52, arch_seg=44, arch_tube=9, detail=2, scale=1.0),
+    dict(subdiv=2, ring=11, glass_rows=11, glass_ring=8, wheel_seg=22,
+         tread=16, arch_seg=16, arch_tube=5, detail=1, scale=0.32),
+    dict(subdiv=1, ring=8, glass_rows=6, glass_ring=6, wheel_seg=12,
+         tread=0, arch_seg=10, arch_tube=4, detail=0, scale=0.18),
 ]
 
 
+def count(lod, base, minimum=0):
+    """Detail element count scaled per LOD."""
+    return max(minimum, int(round(base * lod["scale"])))
+
+
 def interpolated_stations(car, subdiv):
+    """Catmull-Rom through the station controls for continuous curvature."""
     stations = car["stations"]
     if subdiv <= 1:
-        return stations
+        return list(stations)
     out = []
-    for a, b in zip(stations, stations[1:]):
-        for i in range(subdiv):
-            t = i / subdiv
-            # Smoothstep easing keeps the silhouette curved, not kinked.
-            s = t * t * (3 - 2 * t)
-            out.append(tuple(a[k] + (b[k] - a[k]) * s for k in range(4)))
+    for i in range(len(stations) - 1):
+        p0 = stations[max(0, i - 1)]
+        p1 = stations[i]
+        p2 = stations[i + 1]
+        p3 = stations[min(len(stations) - 1, i + 2)]
+        for j in range(subdiv):
+            t = j / subdiv
+            row = [lerp(p1[0], p2[0], t)]
+            for k in (1, 2, 3):
+                v = 0.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * t +
+                           (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t * t +
+                           (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t ** 3)
+                row.append(v)
+            out.append(tuple(row))
     out.append(stations[-1])
     return out
 
 
-def body_ring(car, station):
-    frac, hw_factor, top, shoulder = station
-    x = frac * car["length"]
+def resample(points, target):
+    """Linear resample of a point list to target entries, ends kept."""
+    if target >= len(points):
+        return list(points)
+    out = []
+    for i in range(target):
+        t = i / (target - 1) * (len(points) - 1)
+        lo = int(math.floor(t))
+        hi = min(lo + 1, len(points) - 1)
+        f = t - lo
+        out.append(tuple(lerp(points[lo][k], points[hi][k], f)
+                         for k in range(len(points[0]))))
+    return out
+
+
+def body_half_profile(car, station):
+    """Sculpted half cross-section, centre top to centre floor.
+
+    Registers: hood crown, fender peak, shoulder crease, flank max,
+    door valley, lower crest, rocker tuck, floor.
+    """
+    _frac, hw_factor, top, shoulder = station
     hw = hw_factor * car["width"] / 2
     rocker = car["ride"]
     mid = rocker + (shoulder - rocker) * 0.45
     half = [
-        (0.0, top),
-        (0.52 * hw, top - 0.015),
-        (0.84 * hw, shoulder + 0.02),
-        (hw, shoulder - 0.10),
-        (0.99 * hw, mid),
-        (0.93 * hw, rocker + 0.07),
-        (0.80 * hw, rocker),
-        (0.0, rocker - 0.015),
+        (0.00, top),
+        (0.30, top - 0.004),
+        (0.52, top - 0.016),
+        (0.68, shoulder + 0.034),
+        (0.80, shoulder + 0.018),
+        (0.90, shoulder - 0.022),
+        (0.985, shoulder - 0.078),
+        (1.00, shoulder - 0.145),
+        (0.994, mid + 0.105),
+        (0.974, mid),
+        (0.986, mid - 0.125),
+        (0.958, rocker + 0.165),
+        (0.918, rocker + 0.070),
+        (0.838, rocker + 0.016),
+        (0.620, rocker - 0.004),
+        (0.300, rocker - 0.014),
+        (0.00, rocker - 0.018),
     ]
-    ring = [(x, y, z) for z, y in half]
-    ring += [(x, y, -z) for z, y in reversed(half[1:-1])]
+    return [(z * hw, y) for z, y in half]
+
+
+def body_ring(car, station, lod):
+    frac = station[0]
+    x = frac * car["length"]
+    half = resample(body_half_profile(car, station), lod["ring"])
+    front_axle = car["wheelbase"] / 2
+    haunch_f, haunch_r = car["haunch"]
+    bulge = (haunch_f * math.exp(-((x - front_axle) / 0.62) ** 2) +
+             haunch_r * math.exp(-((x + front_axle) / 0.68) ** 2) -
+             car["waist"] * math.exp(-(x / 0.78) ** 2))
+    half_w = car["width"] / 2
+    points = []
+    for i, (z, y) in enumerate(half):
+        weight = math.sin(math.pi * i / max(1, len(half) - 1)) ** 0.7
+        zz = min(z * (1.0 + bulge * weight), half_w + 0.012)
+        # Wheel-arch recess: pull the lower flank in around each axle
+        # so the tyre and dark well read inside the arch lip instead
+        # of hiding behind a solid haunch.
+        arch = max(
+            math.exp(-((x - front_axle) / (car["wheel_r"] * 0.98)) ** 2),
+            math.exp(-((x + front_axle) / (car["wheel_r"] * 0.98)) ** 2))
+        arch_y = clamp((station[3] - 0.04 - y) / 0.42, 0.0, 1.0)
+        arch_y *= clamp((y - car["ride"] + 0.10) / 0.22, 0.0, 1.0)
+        zz *= 1.0 - 0.17 * arch * arch_y * weight
+        # Fender peak lift over the front wheels on the crown registers.
+        peak = 0.0
+        if 0.45 < z / max(half_w, 1e-6) < 0.85 and y > station[3]:
+            peak = 0.012 * math.exp(-((x - front_axle) / 0.72) ** 2)
+        points.append((x, y + peak, zz))
+    ring = list(points)
+    ring += [(x, y, -z) for _x, y, z in reversed(points[1:-1])]
     return ring
 
 
-def glass_ring(car, x, hw, base_y, top_y):
-    half = [
-        (0.0, top_y),
-        (0.55 * hw, top_y - 0.03),
-        (0.88 * hw, base_y + (top_y - base_y) * 0.55),
-        (hw, base_y + 0.04),
-        (0.92 * hw, base_y - 0.03),
-        (0.0, base_y - 0.05),
-    ]
-    ring = [(x, y, z) for z, y in half]
-    ring += [(x, y, -z) for z, y in reversed(half[1:-1])]
-    return ring
+def flank_z(car, x, y):
+    """Approximate flank half-width at a station, for shut lines."""
+    stations = car["stations"]
+    frac = x / car["length"]
+    hw_factor = stations[-1][1]
+    for a, b in zip(stations, stations[1:]):
+        if a[0] <= frac <= b[0]:
+            t = (frac - a[0]) / max(1e-6, b[0] - a[0])
+            hw_factor = lerp(a[1], b[1], t)
+            break
+    belt = car["stations"][4][3]
+    taper = 1.0 - 0.035 * clamp(abs(y - belt) / 0.45, 0.0, 1.0)
+    return hw_factor * car["width"] / 2 * taper + 0.004
 
 
 def build_body(car, lod):
     mesh = Mesh("Body_Paint")
-    rows = [body_ring(car, s) for s in interpolated_stations(car, lod["subdiv"])]
+    rows = [body_ring(car, s, lod)
+            for s in interpolated_stations(car, lod["subdiv"])]
     mesh.grid("Paint", rows, wrap=True)
-    mesh.cap("Paint", rows[0], flip=True)
-    mesh.cap("Paint", rows[-1], flip=False)
+    rear_centre = (rows[0][0][0] + 0.035,
+                   sum(p[1] for p in rows[0]) / len(rows[0]), 0.0)
+    nose_centre = (rows[-1][0][0] - 0.055,
+                   sum(p[1] for p in rows[-1]) / len(rows[-1]), 0.0)
+    mesh.cap("Paint", rows[0], flip=True, centre=rear_centre)
+    mesh.cap("Paint", rows[-1], flip=False, centre=nose_centre)
 
     half_w = car["width"] / 2
     front_x = car["wheelbase"] / 2
-    # Fender haunch crowns over each wheel, slightly proud of the flank.
-    for axle_x, lift in ((front_x, 0.020), (-front_x, 0.030)):
+    detail = lod["detail"]
+    # Wheel-arch lips; Sakura gets bolted widebody flares over them.
+    for axle_x in (front_x, -front_x):
         for side in (-1, 1):
+            flare = car["flare"] > 0
+            lip_r = car["wheel_r"] + (0.085 if flare else 0.045)
+            lip_tube = 0.045 if flare else 0.027
+            lip_z = side * (half_w - (0.030 if flare else 0.012))
             mesh.arch_lip("Paint", (axle_x, car["wheel_r"], 0.0),
-                          car["wheel_r"] + 0.045, 0.028,
-                          side * (half_w - 0.012), lod["arch_seg"])
-    # Roof panel in paint over the glasshouse centre.
+                          lip_r, lip_tube, lip_z,
+                          lod["arch_seg"], tube_steps=lod["arch_tube"],
+                          sweep=math.pi * (1.12 if flare else 1.04))
+            if flare and detail >= 1:
+                bolts = count(lod, 11, 7)
+                for i in range(bolts):
+                    t = math.pi * (0.06 + 0.88 * i / max(1, bolts - 1))
+                    bx = axle_x + math.cos(t) * (lip_r + 0.010)
+                    by = car["wheel_r"] + math.sin(t) * (lip_r + 0.010)
+                    mesh.disc("Trim", (bx, by, side * (half_w + 0.010)),
+                              (0, 0, side), 0.011, 6)
+    # Roof panel: crowned grid in paint over the glasshouse centre.
     rear_x, front_cx, roof_y, cabin_hw = car["cabin"]
-    roof_len = (front_cx - rear_x) * 0.46
-    mesh.box("Paint", ((rear_x + front_cx) / 2 + 0.04, roof_y - 0.014, 0.0),
-             (roof_len, 0.028, cabin_hw * 1.08))
-    # Mirrors on short stalks.
+    roof_rows = []
+    roof_steps = count(lod, 9, 4)
+    for i in range(roof_steps + 1):
+        t = i / roof_steps
+        x = lerp(rear_x + 0.34, front_cx - 0.30, t)
+        crown = roof_y + 0.006 - 0.024 * (2 * t - 1) ** 2
+        row = []
+        cols = count(lod, 9, 5)
+        for j in range(cols):
+            s = j / (cols - 1) * 2 - 1
+            row.append((x, crown - 0.045 * s * s, s * cabin_hw * 0.74))
+        roof_rows.append(row)
+    mesh.grid("Paint", roof_rows)
+    # Antenna fin at the rear of the roof.
+    if detail >= 1:
+        fin_x = rear_x + 0.30
+        mesh.extrude_z("Paint",
+                       [(fin_x - 0.09, roof_y - 0.045), (fin_x + 0.07, roof_y - 0.040),
+                        (fin_x - 0.01, roof_y + 0.022)],
+                       -0.012, 0.012)
+    # Mirrors: stalk tube, tapered housing, mirror glass, indicator strip.
     for side in (-1, 1):
-        mesh.box("Paint", (front_cx - 0.06, roof_y - 0.34, side * (half_w - 0.010)),
-                 (0.16, 0.07, 0.06))
-        if lod["detail"]:
-            mesh.box("Trim", (front_cx - 0.06, roof_y - 0.385, side * (half_w - 0.045)),
-                     (0.05, 0.035, 0.10))
-    # Door crease and handle hints on the detailed LODs.
-    if lod["detail"]:
+        mx = front_cx - 0.04
+        my = roof_y - 0.33
+        mz = side * (half_w - 0.048)
+        if detail >= 1:
+            mesh.tube("Trim", [(mx + 0.03, my - 0.055,
+                                side * (cabin_hw + 0.02)),
+                               (mx + 0.01, my - 0.030, side * (half_w - 0.10)),
+                               (mx, my - 0.012, mz - side * 0.045)],
+                      0.016, radial=count(lod, 8, 5))
+        mesh.frustum("Paint", (mx, my, mz), (0.17, 0.075, 0.075),
+                     (0.15, 0.065, 0.065), euler=(0.0, side * 0.10, 0.0))
+        mesh.box("MirrorGlass", (mx - 0.082, my, mz), (0.012, 0.058, 0.058))
+        if detail >= 1:
+            mesh.box("AmberLens", (mx + 0.055, my - 0.028, mz + side * 0.026),
+                     (0.09, 0.014, 0.020))
+    if detail >= 1:
         belt = car["stations"][4][3]
         for side in (-1, 1):
-            mesh.box("Accent", (-0.05, belt - 0.34, side * (half_w * 0.985)),
-                     (1.55, 0.022, 0.012), euler=(0.0, 0.0, 0.045))
-            mesh.box("Trim", (rear_x + 0.55, belt - 0.13, side * (half_w * 0.99)),
-                     (0.22, 0.028, 0.014))
-    # Rear deck lip under the wing / ducktail.
+            # Door shut lines: front edge, rear edge, sill and belt crease.
+            door_front = front_cx - 0.18
+            door_rear = rear_x + 0.10
+            for edge_x, lean in ((door_front, 0.10), (door_rear, -0.06)):
+                points = []
+                steps = count(lod, 10, 6)
+                for i in range(steps + 1):
+                    t = i / steps
+                    y = lerp(car["ride"] + 0.16, belt - 0.05, t)
+                    x = edge_x + lean * (t - 0.5)
+                    points.append((x, y, side * flank_z(car, x, y)))
+                mesh.ribbon("Trim", points, (1.0, 0.0, 0.0), 0.009)
+            sill = []
+            steps = count(lod, 16, 8)
+            for i in range(steps + 1):
+                x = lerp(door_rear, door_front, i / steps)
+                y = car["ride"] + 0.155
+                sill.append((x, y, side * flank_z(car, x, y)))
+            mesh.ribbon("Trim", sill, (0.0, 1.0, 0.0), 0.009)
+            # Shoulder crease highlight strip and lower door crest.
+            crease = []
+            for i in range(steps + 1):
+                x = lerp(-car["length"] / 2 + 0.35, car["length"] / 2 - 0.42,
+                         i / steps)
+                y = belt - 0.10 + 0.05 * math.sin(math.pi * i / steps)
+                crease.append((x, y, side * flank_z(car, x, y)))
+            mesh.ribbon("Accent" if car["id"] == "mistral-w16" else "Trim",
+                        crease, (0.0, 1.0, 0.0), 0.016)
+            # Door handle recess and handle blade.
+            hx = door_rear + 0.28
+            mesh.box("Trim", (hx, belt - 0.14, side * flank_z(car, hx, belt)),
+                     (0.24, 0.040, 0.014))
+            mesh.box("Paint", (hx, belt - 0.135,
+                               side * (flank_z(car, hx, belt) + 0.008)),
+                     (0.19, 0.022, 0.016))
+            # Side indicator on the front fender.
+            ix = front_x - 0.58
+            mesh.box("AmberLens", (ix, belt - 0.16,
+                                   side * flank_z(car, ix, belt - 0.16)),
+                     (0.11, 0.028, 0.014))
+        # Fuel cap on the right rear haunch.
+        cap_x = -front_x + 0.18
+        cap_y = belt + 0.02
+        mesh.cylinder("Trim", (cap_x, cap_y, flank_z(car, cap_x, cap_y)),
+                      (0, 0, 1), 0.055, 0.012, count(lod, 20, 12))
+        mesh.cylinder("Paint", (cap_x, cap_y, flank_z(car, cap_x, cap_y) + 0.004),
+                      (0, 0, 1), 0.047, 0.012, count(lod, 20, 12))
+        # Hood shut lines and centre power bulge edges.
+        hood_top = car["stations"][6][2]
+        for side in (-1, 1):
+            points = []
+            steps = count(lod, 14, 8)
+            for i in range(steps + 1):
+                t = i / steps
+                x = lerp(front_cx + 0.05, car["length"] / 2 - 0.30, t)
+                y = lerp(hood_top + 0.015, car["stations"][-1][2] + 0.045, t)
+                points.append((x, y, side * half_w * (0.66 - 0.10 * t)))
+            mesh.ribbon("Trim", points, (0.0, 0.0, 1.0), 0.009)
+        # Rear deck shut line.
+        deck_y = car["stations"][0][2]
+        points = []
+        steps = count(lod, 12, 7)
+        for i in range(steps + 1):
+            s = i / steps * 2 - 1
+            points.append((-car["length"] / 2 + 0.42, deck_y + 0.012,
+                           s * half_w * 0.72))
+        mesh.ribbon("Trim", points, (1.0, 0.0, 0.0), 0.009)
+        # Original geometric emblem: a small diamond on nose and deck.
+        for ex, ey in ((car["length"] / 2 - 0.055, car["stations"][-1][2] + 0.10),
+                       (-car["length"] / 2 + 0.020, deck_y - 0.02)):
+            mesh.box("Accent", (ex, ey, 0.0), (0.016, 0.055, 0.055),
+                     euler=(math.pi / 4, 0.0, 0.0))
+        # Windshield wipers parked at the glass base.
+        for side in (-1, 1):
+            mesh.box("Trim", (front_cx - 0.10, roof_y - 0.435, side * 0.30),
+                     (0.035, 0.014, 0.52), euler=(0.0, side * 0.16, 0.30))
+    # Rear deck lip under the wing or ducktail.
     mesh.box("Paint", (-car["length"] / 2 + 0.13, car["stations"][0][2] + 0.01, 0.0),
              (0.24, 0.05, car["width"] * 0.80), euler=(0.0, 0.0, -0.10))
     return mesh
+
+
+def glass_half_profile(hw, base_y, top_y):
+    half = [
+        (0.00, top_y),
+        (0.34, top_y - 0.012),
+        (0.58, top_y - 0.045),
+        (0.78, base_y + (top_y - base_y) * 0.62),
+        (0.92, base_y + (top_y - base_y) * 0.38),
+        (1.00, base_y + 0.045),
+        (0.96, base_y - 0.010),
+        (0.78, base_y - 0.045),
+        (0.45, base_y - 0.058),
+        (0.00, base_y - 0.062),
+    ]
+    return [(z * hw, y) for z, y in half]
 
 
 def build_glass(car, lod):
     mesh = Mesh("Glass")
     rear_x, front_x, roof_y, hw = car["cabin"]
     base_y = roof_y - 0.46
-    steps = 4 * lod["subdiv"]
+    steps = lod["glass_rows"]
     rows = []
     for i in range(steps + 1):
         t = i / steps
         x = rear_x + (front_x - rear_x) * t
-        # Teardrop plan: narrow at both ends, widest just behind centre.
         width_factor = 0.72 + 0.28 * math.sin(math.pi * (0.12 + 0.76 * t))
-        top = base_y + (roof_y - base_y) * (0.25 + 0.75 * math.sin(math.pi * (0.08 + 0.84 * t)) ** 0.7)
-        rows.append(glass_ring(car, x, hw * width_factor, base_y, min(top, roof_y)))
+        top = base_y + (roof_y - base_y) * (
+            0.25 + 0.75 * math.sin(math.pi * (0.08 + 0.84 * t)) ** 0.7)
+        half = resample(glass_half_profile(hw * width_factor, base_y,
+                                           min(top, roof_y)),
+                        lod["glass_ring"])
+        ring = [(x, y, z) for z, y in half]
+        ring += [(x, y, -z) for z, y in reversed(half[1:-1])]
+        rows.append(ring)
     mesh.grid("Glass", rows, wrap=True)
     mesh.cap("Glass", rows[0], flip=True)
     mesh.cap("Glass", rows[-1], flip=False)
+    if lod["detail"] >= 1:
+        # A-pillars, B-pillars and header trim over the glass edges.
+        for side in (-1, 1):
+            a_points = []
+            steps_a = count(lod, 10, 6)
+            for i in range(steps_a + 1):
+                t = i / steps_a
+                x = lerp(front_x - 0.02, front_x - 0.42, t)
+                y = lerp(base_y + 0.05, roof_y - 0.055, t)
+                z = side * hw * lerp(0.94, 0.60, t)
+                a_points.append((x, y, z))
+            mesh.tube("Trim", a_points, 0.026, radial=count(lod, 8, 4))
+            b_x = (rear_x + front_x) / 2 - 0.12
+            mesh.box("Trim", (b_x, (base_y + roof_y) / 2 - 0.02,
+                              side * hw * 0.965),
+                     (0.055, roof_y - base_y - 0.06, 0.030),
+                     euler=(0.0, 0.0, 0.06))
+            c_points = []
+            for i in range(steps_a + 1):
+                t = i / steps_a
+                x = lerp(rear_x + 0.02, rear_x + 0.38, t)
+                y = lerp(base_y + 0.05, roof_y - 0.06, t)
+                z = side * hw * lerp(0.92, 0.58, t)
+                c_points.append((x, y, z))
+            mesh.tube("Paint", c_points, 0.038, radial=count(lod, 8, 4))
     return mesh
+
+
+def build_interior(car, lod):
+    mesh = Mesh("Interior")
+    rear_x, front_x, roof_y, cabin_hw = car["cabin"]
+    base_y = roof_y - 0.46
+    detail = lod["detail"]
+    # Cabin tub floor and rear bulkhead.
+    mesh.box("Interior", ((rear_x + front_x) / 2, base_y - 0.16, 0.0),
+             (front_x - rear_x + 0.55, 0.06, cabin_hw * 1.72))
+    mesh.box("Interior", (rear_x - 0.06, base_y + 0.02, 0.0),
+             (0.08, 0.52, cabin_hw * 1.66))
+    # Dashboard: tapered slab, top pad, screen, vents, glovebox line.
+    dash_x = front_x - 0.34
+    mesh.frustum("Interior", (dash_x, base_y + 0.10, 0.0),
+                 (0.34, 0.30, cabin_hw * 1.78), (0.26, 0.16, cabin_hw * 1.70),
+                 euler=(0.0, 0.0, -0.10))
+    mesh.box("Leather", (dash_x + 0.02, base_y + 0.245, 0.0),
+             (0.30, 0.035, cabin_hw * 1.72), euler=(0.0, 0.0, -0.10))
+    if detail >= 1:
+        mesh.box("Screen", (dash_x - 0.135, base_y + 0.20, 0.10),
+                 (0.025, 0.17, 0.34), euler=(0.0, 0.0, 0.16))
+        mesh.box("Screen", (dash_x - 0.145, base_y + 0.17, -0.385),
+                 (0.025, 0.13, 0.30), euler=(0.0, 0.0, 0.16))
+        vents = count(lod, 5, 3)
+        for i in range(vents):
+            z = (i / max(1, vents - 1) - 0.5) * cabin_hw * 1.45
+            mesh.box("Trim", (dash_x - 0.155, base_y + 0.245, z),
+                     (0.020, 0.035, 0.16))
+        mesh.box("Trim", (dash_x - 0.16, base_y + 0.02, 0.42),
+                 (0.018, 0.012, 0.44))
+    # Centre console with shifter and cupholder rings.
+    mesh.frustum("Interior", ((dash_x + rear_x) / 2 + 0.05, base_y - 0.02, 0.0),
+                 (dash_x - rear_x - 0.05, 0.20, 0.30),
+                 (dash_x - rear_x - 0.20, 0.13, 0.24))
+    if detail >= 1:
+        mesh.cylinder("Trim", (dash_x - 0.42, base_y + 0.10, 0.0),
+                      (0.25, 1.0, 0.0), 0.016, 0.13, 10)
+        mesh.cylinder("Leather", (dash_x - 0.445, base_y + 0.175, 0.0),
+                      (0.25, 1.0, 0.0), 0.030, 0.055, 12)
+        for dx in (-0.72, -0.88):
+            mesh.cylinder("Trim", (dash_x + dx, base_y + 0.055, 0.0),
+                          (0, 1, 0), 0.042, 0.018, 16, cap_ends=False)
+    # Seats: lofted base and back with raised bolsters, headrest, harness.
+    for side in (-1, 1):
+        seat_z = side * 0.385
+        seat_x = rear_x + 0.52
+        # Base cushion grid, bolster rise at the edges.
+        rows = []
+        steps_x = count(lod, 8, 3)
+        cols = count(lod, 9, 4)
+        for i in range(steps_x + 1):
+            t = i / steps_x
+            x = seat_x - 0.26 + t * 0.52
+            y = base_y - 0.055 + 0.035 * math.sin(math.pi * t)
+            row = []
+            for j in range(cols):
+                s = j / (cols - 1) * 2 - 1
+                row.append((x, y + 0.075 * abs(s) ** 2.4, seat_z + s * 0.255))
+            rows.append(row)
+        mesh.grid("Leather", rows)
+        mesh.box("Interior", (seat_x, base_y - 0.115, seat_z),
+                 (0.50, 0.07, 0.50))
+        # Backrest grid leaning rearward, shoulder wings at the top.
+        rows = []
+        steps_y = count(lod, 10, 4)
+        for i in range(steps_y + 1):
+            t = i / steps_y
+            y = base_y - 0.02 + t * 0.44
+            x = seat_x - 0.27 - 0.20 * t
+            width = 0.255 * (1.0 - 0.16 * t) + (0.035 if t > 0.78 else 0.0)
+            row = []
+            for j in range(cols):
+                s = j / (cols - 1) * 2 - 1
+                row.append((x - 0.085 * abs(s) ** 2.2 + 0.02 * (1 - abs(s)),
+                            y, seat_z + s * width))
+            rows.append(row)
+        mesh.grid("Leather", rows)
+        mesh.frustum("Leather", (seat_x - 0.46, base_y + 0.355, seat_z),
+                     (0.10, 0.11, 0.28), (0.08, 0.095, 0.24),
+                     euler=(0.0, 0.0, 0.28))
+        if detail >= 1:
+            # Harness straps over the backrest and seat stitching lines.
+            for strap in (-0.11, 0.11):
+                points = []
+                for i in range(steps_y + 1):
+                    t = i / steps_y
+                    points.append((seat_x - 0.245 - 0.20 * t,
+                                   base_y + 0.02 + t * 0.40,
+                                   seat_z + strap))
+                mesh.ribbon("Fabric", points, (0.0, 0.0, 1.0), 0.055)
+            for stitch in (-0.16, 0.0, 0.16):
+                points = [(seat_x - 0.24 + 0.48 * i / 8,
+                           base_y - 0.018 + 0.03 * math.sin(math.pi * i / 8),
+                           seat_z + stitch) for i in range(9)]
+                mesh.ribbon("Fabric", points, (0.0, 0.0, 1.0), 0.008)
+        # Door card with armrest and speaker ring.
+        card_z = side * (cabin_hw * 0.92)
+        mesh.box("Interior", ((rear_x + front_x) / 2, base_y + 0.02, card_z),
+                 (front_x - rear_x - 0.05, 0.42, 0.045))
+        if detail >= 1:
+            mesh.box("Leather", ((rear_x + front_x) / 2 - 0.05, base_y + 0.10,
+                                 card_z - side * 0.045),
+                     (0.62, 0.055, 0.07))
+            mesh.cylinder("Trim", (front_x - 0.42, base_y - 0.06,
+                                   card_z - side * 0.030),
+                          (0, 0, side), 0.085, 0.020, count(lod, 20, 12),
+                          cap_ends=False)
+    if car["id"] == "sakura-rz" and detail >= 1:
+        # Bolt-in roll bar behind the seats, drift car furniture.
+        bar_x = rear_x + 0.16
+        path = [(bar_x, base_y - 0.10, -0.62), (bar_x, base_y + 0.38, -0.60),
+                (bar_x - 0.03, roof_y - 0.10, -0.34),
+                (bar_x - 0.03, roof_y - 0.085, 0.0),
+                (bar_x - 0.03, roof_y - 0.10, 0.34),
+                (bar_x, base_y + 0.38, 0.60), (bar_x, base_y - 0.10, 0.62)]
+        mesh.tube("Accent", path, 0.024, radial=count(lod, 10, 6))
+    if car["deck"] in ("louver", "fin"):
+        # Engine cover behind the cabin under the deck.
+        mesh.frustum("Interior", (rear_x - 0.42, base_y + 0.06, 0.0),
+                     (0.72, 0.34, cabin_hw * 1.55), (0.60, 0.22, cabin_hw * 1.35),
+                     euler=(0.0, 0.0, 0.06))
+    # Steering column (static; the wheel itself is its own node).
+    mesh.cylinder("Trim", (front_x - 0.42, base_y + 0.17, -0.385),
+                  (1.0, -0.28, 0.0), 0.028, 0.30, count(lod, 12, 8))
+    return mesh
+
+
+def build_steering(car, lod):
+    mesh = Mesh("SteeringWheel")
+    mesh.torus_x("Leather", (0.0, 0.0, 0.0), 0.185, 0.021,
+                 count(lod, 40, 10), count(lod, 10, 4))
+    # Three spokes and hub; spin axis is local X.
+    for angle in (math.pi / 2, math.pi / 2 + 2.25, math.pi / 2 - 2.25):
+        cy = math.cos(angle) * 0.095
+        cz = math.sin(angle) * 0.095
+        mesh.box("Trim", (0.0, cy, cz), (0.028, 0.045, 0.19),
+                 euler=(angle - math.pi / 2, 0.0, 0.0))
+    mesh.cylinder("Interior", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0),
+                  0.055, 0.055, count(lod, 20, 10))
+    mesh.cylinder("Accent", (-0.030, 0.0, 0.0), (1.0, 0.0, 0.0),
+                  0.020, 0.012, 12)
+    if lod["detail"] >= 1:
+        for side in (-1, 1):
+            mesh.box("Trim", (0.035, 0.055, side * 0.145),
+                     (0.014, 0.085, 0.040), euler=(side * 0.35, 0.0, 0.0))
+    return mesh
+
+
+def airfoil_points(chord, thickness, steps=7):
+    """Closed airfoil section in XY, nose at +X, returned nose-first."""
+    points = []
+    for i in range(steps + 1):
+        t = i / steps
+        x = chord * (0.5 - t)
+        y = thickness * math.sin(math.pi * t ** 0.8) * (1.0 - 0.35 * t)
+        points.append((x, y))
+    for i in range(steps - 1, 0, -1):
+        t = i / steps
+        x = chord * (0.5 - t)
+        y = -thickness * 0.45 * math.sin(math.pi * t)
+        points.append((x, y))
+    return points
+
+
+def wing_element(mesh, material, centre, chord, thickness, span, lod,
+                 pitch=0.16, sweep=0.10, dihedral=0.05):
+    """Airfoil wing swept along Z with span stations."""
+    section = airfoil_points(chord, thickness, steps=count(lod, 8, 3))
+    stations = count(lod, 9, 4)
+    rows = []
+    for i in range(stations):
+        s = i / (stations - 1) * 2 - 1
+        taper = 1.0 - 0.16 * abs(s)
+        row = []
+        for x, y in section:
+            px, py = rotate((x * taper, y * taper, 0.0), (0.0, 0.0, pitch))[:2]
+            row.append((centre[0] + px - sweep * abs(s),
+                        centre[1] + py + dihedral * abs(s),
+                        centre[2] + s * span / 2))
+        rows.append(row)
+    mesh.grid(material, rows, wrap=True)
+    mesh.cap(material, rows[0], flip=True)
+    mesh.cap(material, rows[-1], flip=False)
 
 
 def build_carbon(car, lod):
     mesh = Mesh("Carbon_Aero")
     length, half_w = car["length"], car["width"] / 2
-    # Front splitter and intake mouth.
-    mesh.box("Carbon", (length / 2 - 0.21, car["ride"] + 0.015, 0.0),
-             (0.42, 0.035, car["width"] * car["splitter"]))
-    mesh.box("Trim", (length / 2 - 0.10, 0.32, 0.0),
-             (0.09, 0.24, car["width"] * 0.58))
-    if lod["detail"]:
+    detail = lod["detail"]
+    nose_x = length / 2
+    # Front splitter: shaped plate with a curved leading edge and fences.
+    rows = []
+    cols = count(lod, 13, 7)
+    for i in range(3):
+        t = i / 2
+        row = []
+        for j in range(cols):
+            s = j / (cols - 1) * 2 - 1
+            lead = nose_x - 0.015 - 0.10 * abs(s) ** 1.6
+            x = lerp(nose_x - 0.46, lead, t)
+            row.append((x, car["ride"] + 0.012 + 0.010 * t,
+                        s * half_w * car["splitter"] * (0.92 + 0.08 * t)))
+        rows.append(row)
+    mesh.grid("Carbon", rows)
+    mesh.box("Carbon", (nose_x - 0.24, car["ride"] + 0.004, 0.0),
+             (0.44, 0.018, car["width"] * car["splitter"] * 0.94))
+    if detail >= 1:
         for side in (-1, 1):
-            mesh.box("Carbon", (length / 2 - 0.30, 0.30, side * half_w * 0.86),
-                     (0.34, 0.20, 0.05), euler=(0.0, side * 0.35, 0.0))
-            mesh.box("Carbon", (length / 2 - 0.22, 0.52, side * half_w * 0.94),
-                     (0.26, 0.018, 0.16), euler=(0.0, 0.0, 0.18))  # canard
-    # Side skirts.
+            mesh.box("Carbon", (nose_x - 0.26, car["ride"] + 0.075,
+                                side * half_w * car["splitter"] * 0.97),
+                     (0.40, 0.11, 0.014), euler=(0.0, side * 0.06, 0.0))
+            # Splitter support rods to the bumper.
+            for dz in (0.30, 0.62):
+                mesh.tube("Trim",
+                          [(nose_x - 0.06, car["ride"] + 0.025, side * dz),
+                           (nose_x - 0.16, 0.34, side * dz * 0.96)],
+                          0.008, radial=6)
+            # Brake cooling duct mouth in the bumper corner.
+            mesh.frustum("Trim", (nose_x - 0.20, 0.30, side * half_w * 0.80),
+                         (0.20, 0.17, 0.24), (0.16, 0.13, 0.19),
+                         euler=(0.0, side * 0.30, 0.0))
+    # Front intake cavity and grille treatment per car.
+    intake_y = 0.34 if car["id"] != "sakura-rz" else 0.30
+    intake_w = car["width"] * (0.56 if car["grille"] != "oval" else 0.46)
+    mesh.box("Carbon", (nose_x - 0.045, intake_y, 0.0),
+             (0.10, 0.23, intake_w))
+    if car["grille"] == "oval":
+        # Generic oval intake ring with vertical slats, original trim.
+        ring = []
+        steps = count(lod, 36, 12)
+        for i in range(steps + 1):
+            t = 2 * math.pi * i / steps
+            ring.append((nose_x + 0.002, intake_y + math.sin(t) * 0.155,
+                         math.cos(t) * intake_w / 2))
+        mesh.tube("Accent", ring, 0.020, radial=count(lod, 8, 4),
+                  cap_ends=False)
+        slats = count(lod, 13, 7)
+        for i in range(slats):
+            s = i / max(1, slats - 1) * 2 - 1
+            h = 0.27 * math.sqrt(max(0.05, 1 - s * s))
+            mesh.box("Carbon", (nose_x - 0.008, intake_y, s * intake_w * 0.44),
+                     (0.018, h, 0.016))
+    elif car["grille"] == "hex":
+        # Angular intake frame, original wedge language.
+        frame = [(-0.135, -0.88), (0.135, -0.88), (0.185, -0.38),
+                 (0.185, 0.38), (0.135, 0.88), (-0.135, 0.88),
+                 (-0.185, 0.38), (-0.185, -0.38)]
+        # frame points are (y offset, z fraction) pairs around the mouth
+        pts = [(nose_x + 0.000, intake_y + dy, zf * intake_w / 2)
+               for dy, zf in frame]
+        pts.append(pts[0])
+        mesh.tube("Carbon", pts, 0.022, radial=count(lod, 8, 4),
+                  cap_ends=False)
+        slats = count(lod, 15, 8)
+        for i in range(slats):
+            s = i / max(1, slats - 1) * 2 - 1
+            mesh.box("Accent", (nose_x - 0.012, intake_y,
+                              s * intake_w * 0.40),
+                     (0.016, 0.20, 0.014), euler=(0.0, 0.0, 0.0))
+    else:
+        slats = count(lod, 21, 11)
+        for i in range(slats):
+            s = i / max(1, slats - 1) * 2 - 1
+            mesh.box("Accent", (nose_x - 0.002, intake_y,
+                              s * intake_w * 0.47),
+                     (0.018, 0.235, 0.015))
+        for dy in (-0.075, 0.0, 0.075):
+            mesh.box("Carbon", (nose_x + 0.006, intake_y + dy, 0.0),
+                     (0.016, 0.018, intake_w * 0.96))
+    if detail >= 1:
+        # Canards: small airfoil elements at the bumper corners.
+        for side in (-1, 1):
+            wing_element(mesh, "Carbon",
+                         (nose_x - 0.30, 0.50, side * half_w * 0.84),
+                         0.30, 0.020, 0.16, lod, pitch=0.30, sweep=0.05,
+                         dihedral=0.02)
+    # Side skirts with a lower blade and end fin.
     for side in (-1, 1):
-        mesh.box("Carbon", (0.0, car["ride"] + 0.035, side * (half_w - 0.045)),
-                 (car["wheelbase"] - car["wheel_r"] * 1.7, 0.07, 0.09))
+        skirt_len = car["wheelbase"] - car["wheel_r"] * 1.75
+        mesh.box("Carbon", (0.0, car["ride"] + 0.040, side * (half_w - 0.050)),
+                 (skirt_len, 0.075, 0.085))
+        mesh.box("Carbon", (0.0, car["ride"] + 0.008, side * (half_w - 0.055)),
+                 (skirt_len * 0.96, 0.016, 0.13))
+        if detail >= 1:
+            mesh.box("Carbon", (-skirt_len / 2 - 0.03, car["ride"] + 0.075,
+                                side * (half_w - 0.045)),
+                     (0.16, 0.13, 0.016), euler=(0.0, 0.0, -0.25))
     # Side intake treatment, distinct per car.
     rear_x = car["cabin"][0]
     for side in (-1, 1):
-        z = side * (half_w - 0.018)
+        z = side * (half_w - 0.016)
         if car["intake"] == "scoop":
-            mesh.box("Trim", (rear_x - 0.28, 0.58, z), (0.72, 0.27, 0.05),
-                     euler=(0.0, 0.0, 0.10))
-            mesh.box("Carbon", (rear_x - 0.62, 0.58, z), (0.06, 0.40, 0.07))
+            mesh.frustum("Trim", (rear_x - 0.30, 0.58, z),
+                         (0.72, 0.24, 0.055), (0.58, 0.18, 0.045),
+                         euler=(0.0, 0.0, 0.08))
+            mesh.box("Carbon", (rear_x - 0.30, 0.58, z + side * 0.012),
+                     (0.70, 0.035, 0.030), euler=(0.0, 0.0, 0.08))
+            mesh.box("Carbon", (rear_x - 0.66, 0.58, z), (0.06, 0.42, 0.07))
+            if detail >= 1:
+                slats = count(lod, 7, 4)
+                for i in range(slats):
+                    x = rear_x - 0.58 + i * 0.095
+                    mesh.box("Trim", (x, 0.58, z + side * 0.020),
+                             (0.018, 0.22, 0.016), euler=(0.0, 0.0, 0.08))
         elif car["intake"] == "scallop":
-            mesh.box("Trim", (rear_x - 0.10, 0.52, z), (0.95, 0.19, 0.04),
-                     euler=(0.0, 0.0, -0.07))
+            # Sweeping arc trim over a recessed scallop, generic arc.
+            mesh.box("Trim", (rear_x - 0.12, 0.52, z), (0.94, 0.15, 0.040),
+                     euler=(0.0, 0.0, -0.06))
+            arc = []
+            steps = count(lod, 22, 10)
+            for i in range(steps + 1):
+                t = i / steps
+                angle = math.pi * (0.08 + 0.84 * t)
+                arc.append((rear_x - 0.12 + math.cos(angle) * 0.52,
+                            0.52 + math.sin(angle) * 0.30,
+                            z + side * 0.018))
+            mesh.tube("Accent", arc, 0.020, radial=count(lod, 8, 4))
+            if detail >= 1:
+                slats = count(lod, 9, 5)
+                for i in range(slats):
+                    x = rear_x - 0.50 + i * 0.095
+                    mesh.box("Carbon", (x, 0.52, z + side * 0.014),
+                             (0.020, 0.15, 0.018), euler=(0.0, 0.0, -0.06))
         elif car["intake"] == "front_vent":
-            mesh.box("Trim", (car["wheelbase"] / 2 - 0.62, 0.58, z),
-                     (0.30, 0.26, 0.04), euler=(0.0, 0.0, 0.22))
-        else:  # sculpt
-            mesh.box("Trim", (-0.25, 0.50, z), (1.05, 0.10, 0.035),
+            mesh.frustum("Trim", (car["wheelbase"] / 2 - 0.64, 0.58, z),
+                         (0.34, 0.28, 0.045), (0.28, 0.22, 0.038),
+                         euler=(0.0, 0.0, 0.20))
+            if detail >= 1:
+                for i in range(3):
+                    mesh.box("Carbon",
+                             (car["wheelbase"] / 2 - 0.72 + i * 0.085,
+                              0.58, z + side * 0.014),
+                             (0.022, 0.24, 0.018), euler=(0.0, 0.0, 0.20))
+        else:  # sculpt: long character blade with vent slats behind door
+            mesh.box("Trim", (-0.28, 0.52, z), (1.02, 0.045, 0.030),
                      euler=(0.0, 0.0, 0.06))
-    # Rear diffuser with fins.
-    mesh.box("Carbon", (-length / 2 + 0.20, 0.20, 0.0),
-             (0.34, 0.30, car["width"] * 0.78), euler=(0.0, 0.0, 0.22))
-    if lod["detail"]:
+            mesh.box("Carbon", (-0.28, 0.565, z + side * 0.008),
+                     (0.96, 0.020, 0.026), euler=(0.0, 0.0, 0.06))
+            if detail >= 1:
+                slats = count(lod, 6, 4)
+                for i in range(slats):
+                    mesh.box("Trim", (-0.68 + i * 0.075, 0.44,
+                                      z + side * 0.010),
+                             (0.020, 0.13, 0.016), euler=(0.0, 0.0, 0.35))
+    if detail >= 1:
+        # Hood vents: recessed panel plus slats, both sides of the crown.
+        hood_y = car["stations"][6][2]
+        for side in (-1, 1):
+            vx = car["wheelbase"] / 2 + 0.18
+            vz = side * half_w * 0.42
+            mesh.box("Trim", (vx, hood_y + 0.004, vz), (0.42, 0.018, 0.24),
+                     euler=(0.0, 0.0, -0.05))
+            slats = count(lod, 6, 4)
+            for i in range(slats):
+                mesh.box("Carbon", (vx - 0.18 + i * 0.072, hood_y + 0.016, vz),
+                         (0.030, 0.014, 0.21), euler=(0.0, 0.0, 0.42))
+        # Front fender top louvers.
+        for side in (-1, 1):
+            for i in range(count(lod, 4, 3)):
+                mesh.box("Trim",
+                         (car["wheelbase"] / 2 - 0.05 + i * 0.085,
+                          car["stations"][6][3] + 0.055,
+                          side * half_w * 0.80),
+                         (0.035, 0.014, 0.20), euler=(0.0, 0.0, 0.35))
+    # Rear deck treatment.
+    deck_y = car["stations"][0][2]
+    if car["deck"] == "louver" and detail >= 1:
+        slats = count(lod, 10, 6)
+        for i in range(slats):
+            x = rear_x - 0.18 - i * 0.105
+            mesh.box("Carbon", (x, deck_y + 0.035 - i * 0.004, 0.0),
+                     (0.055, 0.016, car["width"] * 0.58),
+                     euler=(0.0, 0.0, 0.50))
+        mesh.box("Trim", (rear_x - 0.62, deck_y - 0.01, 0.0),
+                 (1.05, 0.03, car["width"] * 0.62), euler=(0.0, 0.0, 0.04))
+    # Rear diffuser: curved panel, strakes, exhaust surround.
+    rows = []
+    cols = count(lod, 13, 7)
+    for i in range(4):
+        t = i / 3
+        row = []
+        for j in range(cols):
+            s = j / (cols - 1) * 2 - 1
+            row.append((-length / 2 + 0.36 - 0.30 * t,
+                        0.10 + 0.20 * t + 0.015 * s * s,
+                        s * car["width"] * 0.39))
+        rows.append(row)
+    mesh.grid("Carbon", rows)
+    if detail >= 1:
         fins = car["diffuser"]
         for i in range(fins):
             z = (i / (fins - 1) - 0.5) * car["width"] * 0.66
-            mesh.box("Carbon", (-length / 2 + 0.17, 0.17, z),
-                     (0.30, 0.24, 0.016), euler=(0.0, 0.0, 0.22))
+            profile = [(-length / 2 + 0.04, 0.045), (-length / 2 + 0.38, 0.10),
+                       (-length / 2 + 0.40, 0.30), (-length / 2 + 0.10, 0.34),
+                       (-length / 2 + 0.02, 0.22)]
+            mesh.extrude_z("Carbon", profile, z - 0.008, z + 0.008)
+    mesh.box("Trim", (-length / 2 + 0.015, car["exhaust"][1], 0.0),
+             (0.05, 0.20, car["width"] * 0.44))
+    # Underbody flat panel between the axles.
+    mesh.box("Trim", (0.0, car["ride"] - 0.025, 0.0),
+             (car["wheelbase"] + 0.55, 0.025, car["width"] * 0.78))
     # Wing treatment.
-    deck_y = car["stations"][0][2]
     if car["wing"] in ("blade", "hyper"):
-        wing_y = deck_y + (0.30 if car["wing"] == "hyper" else 0.24)
+        wing_y = deck_y + (0.30 if car["wing"] == "hyper" else 0.25)
+        wing_element(mesh, "Carbon", (-length / 2 + 0.30, wing_y, 0.0),
+                     0.42, 0.045, car["width"] * 0.88, lod,
+                     pitch=0.20, sweep=0.07, dihedral=0.035)
         for side in (-1, 1):
-            mesh.box("Carbon", (-length / 2 + 0.34, (deck_y + wing_y) / 2,
-                                side * half_w * 0.42),
-                     (0.07, wing_y - deck_y, 0.035), euler=(0.0, 0.0, -0.18))
-            mesh.box("Carbon", (-length / 2 + 0.26, wing_y, side * half_w * 0.86),
-                     (0.42, 0.20, 0.018))
-        mesh.box("Carbon", (-length / 2 + 0.28, wing_y, 0.0),
-                 (0.40, 0.035, car["width"] * 0.88), euler=(0.0, 0.0, 0.16))
+            # Swan-neck style mounts and shaped endplates.
+            mesh.tube("Carbon",
+                      [(-length / 2 + 0.52, deck_y + 0.02, side * half_w * 0.40),
+                       (-length / 2 + 0.44, (deck_y + wing_y) / 2,
+                        side * half_w * 0.40),
+                       (-length / 2 + 0.34, wing_y + 0.015, side * half_w * 0.40)],
+                      0.026, radial=count(lod, 8, 5))
+            plate = [(-length / 2 + 0.06, wing_y - 0.10),
+                     (-length / 2 + 0.52, wing_y - 0.07),
+                     (-length / 2 + 0.56, wing_y + 0.075),
+                     (-length / 2 + 0.14, wing_y + 0.10)]
+            z = side * half_w * 0.88
+            mesh.extrude_z("Carbon", plate, z - 0.009, z + 0.009)
         if car["wing"] == "hyper":
-            mesh.box("Carbon", (-length / 2 + 0.72, deck_y + 0.16, 0.0),
-                     (0.85, 0.34, 0.022), euler=(0.0, 0.0, 0.05))  # centre fin
+            fin = [(-length / 2 + 0.18, deck_y + 0.01),
+                   (-length / 2 + 1.05, deck_y + 0.05),
+                   (-length / 2 + 0.92, deck_y + 0.20),
+                   (-length / 2 + 0.30, deck_y + 0.24)]
+            mesh.extrude_z("Carbon", fin, -0.011, 0.011)
     elif car["wing"] == "ducktail_tall":
-        mesh.box("Carbon", (-length / 2 + 0.14, deck_y + 0.07, 0.0),
-                 (0.20, 0.16, car["width"] * 0.82), euler=(0.0, 0.0, -0.35))
+        wing_element(mesh, "Carbon", (-length / 2 + 0.20, deck_y + 0.115, 0.0),
+                     0.34, 0.050, car["width"] * 0.84, lod,
+                     pitch=0.42, sweep=0.04, dihedral=0.02)
+        for side in (-1, 1):
+            mesh.box("Carbon", (-length / 2 + 0.24, deck_y + 0.045,
+                                side * half_w * 0.55),
+                     (0.20, 0.10, 0.030), euler=(0.0, 0.0, -0.30))
+        # Roof trailing-edge spoiler lip.
+        roof_y = car["cabin"][2]
+        wing_element(mesh, "Carbon", (rear_x + 0.16, roof_y - 0.038, 0.0),
+                     0.22, 0.028, car["width"] * 0.58, lod,
+                     pitch=0.30, sweep=0.03, dihedral=0.015)
     else:  # ducktail
-        mesh.box("Carbon", (-length / 2 + 0.15, deck_y + 0.045, 0.0),
-                 (0.22, 0.09, car["width"] * 0.84), euler=(0.0, 0.0, -0.28))
-    # Dark wheel-well discs behind the tyres.
+        wing_element(mesh, "Carbon", (-length / 2 + 0.22, deck_y + 0.070, 0.0),
+                     0.34, 0.045, car["width"] * 0.86, lod,
+                     pitch=0.34, sweep=0.04, dihedral=0.02)
+    # Dark wheel-well tubs behind the tyres.
     for axle_x in (car["wheelbase"] / 2, -car["wheelbase"] / 2):
         for side in (-1, 1):
-            mesh.disc("Trim", (axle_x, car["wheel_r"] + 0.05, side * (car["track"] / 2 - car["wheel_w"] / 2 - 0.02)),
-                      (0.0, 0.0, side), car["wheel_r"] + 0.05, lod["arch_seg"])
+            z_in = side * (car["track"] / 2 - car["wheel_w"] / 2 - 0.03)
+            mesh.disc("Trim", (axle_x, car["wheel_r"] + 0.025, z_in),
+                      (0.0, 0.0, side), car["wheel_r"] + 0.025,
+                      lod["arch_seg"])
+            if detail >= 1:
+                mesh.lathe_z("Trim",
+                             [(car["wheel_r"] + 0.025, z_in),
+                              (car["wheel_r"] + 0.025,
+                               side * (half_w - 0.02))],
+                             lod["arch_seg"],
+                             centre=(axle_x, car["wheel_r"] + 0.025, 0.0))
     return mesh
 
 
 def build_lights(car, lod):
     length, half_w = car["length"], car["width"] / 2
+    detail = lod["detail"]
     drl = Mesh("Headlight_DRL")
     nose_y = car["stations"][-1][2]
     for side in (-1, 1):
-        # Slim swept lamp blade, generic wedge-car language.
-        drl.box("Trim", (length / 2 - 0.32, nose_y + 0.055, side * half_w * 0.62),
-                (0.34, 0.10, half_w * 0.62), euler=(0.0, side * -0.30, 0.10))
-        drl.box("DRL", (length / 2 - 0.25, nose_y + 0.07, side * half_w * 0.62),
-                (0.30, 0.035, half_w * 0.58), euler=(0.0, side * -0.30, 0.10))
-        if lod["detail"]:
-            for i in range(3):
-                drl.cylinder("DRL",
-                             (length / 2 - 0.16 + i * 0.015, nose_y + 0.015,
-                              side * half_w * (0.42 + i * 0.17)),
-                             (1.0, 0.0, side * 0.25), 0.032, 0.05, 12)
+        # Recessed housing, swept DRL segments, projector barrels.
+        drl.frustum("Trim", (length / 2 - 0.26, nose_y + 0.055,
+                             side * half_w * 0.62),
+                    (0.38, 0.13, half_w * 0.66), (0.32, 0.10, half_w * 0.58),
+                    euler=(0.0, side * -0.30, 0.10))
+        segments = count(lod, 7, 3)
+        for i in range(segments):
+            t = i / max(1, segments - 1)
+            z = side * half_w * (0.34 + 0.52 * t)
+            x = length / 2 - 0.12 - 0.20 * t
+            y = nose_y + 0.085 + 0.035 * t
+            drl.box("DRL", (x, y, z), (0.16, 0.028, half_w * 0.085),
+                    euler=(0.0, side * -0.30, 0.10))
+        projectors = 3 if detail >= 1 else 1
+        for i in range(projectors):
+            z = side * half_w * (0.42 + i * 0.17)
+            x = length / 2 - 0.16 - i * 0.045
+            y = nose_y + 0.020
+            drl.cylinder("Trim", (x, y, z), (1.0, 0.0, side * 0.22),
+                         0.045, 0.09, count(lod, 20, 8), radius_end=0.038)
+            drl.cylinder("HeadLens", (x + 0.048, y, z + side * 0.010),
+                         (1.0, 0.0, side * 0.22), 0.034, 0.018,
+                         count(lod, 20, 8))
+            if detail >= 2:
+                drl.cylinder("DRL", (x + 0.020, y, z + side * 0.004),
+                             (1.0, 0.0, side * 0.22), 0.040, 0.012,
+                             count(lod, 20, 12), cap_ends=False)
+        drl.box("AmberLens", (length / 2 - 0.42, nose_y + 0.045,
+                              side * half_w * 0.90),
+                (0.20, 0.035, 0.07), euler=(0.0, side * -0.30, 0.10))
     tails = []
     tail_y = car["stations"][0][2] - 0.13
     for side, name in ((-1, "Taillight_L"), (1, "Taillight_R")):
         mesh = Mesh(name)
-        mesh.box("Trim", (-length / 2 + 0.015, tail_y, side * half_w * 0.58),
-                 (0.05, 0.13, half_w * 0.66))
-        mesh.box("Taillight", (-length / 2 - 0.005, tail_y + 0.01, side * half_w * 0.58),
-                 (0.035, 0.055, half_w * 0.62))
-        if lod["detail"]:
-            mesh.box("Taillight", (-length / 2 - 0.005, tail_y - 0.055, side * half_w * 0.58),
-                     (0.035, 0.028, half_w * 0.50))
+        mesh.frustum("Trim", (-length / 2 + 0.020, tail_y,
+                              side * half_w * 0.58),
+                     (0.06, 0.15, half_w * 0.70), (0.05, 0.13, half_w * 0.64))
+        segments = count(lod, 6, 4)
+        for i in range(segments):
+            t = i / max(1, segments - 1)
+            z = side * half_w * (0.30 + 0.56 * t)
+            mesh.box("Taillight", (-length / 2 - 0.008, tail_y + 0.022, z),
+                     (0.030, 0.052, half_w * 0.105))
+            if detail >= 1:
+                mesh.box("Taillight", (-length / 2 - 0.008, tail_y - 0.045, z),
+                         (0.030, 0.026, half_w * 0.090))
+        mesh.box("AmberLens", (-length / 2 - 0.006, tail_y + 0.022,
+                               side * half_w * 0.92),
+                 (0.028, 0.052, 0.06))
         tails.append(mesh)
     reverse = Mesh("Reverse_Light")
-    reverse.box("ReverseLens", (-length / 2 - 0.002, tail_y - 0.16, 0.0),
-                (0.035, 0.05, 0.34))
+    reverse.box("Trim", (-length / 2 + 0.008, tail_y - 0.17, 0.0),
+                (0.045, 0.17, 0.58))
+    reverse.box("Plate", (-length / 2 - 0.012, tail_y - 0.175, 0.0),
+                (0.018, 0.115, 0.46))
+    reverse.box("ReverseLens", (-length / 2 - 0.010, tail_y - 0.075, 0.0),
+                (0.030, 0.040, 0.36))
+    if detail >= 1:
+        for side in (-1, 1):
+            reverse.cylinder("ReverseLens",
+                             (-length / 2 - 0.012, tail_y - 0.075, side * 0.24),
+                             (1.0, 0.0, 0.0), 0.020, 0.020, 12)
     return drl, tails, reverse
 
 
 def build_exhaust(car, lod, side):
     mesh = Mesh("Exhaust_L" if side < 0 else "Exhaust_R")
     tips = car["exhaust_tips"]
+    radius = car["exhaust_r"]
+    segments = count(lod, 36, 6)
     for i in range(tips):
-        z = (i - (tips - 1) / 2) * 0.13
-        mesh.cylinder("ExhaustMetal", (0.07, 0.0, z), (1.0, 0.0, 0.0),
-                      0.048, 0.16, 20 if lod["detail"] else 12)
-        mesh.cylinder("Trim", (-0.012, 0.0, z), (1.0, 0.0, 0.0),
-                      0.038, 0.012, 20 if lod["detail"] else 12)
+        z = (i - (tips - 1) / 2) * (radius * 2.7)
+        # Rolled tip: outer pipe, lip roll, burnt tint ring, dark core.
+        profile = [(0.16, radius * 0.92), (0.05, radius * 0.96),
+                   (-0.012, radius), (-0.034, radius * 1.04),
+                   (-0.044, radius * 0.98), (-0.040, radius * 0.86)]
+        mesh.lathe_x("ExhaustMetal", profile, segments, centre=(0, 0, z))
+        mesh.lathe_x("ExhaustTip",
+                     [(-0.022, radius * 1.005), (-0.042, radius * 1.0)],
+                     segments, centre=(0, 0, z))
+        mesh.lathe_x("Trim",
+                     [(-0.040, radius * 0.84), (0.02, radius * 0.80),
+                      (0.10, radius * 0.78)],
+                     segments, centre=(0, 0, z))
+        mesh.disc("Trim", (0.10, 0.0, z), (-1.0, 0.0, 0.0),
+                  radius * 0.78, segments)
+        if lod["detail"] >= 2:
+            # Perforated inner ring dots.
+            dots = 14
+            for d in range(dots):
+                t = 2 * math.pi * d / dots
+                mesh.disc("Trim",
+                          (-0.024, math.cos(t) * radius * 0.82,
+                           z + math.sin(t) * radius * 0.82),
+                          (-1.0, 0.0, 0.0), 0.006, 6)
     return mesh
 
 
@@ -557,84 +1457,515 @@ def build_wheel(car, lod, side):
     mesh = Mesh("Wheel")
     radius, width = car["wheel_r"], car["wheel_w"]
     seg = lod["wheel_seg"]
-    # Tyre: tread band plus rounded shoulders via three stacked cylinders.
-    mesh.cylinder("Tire", (0, 0, 0), (0, 0, 1), radius, width * 0.72, seg,
-                  cap_ends=False)
-    for sign in (-1, 1):
-        mesh.cylinder("Tire", (0, 0, sign * width * 0.43), (0, 0, 1),
-                      radius * 0.985, width * 0.16, seg, cap_ends=False,
-                      radius_end=radius * 0.94)
-        mesh.annulus("Tire", (0, 0, sign * width * 0.50), (0, 0, sign),
-                     radius * 0.94, radius * 0.60, seg)
-    # Rim barrel, lip, hub, and spokes on the outboard face.
-    out = side * width * 0.50
-    mesh.cylinder("Rim", (0, 0, out - side * 0.035), (0, 0, 1),
-                  radius * 0.62, 0.05, seg, cap_ends=False)
-    mesh.disc("Trim", (0, 0, out - side * 0.065), (0, 0, side), radius * 0.62, seg)
-    mesh.cylinder("Rim", (0, 0, out - side * 0.02), (0, 0, 1),
-                  radius * 0.20, 0.07, 16 if lod["detail"] else 10)
+    detail = lod["detail"]
+    half = width / 2
+    # Tyre lathe: bead, sidewall bulge with ribs, shoulder, tread band
+    # with circumferential grooves, mirrored shoulder and sidewall.
+    profile = [
+        (radius * 0.60, -half * 0.82),
+        (radius * 0.66, -half * 0.97),
+        (radius * 0.78, -half * 1.00),
+        (radius * 0.86, -half * 0.985),
+        (radius * 0.92, -half * 0.94),
+        (radius * 0.975, -half * 0.80),
+        (radius * 0.995, -half * 0.58),
+        (radius * 1.000, -half * 0.34),
+        (radius * 0.992, -half * 0.20),
+        (radius * 1.000, -half * 0.07),
+        (radius * 0.992, half * 0.07),
+        (radius * 1.000, half * 0.20),
+        (radius * 0.992, half * 0.34),
+        (radius * 0.995, half * 0.58),
+        (radius * 0.975, half * 0.80),
+        (radius * 0.92, half * 0.94),
+        (radius * 0.86, half * 0.985),
+        (radius * 0.78, half * 1.00),
+        (radius * 0.66, half * 0.97),
+        (radius * 0.60, half * 0.82),
+    ]
+    if detail == 0:
+        profile = [profile[i] for i in (0, 2, 4, 6, 9, 12, 15, 17, 19)]
+    elif detail == 1:
+        profile = [profile[i] for i in
+                   (0, 1, 3, 5, 6, 8, 9, 11, 12, 14, 16, 18, 19)]
+    mesh.lathe_z("Tire", profile, seg, phase=math.pi / 2)
+    # Tread blocks: chevron pairs embedded so the outer face is flush
+    # with the tread band radius and the contact patch stays at y = 0.
+    blocks = lod["tread"]
+    if blocks:
+        for i in range(blocks):
+            angle = 2 * math.pi * i / blocks
+            for half_sign in (-1, 1):
+                if detail == 1 and half_sign > 0:
+                    continue
+                centre_r = radius - 0.009
+                block_angle = angle + half_sign * 0.035
+                cx = math.cos(block_angle) * centre_r
+                cy = math.sin(block_angle) * centre_r
+                cz = half_sign * width * 0.24
+                mesh.frustum("Tire", (cx, cy, cz),
+                             (0.052, 0.018, width * 0.40),
+                             (0.042, 0.018, width * 0.34),
+                             euler=(0.0, 0.0, block_angle - math.pi / 2))
+    # Sidewall raised ring and lettering ticks on the outboard face.
+    out = side * half
+    if detail == 0:
+        barrel = [(radius * 0.60, -half * 0.80), (radius * 0.615, 0.0),
+                  (radius * 0.635, half * 0.99)]
+        if side < 0:
+            barrel = [(r, -z) for r, z in reversed(barrel)]
+        mesh.lathe_z("Rim", barrel, seg)
+    if detail >= 2:
+        mesh.lathe_z("Tire",
+                     [(radius * 0.80, out - side * 0.004),
+                      (radius * 0.80, out + side * 0.002),
+                      (radius * 0.84, out + side * 0.002),
+                      (radius * 0.84, out - side * 0.004)],
+                     seg)
+    if detail >= 2:
+        ticks = 36
+        for i in range(ticks):
+            angle = 2 * math.pi * i / ticks
+            cx = math.cos(angle) * radius * 0.735
+            cy = math.sin(angle) * radius * 0.735
+            tx, ty = -math.sin(angle), math.cos(angle)
+            rx, ry = math.cos(angle), math.sin(angle)
+            zz = out + side * 0.002
+            mesh.poly("Tire", [
+                (cx - tx * 0.008 - rx * 0.015, cy - ty * 0.008 - ry * 0.015, zz),
+                (cx + tx * 0.008 - rx * 0.015, cy + ty * 0.008 - ry * 0.015, zz),
+                (cx + tx * 0.008 + rx * 0.015, cy + ty * 0.008 + ry * 0.015, zz),
+                (cx - tx * 0.008 + rx * 0.015, cy - ty * 0.008 + ry * 0.015, zz)])
+    # Rim barrel and stepped lip; dish depth moves the spoke face inboard.
+    dish = car["dish"]
+    face_z = out - side * (0.018 + dish * 0.075)
+    rim_r = radius * 0.615
+    barrel = [
+        (rim_r * 0.96, -half * 0.80),
+        (rim_r, -half * 0.55),
+        (rim_r, half * 0.55),
+        (rim_r * 1.015, half * 0.86),
+        (rim_r * 1.03, half * 0.99),
+        (rim_r * 0.99, half * 1.00),
+        (rim_r * 0.94, half * 0.88),
+    ]
+    if side < 0:
+        barrel = [(r, -z) for r, z in reversed(barrel)]
+    if detail >= 1:
+        mesh.lathe_z("Rim", barrel, seg)
+    # Dark recess behind the spokes so windows read as depth.
+    mesh.disc("Trim", (0, 0, face_z - side * 0.055), (0, 0, side),
+              rim_r * 0.97, seg)
+    if detail >= 1:
+        mesh.lathe_z("Trim",
+                     [(rim_r * 0.97, face_z - side * 0.055),
+                      (rim_r * 0.97, face_z - side * 0.010)],
+                     seg)
+    # Forged spokes: tapered, slightly twisted, paired where specified.
     spokes = car["spokes"]
     for i in range(spokes):
-        angle = 2 * math.pi * i / spokes
-        offsets = (-0.10, 0.10) if car["spoke_pairs"] and lod["detail"] else (0.0,)
+        angle = 2 * math.pi * i / spokes + 0.35
+        offsets = (-0.11, 0.11) if car["spoke_pairs"] and detail >= 1 else (0.0,)
         for offset in offsets:
             a = angle + offset
-            centre = (math.cos(a) * radius * 0.40, math.sin(a) * radius * 0.40,
-                      out - side * 0.028)
-            mesh.box("Rim", centre, (radius * 0.52, radius * 0.13, 0.045),
-                     euler=(0.0, 0.0, a))
+            centre_r = rim_r * 0.55
+            cx = math.cos(a) * centre_r
+            cy = math.sin(a) * centre_r
+            spoke_w = rim_r * (0.30 if not offsets[0] else 0.17)
+            mesh.frustum("Rim", (cx, cy, face_z - side * 0.012),
+                         (rim_r * 0.92, spoke_w, 0.040),
+                         (rim_r * 0.92, spoke_w * 0.72, 0.034),
+                         euler=(0.0, side * 0.10, a))
+    # Hub, lug nuts, centre cap, valve stem.
+    mesh.cylinder("Rim", (0, 0, face_z - side * 0.010), (0, 0, 1),
+                  rim_r * 0.30, 0.055, count(lod, 28, 10))
+    mesh.cylinder("Accent", (0, 0, face_z + side * 0.020), (0, 0, 1),
+                  rim_r * 0.13, 0.016, count(lod, 20, 8))
+    if detail >= 1:
+        for i in range(5):
+            a = 2 * math.pi * i / 5 + 0.35
+            mesh.cylinder("Trim",
+                          (math.cos(a) * rim_r * 0.205,
+                           math.sin(a) * rim_r * 0.205,
+                           face_z + side * 0.016),
+                          (0, 0, 1), 0.013, 0.020, 6)
+        mesh.cylinder("Trim",
+                      (math.cos(2.4) * rim_r * 0.92,
+                       math.sin(2.4) * rim_r * 0.92, face_z + side * 0.01),
+                      (math.cos(2.4), math.sin(2.4), 0.0), 0.006, 0.030, 6)
     return mesh
 
 
 def build_rotor(car, lod, side):
     mesh = Mesh("Rotor")
     radius = car["wheel_r"] * 0.56
-    mesh.cylinder("BrakeDisc", (0, 0, side * (car["wheel_w"] / 2 - 0.075)),
-                  (0, 0, 1), radius, 0.028, lod["wheel_seg"])
-    mesh.cylinder("Trim", (0, 0, side * (car["wheel_w"] / 2 - 0.075)),
-                  (0, 0, 1), radius * 0.42, 0.034, 18 if lod["detail"] else 10)
+    seg = lod["wheel_seg"]
+    detail = lod["detail"]
+    z_face = side * (car["wheel_w"] / 2 - 0.075)
+    # Vented disc: two friction rings with a vent gap, lathe profile.
+    profile = [
+        (radius * 0.42, z_face - side * 0.016),
+        (radius * 0.98, z_face - side * 0.016),
+        (radius, z_face - side * 0.008),
+        (radius, z_face + side * 0.008),
+        (radius * 0.98, z_face + side * 0.016),
+        (radius * 0.42, z_face + side * 0.016),
+    ]
+    mesh.lathe_z("BrakeDisc", profile, seg)
+    if detail >= 1:
+        # Vent vanes between the rings, visible at the disc edge.
+        vanes = count(lod, 28, 16)
+        for i in range(vanes):
+            a = 2 * math.pi * i / vanes
+            mesh.box("BrakeDisc",
+                     (math.cos(a) * radius * 0.94, math.sin(a) * radius * 0.94,
+                      z_face),
+                     (radius * 0.16, 0.010, 0.020),
+                     euler=(0.0, 0.0, a + 0.5))
+        # Drilled holes: dark inset dots in two staggered rings.
+        for ring_r, holes in ((0.78, 18), (0.62, 14)):
+            holes = count(lod, holes, 10)
+            for i in range(holes):
+                a = 2 * math.pi * i / holes + ring_r
+                mesh.disc("Trim",
+                          (math.cos(a) * radius * ring_r,
+                           math.sin(a) * radius * ring_r,
+                           z_face + side * 0.017),
+                          (0, 0, side), 0.0075, 8)
+        # Swept slots on the friction face.
+        slots = count(lod, 8, 6)
+        for i in range(slots):
+            a = 2 * math.pi * i / slots + 0.4
+            mesh.box("Trim",
+                     (math.cos(a) * radius * 0.86, math.sin(a) * radius * 0.86,
+                      z_face + side * 0.017),
+                     (radius * 0.20, 0.012, 0.005),
+                     euler=(0.0, 0.0, a + 0.9))
+    # Centre hat with floating bobbins.
+    mesh.lathe_z("Trim",
+                 [(radius * 0.16, z_face + side * 0.030),
+                  (radius * 0.40, z_face + side * 0.030),
+                  (radius * 0.44, z_face + side * 0.012),
+                  (radius * 0.44, z_face - side * 0.010),
+                  (radius * 0.16, z_face - side * 0.010)],
+                 count(lod, 36, 10))
+    if detail >= 1:
+        for i in range(8):
+            a = 2 * math.pi * i / 8 + 0.2
+            mesh.cylinder("BrakeDisc",
+                          (math.cos(a) * radius * 0.40,
+                           math.sin(a) * radius * 0.40,
+                           z_face + side * 0.026),
+                          (0, 0, 1), 0.010, 0.014, 8)
     return mesh
 
 
 def build_caliper(car, lod, side, front):
     mesh = Mesh("Caliper")
     radius = car["wheel_r"] * 0.56
-    # Caliper sits behind the axle line at the front, ahead at the rear.
-    x = -radius * 0.82 if front else radius * 0.82
-    mesh.box("Caliper", (x, radius * 0.28, side * (car["wheel_w"] / 2 - 0.075)),
-             (0.11, 0.24, 0.075), euler=(0.0, 0.0, 0.35 if front else -0.35))
+    detail = lod["detail"]
+    z_face = side * (car["wheel_w"] / 2 - 0.075)
+    # Arc body wrapping the rotor edge; behind the axle at the front,
+    # ahead of it at the rear, matching the previous placement.
+    centre_angle = math.pi * 0.92 if front else math.pi * 0.08
+    span = 1.15
+    steps = count(lod, 14, 8)
+    outer = []
+    inner = []
+    for i in range(steps + 1):
+        a = centre_angle - span / 2 + span * i / steps
+        outer.append((math.cos(a) * radius * 1.10,
+                      math.sin(a) * radius * 1.10))
+        inner.append((math.cos(a) * radius * 0.72,
+                      math.sin(a) * radius * 0.72))
+    polygon = outer + list(reversed(inner))
+    z0 = z_face - 0.048
+    z1 = z_face + 0.048
+    mesh.extrude_z("Caliper", polygon, min(z0, z1), max(z0, z1))
+    if detail >= 1:
+        # Piston bumps and bridge bolts on the outboard face.
+        for t in (0.22, 0.5, 0.78):
+            a = centre_angle - span / 2 + span * t
+            mesh.cylinder("Caliper",
+                          (math.cos(a) * radius * 0.91,
+                           math.sin(a) * radius * 0.91,
+                           z_face + side * 0.052),
+                          (0, 0, 1), radius * 0.16, 0.018, count(lod, 18, 10))
+        for t in (0.08, 0.92):
+            a = centre_angle - span / 2 + span * t
+            mesh.cylinder("Trim",
+                          (math.cos(a) * radius * 0.91,
+                           math.sin(a) * radius * 0.91,
+                           z_face + side * 0.052),
+                          (0, 0, 1), 0.011, 0.016, 6)
+        # Pad backing plate peeking at the rotor face.
+        pad = []
+        for i in range(steps + 1):
+            a = centre_angle - span * 0.42 + span * 0.84 * i / steps
+            pad.append((math.cos(a) * radius * 0.99,
+                        math.sin(a) * radius * 0.99))
+        pad_inner = [(math.cos(centre_angle - span * 0.42 +
+                               span * 0.84 * i / steps) * radius * 0.76,
+                      math.sin(centre_angle - span * 0.42 +
+                               span * 0.84 * i / steps) * radius * 0.76)
+                     for i in range(steps + 1)]
+        mesh.extrude_z("Trim", pad + list(reversed(pad_inner)),
+                       z_face + side * 0.018, z_face + side * 0.030)
     return mesh
 
 
 # ---------------------------------------------------------------------------
-# GLB writer (glTF 2.0 binary, one buffer, no extensions).
+# Meshopt encoding through the project node_modules encoder, with a
+# decode round-trip check. Returns None when node or the encoder is
+# unavailable so callers can fall back to plain buffers.
+# ---------------------------------------------------------------------------
+
+def _meshopt_paths():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    encoder = os.path.join(root, "node_modules", "meshoptimizer",
+                           "meshopt_encoder.js")
+    decoder = os.path.join(root, "node_modules", "meshoptimizer",
+                           "meshopt_decoder.mjs")
+    return encoder, decoder
+
+
+def meshopt_encode(jobs):
+    """jobs: list of dict(raw, count, stride, mode). Returns encoded list."""
+    encoder, decoder = _meshopt_paths()
+    if not os.path.exists(encoder) or not shutil.which("node"):
+        return None
+    helper = (
+        'import { readFileSync, writeFileSync } from "node:fs";\n'
+        'import { MeshoptEncoder } from "%s";\n'
+        'import { MeshoptDecoder } from "%s";\n'
+        'const jobs = JSON.parse(readFileSync(process.argv[2], "utf8"));\n'
+        'await MeshoptEncoder.ready;\n'
+        'await MeshoptDecoder.ready;\n'
+        'for (const job of jobs) {\n'
+        '  const source = new Uint8Array(readFileSync(job.input));\n'
+        '  if (job.op === "decode") {\n'
+        '    const out = new Uint8Array(job.count * job.stride);\n'
+        '    MeshoptDecoder.decodeGltfBuffer(out, job.count, job.stride,'
+        ' source, job.mode);\n'
+        '    writeFileSync(job.output, out);\n'
+        '  } else {\n'
+        '    const encoded = MeshoptEncoder.encodeGltfBuffer('
+        'source, job.count, job.stride, job.mode);\n'
+        '    writeFileSync(job.output, encoded);\n'
+        '    const decoded = new Uint8Array(job.count * job.stride);\n'
+        '    MeshoptDecoder.decodeGltfBuffer(decoded, job.count,'
+        ' job.stride, encoded, job.mode);\n'
+        '    writeFileSync(job.output + ".decoded", decoded);\n'
+        '  }\n'
+        '}\n'
+    ) % (("file://" + encoder), ("file://" + decoder))
+    with tempfile.TemporaryDirectory(prefix="arca-meshopt-") as tmp:
+        helper_path = os.path.join(tmp, "helper.mjs")
+        with open(helper_path, "w") as handle:
+            handle.write(helper)
+        manifest = []
+        for i, job in enumerate(jobs):
+            src = os.path.join(tmp, "%d.bin" % i)
+            dst = os.path.join(tmp, "%d.meshopt" % i)
+            with open(src, "wb") as handle:
+                handle.write(job["raw"])
+            manifest.append(dict(op="encode", input=src, output=dst,
+                                 count=job["count"], stride=job["stride"],
+                                 mode=job["mode"]))
+        manifest_path = os.path.join(tmp, "manifest.json")
+        with open(manifest_path, "w") as handle:
+            json.dump(manifest, handle)
+        subprocess.run(["node", helper_path, manifest_path], check=True,
+                       capture_output=True, text=True)
+        encoded = []
+        for i, job in enumerate(jobs):
+            dst = os.path.join(tmp, "%d.meshopt" % i)
+            with open(dst, "rb") as handle:
+                encoded.append(handle.read())
+            with open(dst + ".decoded", "rb") as handle:
+                decoded = handle.read()
+            if not _round_trip_equal(job["raw"], decoded, job):
+                raise RuntimeError("meshopt round trip mismatch on view %d" % i)
+        return encoded
+
+
+def meshopt_decode(jobs):
+    """jobs: list of dict(raw, count, stride, mode). Returns decoded list."""
+    encoder, decoder = _meshopt_paths()
+    if not os.path.exists(decoder) or not shutil.which("node"):
+        return None
+    helper = (
+        'import { readFileSync, writeFileSync } from "node:fs";\n'
+        'import { MeshoptDecoder } from "%s";\n'
+        'const jobs = JSON.parse(readFileSync(process.argv[2], "utf8"));\n'
+        'await MeshoptDecoder.ready;\n'
+        'for (const job of jobs) {\n'
+        '  const source = new Uint8Array(readFileSync(job.input));\n'
+        '  const out = new Uint8Array(job.count * job.stride);\n'
+        '  MeshoptDecoder.decodeGltfBuffer(out, job.count, job.stride,'
+        ' source, job.mode);\n'
+        '  writeFileSync(job.output, out);\n'
+        '}\n'
+    ) % ("file://" + decoder)
+    with tempfile.TemporaryDirectory(prefix="arca-meshopt-") as tmp:
+        helper_path = os.path.join(tmp, "helper.mjs")
+        with open(helper_path, "w") as handle:
+            handle.write(helper)
+        manifest = []
+        for i, job in enumerate(jobs):
+            src = os.path.join(tmp, "%d.bin" % i)
+            dst = os.path.join(tmp, "%d.decoded" % i)
+            with open(src, "wb") as handle:
+                handle.write(job["raw"])
+            manifest.append(dict(input=src, output=dst, count=job["count"],
+                                 stride=job["stride"], mode=job["mode"]))
+        manifest_path = os.path.join(tmp, "manifest.json")
+        with open(manifest_path, "w") as handle:
+            json.dump(manifest, handle)
+        subprocess.run(["node", helper_path, manifest_path], check=True,
+                       capture_output=True, text=True)
+        decoded = []
+        for i in range(len(jobs)):
+            with open(os.path.join(tmp, "%d.decoded" % i), "rb") as handle:
+                decoded.append(handle.read())
+        return decoded
+
+
+def _round_trip_equal(raw, decoded, job):
+    if raw == decoded:
+        return True
+    if job["mode"] != "TRIANGLES" or len(decoded) != len(raw):
+        return False
+    stride = job["stride"]
+    fmt = "<H" if stride == 2 else "<I"
+
+    def triangles(blob):
+        values = [struct.unpack_from(fmt, blob, i * stride)[0]
+                  for i in range(len(blob) // stride)]
+        out = []
+        for i in range(0, len(values) - 2, 3):
+            tri = values[i:i + 3]
+            rotations = [tuple(tri[k:] + tri[:k]) for k in range(3)]
+            out.append(min(rotations))
+        return out
+
+    return triangles(decoded) == triangles(raw)
+
+
+def assemble_views(views, use_meshopt=True):
+    """Pack raw views into a GLB binary chunk.
+
+    views: list of dict(raw, count, stride, mode, target, byte_stride).
+    Returns (binary, buffer_views, buffers, compressed_any).
+    Compressed views follow the EXT_meshopt_compression fallback
+    layout: buffer 0 holds the encoded bytes, buffer 1 is the virtual
+    fallback the decoded views address.
+    """
+    encoded = [None] * len(views)
+    if use_meshopt:
+        jobs = [view for view in views if not view.get("plain")]
+        try:
+            results = meshopt_encode(jobs)
+        except Exception as error:  # encoder present but failed: stay plain
+            print("warning: meshopt encode failed (%s), writing plain GLB"
+                  % error, file=sys.stderr)
+            results = None
+        if results is not None:
+            cursor = 0
+            for i, view in enumerate(views):
+                if not view.get("plain"):
+                    encoded[i] = results[cursor]
+                    cursor += 1
+    binary = bytearray()
+    buffer_views = []
+    fallback_offset = 0
+    compressed_any = False
+
+    def append_aligned(blob):
+        while len(binary) % 4:
+            binary.append(0)
+        offset = len(binary)
+        binary.extend(blob)
+        return offset
+
+    for i, view in enumerate(views):
+        raw = view["raw"]
+        blob = encoded[i]
+        if blob is not None and len(blob) < len(raw):
+            offset = append_aligned(blob)
+            entry = dict(
+                buffer=1,
+                byteLength=len(raw),
+                extensions=dict(EXT_meshopt_compression=dict(
+                    buffer=0,
+                    byteOffset=offset,
+                    byteLength=len(blob),
+                    byteStride=view["stride"],
+                    count=view["count"],
+                    mode=view["mode"],
+                )),
+            )
+            if fallback_offset:
+                entry["byteOffset"] = fallback_offset
+            fallback_offset += len(raw)
+            fallback_offset += -fallback_offset % 4
+            compressed_any = True
+        else:
+            offset = append_aligned(raw)
+            entry = dict(buffer=0, byteLength=len(raw))
+            if offset:
+                entry["byteOffset"] = offset
+        if view.get("target") is not None:
+            entry["target"] = view["target"]
+        if view.get("byte_stride") is not None:
+            entry["byteStride"] = view["byte_stride"]
+        buffer_views.append(entry)
+    buffers = [dict(byteLength=len(binary))]
+    if compressed_any:
+        buffers.append(dict(
+            byteLength=fallback_offset,
+            extensions=dict(EXT_meshopt_compression=dict(fallback=True))))
+    return bytes(binary), buffer_views, buffers, compressed_any
+
+
+def write_glb_bytes(gltf, binary):
+    json_bytes = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
+    json_bytes += b" " * ((4 - len(json_bytes) % 4) % 4)
+    binary = binary + b"\x00" * ((4 - len(binary) % 4) % 4)
+    total = 12 + 8 + len(json_bytes) + 8 + len(binary)
+    out = struct.pack("<III", 0x46546C67, 2, total)
+    out += struct.pack("<II", len(json_bytes), 0x4E4F534A) + json_bytes
+    out += struct.pack("<II", len(binary), 0x004E4942) + binary
+    return out
+
+
+# ---------------------------------------------------------------------------
+# GLB writer for the contract cars.
 # ---------------------------------------------------------------------------
 
 class GlbWriter:
-    def __init__(self):
-        self.buffer = bytearray()
-        self.buffer_views = []
+    def __init__(self, car):
+        self.car = car
+        self.views = []
         self.accessors = []
         self.meshes = []
         self.materials = []
         self.material_ids = {}
+        self.extensions_used = set()
+        self.vertex_count = 0
 
-    def _pad(self):
-        while len(self.buffer) % 4:
-            self.buffer.append(0)
+    def _view(self, raw, count, stride, mode, target, byte_stride=None):
+        self.views.append(dict(raw=raw, count=count, stride=stride,
+                               mode=mode, target=target,
+                               byte_stride=byte_stride))
+        return len(self.views) - 1
 
-    def _view(self, data, target):
-        self._pad()
-        offset = len(self.buffer)
-        self.buffer.extend(data)
-        self.buffer_views.append(dict(buffer=0, byteOffset=offset,
-                                      byteLength=len(data), target=target))
-        return len(self.buffer_views) - 1
-
-    def _accessor(self, view, component_type, count, kind, min_max=None,
-                  normalized=False):
-        accessor = dict(bufferView=view, byteOffset=0,
-                        componentType=component_type, count=count, type=kind)
+    def _accessor(self, view, byte_offset, component_type, count, kind,
+                  min_max=None, normalized=False):
+        accessor = dict(bufferView=view, componentType=component_type,
+                        count=count, type=kind)
+        if byte_offset:
+            accessor["byteOffset"] = byte_offset
         if normalized:
             accessor["normalized"] = True
         if min_max:
@@ -643,69 +1974,117 @@ class GlbWriter:
         return len(self.accessors) - 1
 
     def material(self, name):
-        if name not in self.material_ids:
-            spec = MATERIALS[name]
-            material = dict(
-                name=name,
-                pbrMetallicRoughness=dict(
-                    baseColorFactor=list(spec["color"]),
-                    metallicFactor=spec["metallic"],
-                    roughnessFactor=spec["roughness"],
-                ),
-            )
-            if "emissive" in spec:
-                material["emissiveFactor"] = list(spec["emissive"])
-            self.material_ids[name] = len(self.materials)
-            self.materials.append(material)
+        if name in self.material_ids:
+            return self.material_ids[name]
+        spec = dict(MATERIALS[name])
+        if name == "Rim":
+            spec["color"] = self.car["rim"] + (1.0,)
+        elif name == "Caliper":
+            spec["color"] = self.car["caliper"] + (1.0,)
+        elif name == "Accent":
+            spec["color"] = self.car["accent"] + (1.0,)
+        material = dict(
+            name=name,
+            pbrMetallicRoughness=dict(
+                baseColorFactor=list(spec["color"]),
+                metallicFactor=spec["metallic"],
+                roughnessFactor=spec["roughness"],
+            ),
+        )
+        if spec.get("double"):
+            material["doubleSided"] = True
+        if spec.get("alpha_blend"):
+            material["alphaMode"] = "BLEND"
+        extensions = {}
+        if "clearcoat" in spec:
+            extensions["KHR_materials_clearcoat"] = dict(
+                clearcoatFactor=spec["clearcoat"],
+                clearcoatRoughnessFactor=spec["clearcoat_roughness"])
+            self.extensions_used.add("KHR_materials_clearcoat")
+        if name in ("Paint", "Glass"):
+            extensions["KHR_materials_specular"] = dict(
+                specularFactor=0.9 if name == "Paint" else 1.0)
+            self.extensions_used.add("KHR_materials_specular")
+        if name == "Glass":
+            extensions["KHR_materials_ior"] = dict(ior=1.45)
+            self.extensions_used.add("KHR_materials_ior")
+        if "emissive" in spec:
+            material["emissiveFactor"] = list(spec["emissive"])
+            if spec.get("emissive_strength", 1.0) != 1.0:
+                extensions["KHR_materials_emissive_strength"] = dict(
+                    emissiveStrength=spec["emissive_strength"])
+                self.extensions_used.add("KHR_materials_emissive_strength")
+        if extensions:
+            material["extensions"] = extensions
+        self.material_ids[name] = len(self.materials)
+        self.materials.append(material)
         return self.material_ids[name]
 
     def mesh(self, mesh):
-        normals = mesh.normals()
-        positions = mesh.positions
-        pos_data = b"".join(struct.pack("<3f", *p) for p in positions)
-        mins = [min(p[i] for p in positions) for i in range(3)]
-        maxs = [max(p[i] for p in positions) for i in range(3)]
-        pos_acc = self._accessor(self._view(pos_data, 34962), 5126,
-                                 len(positions), "VEC3", (mins, maxs))
-        # Quantized attributes: int8 normals, uint16 UVs. Positions stay
-        # float32 so the ground plane and hub centres are exact.
-        norm_data = b"".join(
-            struct.pack("<3b", *(max(-127, min(127, round(c * 127))) for c in n))
-            for n in normals)
-        norm_acc = self._accessor(self._view(norm_data, 34962), 5120,
-                                  len(normals), "VEC3", normalized=True)
-        # Planar UVs from x/y so paint or carbon maps have something sane.
-        uv_data = b"".join(
-            struct.pack("<2H",
-                        max(0, min(65535, round((p[0] / 6.0 + 0.5) * 65535))),
-                        max(0, min(65535, round((p[1] / 2.0) * 65535))))
-            for p in positions)
-        uv_acc = self._accessor(self._view(uv_data, 34962), 5123,
-                                len(positions), "VEC2", normalized=True)
-        primitives = []
-        for material_name in sorted(mesh.primitives):
-            indices = mesh.primitives[material_name]
-            if len(positions) > 65535:
-                data = b"".join(struct.pack("<I", i) for i in indices)
-                component = 5125
-            else:
-                data = b"".join(struct.pack("<H", i) for i in indices)
-                component = 5123
-            idx_acc = self._accessor(self._view(data, 34963), component,
-                                     len(indices), "SCALAR")
-            primitives.append(dict(
+        positions, normals, primitives = mesh.finalize()
+        # Snap positions to a 1/2048 m grid (max error 0.25 mm). The
+        # accessor stays float32 metres, but the low mantissa bytes
+        # zero out, which is what makes meshopt land near 10 bytes
+        # per triangle instead of 14.
+        grid = 1.0 / 2048.0
+        positions = [tuple(round(c / grid) * grid for c in p)
+                     for p in positions]
+        self.vertex_count += len(positions)
+        # Interleaved stride 20: f32 position, i8 normal plus pad, u16 UV.
+        raw = bytearray()
+        for p, n in zip(positions, normals):
+            raw += struct.pack("<3f", *p)
+            raw += struct.pack("<3bB",
+                               *(max(-127, min(127, round(c * 127)))
+                                 for c in n), 0)
+            raw += struct.pack(
+                "<2H",
+                max(0, min(65535, round((p[0] / 6.0 + 0.5) * 65535))),
+                max(0, min(65535, round((p[1] / 2.0) * 65535))))
+        view = self._view(bytes(raw), len(positions), 20, "ATTRIBUTES",
+                          34962, byte_stride=20)
+        mins = [round(min(p[i] for p in positions), 6) for i in range(3)]
+        maxs = [round(max(p[i] for p in positions), 6) for i in range(3)]
+        pos_acc = self._accessor(view, 0, 5126, len(positions), "VEC3",
+                                 (mins, maxs))
+        norm_acc = self._accessor(view, 12, 5120, len(positions), "VEC3",
+                                  normalized=True)
+        uv_acc = self._accessor(view, 16, 5123, len(positions), "VEC2",
+                                normalized=True)
+        # One merged index view per mesh; primitives address it by
+        # accessor byte offset. Fewer views, smaller JSON, and the
+        # meshopt triangle stream sees the whole mesh at once.
+        wide = len(positions) > 65535
+        component, stride = (5125, 4) if wide else (5123, 2)
+        fmt = "<I" if wide else "<H"
+        index_data = bytearray()
+        index_offsets = {}
+        for material_name in sorted(primitives):
+            index_offsets[material_name] = len(index_data)
+            index_data += b"".join(struct.pack(fmt, i)
+                                   for i in primitives[material_name])
+        idx_view = self._view(bytes(index_data),
+                              len(index_data) // stride, stride,
+                              "TRIANGLES", 34963)
+        prims = []
+        for material_name in sorted(primitives):
+            indices = primitives[material_name]
+            idx_acc = self._accessor(idx_view,
+                                     index_offsets[material_name],
+                                     component, len(indices), "SCALAR")
+            prims.append(dict(
                 attributes=dict(POSITION=pos_acc, NORMAL=norm_acc,
                                 TEXCOORD_0=uv_acc),
                 indices=idx_acc,
                 material=self.material(material_name),
             ))
-        self.meshes.append(dict(name=mesh.name, primitives=primitives))
+        self.meshes.append(dict(name=mesh.name, primitives=prims))
         return len(self.meshes) - 1
 
 
-def build_glb(car, lod_index):
+def build_glb(car, lod_index, use_meshopt=True):
     lod = LOD_DETAIL[lod_index]
-    writer = GlbWriter()
+    writer = GlbWriter(car)
     nodes = []
 
     def add_node(name, mesh=None, translation=None, children=None):
@@ -724,6 +2103,12 @@ def build_glb(car, lod_index):
     root_children.append(add_node("Body_Paint", build_body(car, lod)))
     root_children.append(add_node("Glass", build_glass(car, lod)))
     root_children.append(add_node("Carbon_Aero", build_carbon(car, lod)))
+    root_children.append(add_node("Interior", build_interior(car, lod)))
+    rear_x, front_cx, roof_y, _hw = car["cabin"]
+    base_y = roof_y - 0.46
+    root_children.append(add_node(
+        "SteeringWheel", build_steering(car, lod),
+        translation=(front_cx - 0.52, base_y + 0.17, -0.385)))
     drl, tails, reverse = build_lights(car, lod)
     root_children.append(add_node("Headlight_DRL", drl))
     for tail in tails:
@@ -743,11 +2128,23 @@ def build_glb(car, lod_index):
         rotor = add_node("Rotor_" + tag, build_rotor(car, lod, side))
         wheel = add_node("Wheel_" + tag, build_wheel(car, lod, side),
                          translation=hub, children=[rotor])
-        caliper = add_node("Caliper_" + tag, build_caliper(car, lod, side, front),
+        caliper = add_node("Caliper_" + tag,
+                           build_caliper(car, lod, side, front),
                            translation=hub)
         root_children.extend((wheel, caliper))
 
-    root = add_node("%s_LOD%d" % (car["id"], lod_index), children=root_children)
+    root = add_node("%s_LOD%d" % (car["id"], lod_index),
+                    children=root_children)
+    binary, buffer_views, buffers, compressed = assemble_views(
+        writer.views, use_meshopt=use_meshopt)
+    extensions_used = sorted(writer.extensions_used)
+    extensions_required = []
+    if compressed:
+        extensions_used.append("EXT_meshopt_compression")
+        extensions_required.append("EXT_meshopt_compression")
+    triangles = sum(
+        writer.accessors[p["indices"]]["count"] // 3
+        for m in writer.meshes for p in m["primitives"])
     gltf = dict(
         asset=dict(version="2.0",
                    generator="Arca Sport tools/generate_car_glbs.py (original)"),
@@ -757,8 +2154,8 @@ def build_glb(car, lod_index):
         meshes=writer.meshes,
         materials=writer.materials,
         accessors=writer.accessors,
-        bufferViews=writer.buffer_views,
-        buffers=[dict(byteLength=len(writer.buffer))],
+        bufferViews=buffer_views,
+        buffers=buffers,
         extras=dict(
             carId=car["id"], lod=lod_index,
             forwardAxis="+X", upAxis="+Y", rightAxis="+Z",
@@ -766,34 +2163,342 @@ def build_glb(car, lod_index):
             length=car["length"], width=car["width"], height=car["height"],
             wheelbase=car["wheelbase"], trackWidth=car["track"],
             rideHeight=car["ride"], wheelRadius=car["wheel_r"],
+            triangles=triangles,
         ),
     )
-    json_bytes = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
-    json_bytes += b" " * ((4 - len(json_bytes) % 4) % 4)
-    bin_bytes = bytes(writer.buffer)
-    bin_bytes += b"\x00" * ((4 - len(bin_bytes) % 4) % 4)
-    total = 12 + 8 + len(json_bytes) + 8 + len(bin_bytes)
-    out = struct.pack("<III", 0x46546C67, 2, total)
-    out += struct.pack("<II", len(json_bytes), 0x4E4F534A) + json_bytes
-    out += struct.pack("<II", len(bin_bytes), 0x004E4942) + bin_bytes
-    triangles = sum(
-        writer.accessors[p["indices"]]["count"] // 3
-        for m in writer.meshes for p in m["primitives"])
-    return out, triangles
+    if extensions_used:
+        gltf["extensionsUsed"] = extensions_used
+    if extensions_required:
+        gltf["extensionsRequired"] = extensions_required
+    return write_glb_bytes(gltf, binary), triangles, writer.vertex_count
+
+
+# ---------------------------------------------------------------------------
+# Hero Kaze quantization: int16 positions, int8 normals, uint16 UVs,
+# uint8 vertex colours, meshopt re-encode. Triangles, nodes, materials
+# and external image URIs are untouched.
+# ---------------------------------------------------------------------------
+
+COMPONENT_SIZE = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
+COMPONENT_FMT = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I",
+                 5126: "f"}
+TYPE_COUNT = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+
+
+def read_glb(path):
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if data[:4] != b"glTF":
+        raise ValueError("%s is not a GLB" % path)
+    json_len = struct.unpack_from("<I", data, 12)[0]
+    gltf = json.loads(data[20:20 + json_len])
+    offset = 20 + json_len
+    binary = b""
+    if offset + 8 <= len(data):
+        bin_len = struct.unpack_from("<I", data, offset)[0]
+        binary = data[offset + 8:offset + 8 + bin_len]
+    return gltf, binary, len(data)
+
+
+def decoded_views(gltf, binary):
+    """Return the decoded bytes of every buffer view."""
+    jobs = []
+    job_views = []
+    for index, view in enumerate(gltf["bufferViews"]):
+        ext = view.get("extensions", {}).get("EXT_meshopt_compression")
+        if ext:
+            start = ext["byteOffset"]
+            jobs.append(dict(
+                raw=binary[start:start + ext["byteLength"]],
+                count=ext["count"], stride=ext["byteStride"],
+                mode=ext["mode"]))
+            job_views.append(index)
+    decoded = meshopt_decode(jobs) if jobs else []
+    if jobs and decoded is None:
+        raise RuntimeError("node plus meshoptimizer decoder required")
+    out = []
+    for index, view in enumerate(gltf["bufferViews"]):
+        if index in job_views:
+            out.append(decoded[job_views.index(index)])
+        else:
+            start = view.get("byteOffset", 0)
+            out.append(binary[start:start + view["byteLength"]])
+    return out
+
+
+def accessor_values(gltf, views, accessor_index):
+    accessor = gltf["accessors"][accessor_index]
+    view = gltf["bufferViews"][accessor["bufferView"]]
+    raw = views[accessor["bufferView"]]
+    offset = accessor.get("byteOffset", 0)
+    components = TYPE_COUNT[accessor["type"]]
+    fmt = COMPONENT_FMT[accessor["componentType"]]
+    stride = view.get("byteStride",
+                      COMPONENT_SIZE[accessor["componentType"]] * components)
+    values = []
+    for i in range(accessor["count"]):
+        values.append(struct.unpack_from("<" + fmt * components, raw,
+                                         offset + i * stride))
+    return values
+
+
+def quat_rotate(quat, point):
+    x, y, z, w = quat
+    # v' = v + 2 * cross(q.xyz, cross(q.xyz, v) + w * v)
+    cx = y * point[2] - z * point[1] + w * point[0]
+    cy = z * point[0] - x * point[2] + w * point[1]
+    cz = x * point[1] - y * point[0] + w * point[2]
+    return (point[0] + 2 * (y * cz - z * cy),
+            point[1] + 2 * (z * cx - x * cz),
+            point[2] + 2 * (x * cy - y * cx))
+
+
+def quantize_kaze_file(path):
+    gltf, binary, before = read_glb(path)
+    # Idempotence: already quantized positions stay untouched.
+    for mesh in gltf.get("meshes", []):
+        for prim in mesh["primitives"]:
+            accessor = gltf["accessors"][prim["attributes"]["POSITION"]]
+            if accessor["componentType"] == 5122 and accessor.get("normalized"):
+                print("%s already quantized, skipped" % path)
+                return before, before, 0.0
+    views = decoded_views(gltf, binary)
+    # Attribute name per accessor, and mesh bounds per mesh.
+    attr_name = {}
+    index_accessors = set()
+    mesh_bounds = []
+    for mesh in gltf["meshes"]:
+        mins = [float("inf")] * 3
+        maxs = [float("-inf")] * 3
+        for prim in mesh["primitives"]:
+            for name, acc in prim["attributes"].items():
+                attr_name[acc] = name
+            if "indices" in prim:
+                index_accessors.add(prim["indices"])
+            pos = gltf["accessors"][prim["attributes"]["POSITION"]]
+            for k in range(3):
+                mins[k] = min(mins[k], pos["min"][k])
+                maxs[k] = max(maxs[k], pos["max"][k])
+        mesh_bounds.append((mins, maxs))
+    # Which mesh each position accessor belongs to (for its bounds).
+    pos_mesh = {}
+    for mesh_index, mesh in enumerate(gltf["meshes"]):
+        for prim in mesh["primitives"]:
+            pos_mesh[prim["attributes"]["POSITION"]] = mesh_index
+
+    new_views = []
+    max_error_mm = 0.0
+    accessor_view = {}
+    for acc_index, accessor in enumerate(gltf["accessors"]):
+        name = attr_name.get(acc_index)
+        is_index = acc_index in index_accessors
+        view = gltf["bufferViews"][accessor["bufferView"]]
+        if name == "POSITION" and accessor["componentType"] == 5126:
+            mins, maxs = mesh_bounds[pos_mesh[acc_index]]
+            offset = [(mins[k] + maxs[k]) / 2 for k in range(3)]
+            extent = [max((maxs[k] - mins[k]) / 2, 1e-9) for k in range(3)]
+            for k in range(3):
+                max_error_mm = max(max_error_mm,
+                                   extent[k] / 32767 * 1000)
+            values = accessor_values(gltf, views, acc_index)
+            raw = bytearray()
+            q_mins = [32767] * 3
+            q_maxs = [-32767] * 3
+            for v in values:
+                q = []
+                for k in range(3):
+                    t = clamp((v[k] - offset[k]) / extent[k], -1.0, 1.0)
+                    qk = max(-32767, min(32767, round(t * 32767)))
+                    q.append(qk)
+                    q_mins[k] = min(q_mins[k], qk)
+                    q_maxs[k] = max(q_maxs[k], qk)
+                raw += struct.pack("<3hH", q[0], q[1], q[2], 0)
+            accessor["componentType"] = 5122
+            accessor["normalized"] = True
+            accessor["min"] = q_mins
+            accessor["max"] = q_maxs
+            accessor["byteOffset"] = 0
+            new_views.append(dict(raw=bytes(raw), count=accessor["count"],
+                                  stride=8, mode="ATTRIBUTES", target=34962,
+                                  byte_stride=8))
+        elif name == "NORMAL" and accessor["componentType"] == 5126:
+            values = accessor_values(gltf, views, acc_index)
+            raw = bytearray()
+            for v in values:
+                raw += struct.pack(
+                    "<3bB",
+                    *(max(-127, min(127, round(c * 127))) for c in v), 0)
+            accessor["componentType"] = 5120
+            accessor["normalized"] = True
+            accessor.pop("min", None)
+            accessor.pop("max", None)
+            accessor["byteOffset"] = 0
+            new_views.append(dict(raw=bytes(raw), count=accessor["count"],
+                                  stride=4, mode="ATTRIBUTES", target=34962,
+                                  byte_stride=4))
+        elif name == "TEXCOORD_0" and accessor["componentType"] == 5126:
+            values = accessor_values(gltf, views, acc_index)
+            flat = [c for v in values for c in v]
+            if flat and min(flat) >= -0.001 and max(flat) <= 1.001:
+                raw = bytearray()
+                for v in values:
+                    raw += struct.pack(
+                        "<2H",
+                        *(max(0, min(65535, round(c * 65535))) for c in v))
+                accessor["componentType"] = 5123
+                accessor["normalized"] = True
+                accessor.pop("min", None)
+                accessor.pop("max", None)
+                accessor["byteOffset"] = 0
+                new_views.append(dict(raw=bytes(raw),
+                                      count=accessor["count"], stride=4,
+                                      mode="ATTRIBUTES", target=34962))
+            else:
+                # UVs outside 0..1 (repeating carbon, grille, tyre
+                # maps) keep float32, snapped to a 1/2048 grid so
+                # meshopt sees zeroed low mantissa bytes. Wrap
+                # behaviour and texture transforms stay untouched.
+                grid = 1.0 / 2048.0
+                raw = bytearray()
+                for v in values:
+                    raw += struct.pack(
+                        "<2f", *(round(c / grid) * grid for c in v))
+                accessor["byteOffset"] = 0
+                new_views.append(dict(raw=bytes(raw),
+                                      count=accessor["count"], stride=8,
+                                      mode="ATTRIBUTES", target=34962,
+                                      byte_stride=8))
+        elif name == "COLOR_0" and accessor["componentType"] == 5123:
+            values = accessor_values(gltf, views, acc_index)
+            raw = bytearray()
+            for v in values:
+                raw += struct.pack(
+                    "<4B",
+                    *(max(0, min(255, round(c / 65535 * 255))) for c in v))
+            accessor["componentType"] = 5121
+            accessor["normalized"] = True
+            accessor.pop("min", None)
+            accessor.pop("max", None)
+            accessor["byteOffset"] = 0
+            new_views.append(dict(raw=bytes(raw), count=accessor["count"],
+                                  stride=4, mode="ATTRIBUTES", target=34962))
+        else:
+            # Indices and anything else: decoded bytes, re-encoded.
+            raw = views[accessor["bufferView"]]
+            components = TYPE_COUNT[accessor["type"]]
+            stride = view.get(
+                "byteStride",
+                COMPONENT_SIZE[accessor["componentType"]] * components)
+            accessor["byteOffset"] = 0
+            new_views.append(dict(
+                raw=raw, count=accessor["count"], stride=stride,
+                mode="TRIANGLES" if is_index else "ATTRIBUTES",
+                target=34963 if is_index else 34962,
+                byte_stride=view.get("byteStride")))
+        accessor_view[acc_index] = len(new_views) - 1
+    # Non-accessor views (embedded images) ride along raw at the end.
+    accessor_views_used = {a["bufferView"] for a in gltf["accessors"]}
+    extra_view_map = {}
+    for view_index, view in enumerate(gltf["bufferViews"]):
+        if view_index in accessor_views_used:
+            continue
+        raw = views[view_index]
+        # Meshopt needs a stride; image bytes use a plain view instead.
+        extra_view_map[view_index] = len(new_views)
+        new_views.append(dict(raw=raw, count=len(raw), stride=1,
+                              mode="ATTRIBUTES", target=None, plain=True))
+    # Compose node transforms with the per-mesh quantization offset/scale.
+    for node in gltf["nodes"]:
+        if "mesh" not in node:
+            continue
+        if "matrix" in node:
+            raise RuntimeError("matrix node %s cannot be quantized safely"
+                               % node.get("name"))
+        mins, maxs = mesh_bounds[node["mesh"]]
+        offset = [(mins[k] + maxs[k]) / 2 for k in range(3)]
+        extent = [max((maxs[k] - mins[k]) / 2, 1e-9) for k in range(3)]
+        translation = node.get("translation", [0.0, 0.0, 0.0])
+        rotation = node.get("rotation", [0.0, 0.0, 0.0, 1.0])
+        scale0 = node.get("scale", [1.0, 1.0, 1.0])
+        scaled_offset = [offset[k] * scale0[k] for k in range(3)]
+        rotated = quat_rotate(rotation, scaled_offset)
+        node["translation"] = [translation[k] + rotated[k] for k in range(3)]
+        node["scale"] = [scale0[k] * extent[k] for k in range(3)]
+    # Point accessors and images at the rebuilt views.
+    for acc_index, accessor in enumerate(gltf["accessors"]):
+        accessor["bufferView"] = accessor_view[acc_index]
+    for image in gltf.get("images", []):
+        if "bufferView" in image:
+            image["bufferView"] = extra_view_map[image["bufferView"]]
+    # Plain views (embedded images) bypass meshopt in assemble_views.
+    # Orphan views left behind by an earlier externalize pass, which
+    # no accessor or image references, are dropped above by omission
+    # from extra_view_map only when an image points at them; unreferenced
+    # ones never reach new_views as anything but plain bytes, so strip
+    # those here to avoid shipping dead image copies.
+    referenced = {image["bufferView"] for image in gltf.get("images", [])
+                  if "bufferView" in image}
+    keep = []
+    remap = {}
+    for i, view in enumerate(new_views):
+        if view.get("plain") and i not in {
+                extra_view_map[v] for v in referenced if v in extra_view_map}:
+            continue
+        remap[i] = len(keep)
+        keep.append(view)
+    if len(keep) != len(new_views):
+        for accessor in gltf["accessors"]:
+            accessor["bufferView"] = remap[accessor["bufferView"]]
+        for image in gltf.get("images", []):
+            if "bufferView" in image:
+                image["bufferView"] = remap[image["bufferView"]]
+        new_views = keep
+    binary, buffer_views, buffers, compressed = assemble_views(
+        new_views, use_meshopt=True)
+    gltf["bufferViews"] = buffer_views
+    gltf["buffers"] = buffers
+    used = gltf.setdefault("extensionsUsed", [])
+    required = gltf.setdefault("extensionsRequired", [])
+    for ext in ("KHR_mesh_quantization", "EXT_meshopt_compression"):
+        if ext not in used:
+            used.append(ext)
+        if ext not in required:
+            required.append(ext)
+    data = write_glb_bytes(gltf, binary)
+    tmp_path = path + ".tmp"
+    with open(tmp_path, "wb") as handle:
+        handle.write(data)
+    os.replace(tmp_path, path)
+    return before, len(data), max_error_mm
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", default=os.path.join("public", "assets", "cars"))
+    parser.add_argument("--out", default=os.path.join("public", "assets", "jp-v1", "cars"))
+    parser.add_argument("--kaze-hero", default=None,
+                        help="directory holding kaze-gt-lod*.glb to quantize")
+    parser.add_argument("--no-meshopt", action="store_true",
+                        help="write plain buffers without meshopt encoding")
     args = parser.parse_args(argv)
+    if args.kaze_hero:
+        for lod_index in range(3):
+            path = os.path.join(args.kaze_hero,
+                                "kaze-gt-lod%d.glb" % lod_index)
+            before, after, error_mm = quantize_kaze_file(path)
+            print("%s  %d -> %d bytes  max position error %.3f mm"
+                  % (path, before, after, error_mm))
+        return 0
     os.makedirs(args.out, exist_ok=True)
     for car in CARS:
         for lod_index in range(3):
-            data, triangles = build_glb(car, lod_index)
-            path = os.path.join(args.out, "%s-lod%d.glb" % (car["id"], lod_index))
+            data, triangles, vertices = build_glb(
+                car, lod_index, use_meshopt=not args.no_meshopt)
+            path = os.path.join(args.out,
+                                "%s-lod%d.glb" % (car["id"], lod_index))
             with open(path, "wb") as handle:
                 handle.write(data)
-            print("%s  %7d bytes  %6d triangles" % (path, len(data), triangles))
+            print("%s  %7d bytes  %6d triangles  %6d vertices"
+                  % (path, len(data), triangles, vertices))
     return 0
 
 

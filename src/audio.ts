@@ -152,6 +152,61 @@ export function flutterPlan(strength: number): {
  *  limiter, throttle 0 falls to idle, the limiter itself bounces the
  *  needle down so holding G tat tat tats instead of pinning. Pure:
  *  returns [nextRpm, hitLimiter]. */
+/**
+ * Slapback send level for an afterfire strength. Only loud bangs
+ * above 0.65 echo off the touge walls; crackle stays dry so a
+ * burble series does not wash into reverb. Pure.
+ */
+export function slapbackSendLevel(strength: number): number {
+  const s = clamp(strength, 0, 1.45);
+  return s > 0.65 ? Math.min(1, (s - 0.65) * 1.6) : 0;
+}
+
+/**
+ * Free rev voice is a parked or neutral feature. Rolling at speed
+ * the sim RPM owns the voice, or holding G mid corner would
+ * disconnect engine sound from the car. Pure.
+ */
+export function freeRevAudible(
+  active: boolean,
+  running: boolean,
+  speed: number
+): boolean {
+  return active && (!running || Math.abs(speed) < 2.5);
+}
+
+/**
+ * Gain of one harmonic order in the three layer engine voice.
+ * Orders 0.5 and 1 are the low combustion pulse at firing
+ * frequency, 1.5 and 2 the mid intake roar, 3, 4 and 6 the high
+ * exhaust scream scaled by rpmNorm to the profile exponent.
+ * Pure, so per car layer balance is testable without a graph.
+ */
+export function engineOrderGain(
+  profile: EngineProfile,
+  order: number,
+  rpmNorm: number,
+  load: number,
+  overrun: number,
+  roughness: number
+): number {
+  const r = clamp(rpmNorm, 0, 1);
+  const scream = Math.pow(r, profile.screamExponent);
+  switch (order) {
+    case 0.5: return profile.low *
+      (0.58 * (1 - 0.42 * r) * (0.55 + 0.45 * load) + overrun * 0.14);
+    case 1: return profile.low * (0.5 + 0.34 * load + overrun * 0.1);
+    case 1.5: return profile.mid *
+      ((0.05 + 0.22 * roughness) * (0.35 + 0.65 * load) * (1 - 0.3 * r)
+        + overrun * 0.16);
+    case 2: return profile.mid *
+      (0.16 + 0.44 * load * (0.35 + 0.65 * r) + 0.06 * r);
+    case 3: return profile.high * (0.04 + 0.29 * load * r + 0.07 * r);
+    case 4: return profile.high * (0.015 + 0.19 * load * Math.pow(r, 1.5));
+    default: return profile.high * (0.008 + 0.09 * load * scream);
+  }
+}
+
 export function freeRevStep(
   rpm: number,
   throttle: number,
@@ -186,7 +241,9 @@ export class SynthAudio {
     oscLow: OscillatorNode;
     oscHigh: OscillatorNode;
     gain: GainNode;
+    cleanup: AudioNode[];
   } | null = null;
+  private profile: EngineProfile = engineProfileForSpec(getCarSpec());
   private hornHeld = false;
   private turboOsc2: OscillatorNode | null = null;
   private turboGain2: GainNode | null = null;
@@ -269,6 +326,7 @@ export class SynthAudio {
 
   setCar(spec: CarSpec): void {
     this.spec = spec;
+    this.profile = engineProfileForSpec(spec);
     this.lastGear = 1;
     this.spool = 0;
     this.peakThrottle = 0;
@@ -297,11 +355,13 @@ export class SynthAudio {
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(0.16, now + 0.012);
     filter.connect(gain).connect(this.master);
+    const cleanup: AudioNode[] = [filter, gain];
     // Small send into the generated space for the valley tail.
     if (this.spaceSend) {
       const send = ctx.createGain();
       send.gain.value = 0.18;
       gain.connect(send).connect(this.spaceSend);
+      cleanup.push(send);
     }
     const oscLow = ctx.createOscillator();
     oscLow.type = "sawtooth";
@@ -309,15 +369,17 @@ export class SynthAudio {
     const lowGain = ctx.createGain();
     lowGain.gain.value = 0.62;
     oscLow.connect(lowGain).connect(filter);
+    cleanup.push(lowGain);
     const oscHigh = ctx.createOscillator();
     oscHigh.type = "square";
     oscHigh.frequency.value = HORN_FREQUENCIES[1];
     const highGain = ctx.createGain();
     highGain.gain.value = 0.34;
     oscHigh.connect(highGain).connect(filter);
+    cleanup.push(highGain);
     oscLow.start(now);
     oscHigh.start(now);
-    this.hornNodes = { oscLow, oscHigh, gain };
+    this.hornNodes = { oscLow, oscHigh, gain, cleanup };
   }
 
   hornStop(): void {
@@ -330,6 +392,13 @@ export class SynthAudio {
     nodes.gain.gain.setTargetAtTime(0.0001, now, 0.02);
     nodes.oscLow.stop(now + 0.12);
     nodes.oscHigh.stop(now + 0.12);
+    // Disconnect the whole chain once the oscillators end, or
+    // every honk leaves a silent filter and gain wired to master.
+    nodes.oscLow.onended = () => {
+      for (const node of nodes.cleanup) node.disconnect();
+      nodes.oscLow.disconnect();
+      nodes.oscHigh.disconnect();
+    };
   }
 
   /** Free revving in neutral or parked. Coordinator binds KeyG (or
@@ -874,7 +943,7 @@ export class SynthAudio {
     // crack transient, a chest thump, a sub drop under it, and a
     // breathy tail. The master limiter threshold holds the stack
     // below clipping; the exhaust volume slider owns the level.
-    const slap = s > 0.65;
+    const slap = slapbackSendLevel(s) > 0;
     this.burstAt(when, 0.07 + Math.random() * 0.05,
       620 + Math.random() * 820 * (this.spec.turbo ? 0.9 : 1.12),
       0.46 * s * tune, "bandpass", 0.9, bus, slap);
@@ -910,7 +979,7 @@ export class SynthAudio {
   private blowOff(strength: number): void {
     if (!this.context || !this.spec.turbo) return;
     const now = this.context.currentTime;
-    const profile = engineProfileForSpec(this.spec);
+    const profile = this.profile;
     if (profile.flutter) {
       const plan = flutterPlan(strength);
       for (let i = 0; i < plan.chirps; i++) {
@@ -918,12 +987,16 @@ export class SynthAudio {
         const hz = plan.startHz +
           (plan.endHz - plan.startHz) * (i / Math.max(1, plan.chirps - 1));
         this.burstAt(when, 0.045, hz,
-          0.1 * strength * (1 - i * 0.11), "bandpass", 2.8);
+          0.1 * strength * (1 - i * 0.11), "bandpass", 2.8,
+          this.engineBus);
       }
     } else {
-      this.burstAt(now, 0.34, 5200, 0.11 * strength, "highpass", 0.7);
-      this.burstAt(now + 0.02, 0.26, 3400, 0.07 * strength, "bandpass", 1.4);
-      this.burstAt(now + 0.1, 0.18, 2100, 0.04 * strength, "bandpass", 1.8);
+      this.burstAt(now, 0.34, 5200, 0.11 * strength, "highpass", 0.7,
+        this.engineBus);
+      this.burstAt(now + 0.02, 0.26, 3400, 0.07 * strength, "bandpass", 1.4,
+        this.engineBus);
+      this.burstAt(now + 0.1, 0.18, 2100, 0.04 * strength, "bandpass", 1.8,
+        this.engineBus);
     }
   }
 
@@ -979,8 +1052,10 @@ export class SynthAudio {
     // Free rev overrides the voice with internal RPM inertia, parked
     // or rolling. Limiter hits inside freeRevStep bounce the needle
     // and queue stutter pops below.
+    const speed = running ? Math.hypot(state.forwardSpeed, state.sideSpeed) : 0;
+    const revActive = freeRevAudible(this.freeRevActive, running, speed);
     let freeRevLimiterHit = false;
-    if (this.freeRevActive) {
+    if (revActive) {
       const [nextRpm, hit] = freeRevStep(
         this.freeRevRpm, this.freeRevThrottle,
         spec.idleRpm, spec.redline, step);
@@ -988,16 +1063,15 @@ export class SynthAudio {
       freeRevLimiterHit = hit;
       if (hit) this.freeRevLimiterPops++;
     }
-    const audible = running || menuRev > 0.03 || this.freeRevActive;
-    const effThrottle = this.freeRevActive
+    const audible = running || menuRev > 0.03 || revActive;
+    const effThrottle = revActive
       ? this.freeRevThrottle
       : running ? clamp(throttle, 0, 1) : menuRev;
-    const effRpm = this.freeRevActive
+    const effRpm = revActive
       ? this.freeRevRpm
       : running
         ? Math.max(spec.idleRpm * 0.8, state.rpm)
         : spec.idleRpm + menuRev * (spec.redline * 0.64 - spec.idleRpm);
-    const speed = running ? Math.hypot(state.forwardSpeed, state.sideSpeed) : 0;
     const rpmNorm = clamp((effRpm - spec.idleRpm) / (spec.redline - spec.idleRpm), 0, 1);
     const firingHz = Math.max(22, (effRpm / 60) * (spec.cylinders / 2) * spec.audioPitch);
     const rough = spec.audioRoughness;
@@ -1013,7 +1087,7 @@ export class SynthAudio {
     // the menu rev, which has no sim load behind it, gets shaped.
     const load = !audible
       ? 0
-      : running && !this.freeRevActive
+      : running && !revActive
         ? clamp(effThrottle, 0, 1)
         : effThrottle * (0.5 + 0.5 * torqueShape);
     const overrun =
@@ -1029,28 +1103,17 @@ export class SynthAudio {
     // and 1, firing frequency), mid intake roar (1.5 and 2 through
     // the load tracked bandpass stack), high exhaust scream (3, 4, 6
     // detuned, scaled by rpmNorm to the profile scream exponent).
-    const profile = engineProfileForSpec(spec);
-    const scream = Math.pow(r, profile.screamExponent);
-    const orderGain = (order: number): number => {
-      switch (order) {
-        case 0.5: return profile.low *
-          (0.58 * (1 - 0.42 * r) * (0.55 + 0.45 * load) + overrun * 0.14);
-        case 1: return profile.low * (0.5 + 0.34 * load + overrun * 0.1);
-        case 1.5: return profile.mid *
-          ((0.05 + 0.22 * rough) * (0.35 + 0.65 * load) * (1 - 0.3 * r) + overrun * 0.16);
-        case 2: return profile.mid *
-          (0.16 + 0.44 * load * (0.35 + 0.65 * r) + 0.06 * r);
-        case 3: return profile.high * (0.04 + 0.29 * load * r + 0.07 * r);
-        case 4: return profile.high * (0.015 + 0.19 * load * Math.pow(r, 1.5));
-        default: return profile.high * (0.008 + 0.09 * load * scream);
-      }
-    };
+    const profile = this.profile;
     if (this.lopeDepth) {
       this.lopeDepth.gain.setTargetAtTime(14 * (1 - r) * (1 - load * 0.55), now, 0.1);
     }
     for (const voice of this.harmonics) {
       voice.osc.frequency.setTargetAtTime(firingHz * voice.order, now, 0.022);
-      voice.gain.gain.setTargetAtTime(audible ? orderGain(voice.order) : 0.0001, now, 0.045);
+      voice.gain.gain.setTargetAtTime(
+        audible
+          ? engineOrderGain(profile, voice.order, r, load, overrun, rough)
+          : 0.0001,
+        now, 0.045);
     }
     this.pulseOsc.frequency.setTargetAtTime(firingHz, now, 0.022);
     const pulseDepth = clamp(0.44 - r * 0.27 + overrun * 0.16, 0.09, 0.52) * (0.72 + 0.28 * rough);
@@ -1109,7 +1172,7 @@ export class SynthAudio {
     // default, setNitroSound latch overrides when the coordinator
     // feeds input directly.
     const nitroActive = this.nitroLatch ?? (running && Boolean(state.nitroActive));
-    const nitroAmt = nitroActive
+    const nitroAmt = nitroActive && audible
       ? clamp01(this.nitroLatch !== null ? this.nitroLevel : (state.boostLevel ?? 1))
       : 0;
     if (nitroActive && !this.wasNitro && audible) {
@@ -1183,7 +1246,7 @@ export class SynthAudio {
     // 13 Hz, with a pop on each free rev bounce.
     const atLimiter = audible && effThrottle > 0.65 &&
       (rpmNorm > 0.985 || freeRevLimiterHit ||
-        (this.freeRevActive && this.freeRevRpm > spec.redline * 0.93));
+        (revActive && this.freeRevRpm > spec.redline * 0.93));
     if (atLimiter) {
       this.limiterPhase += step * 13;
       this.limiterGain.gain.setTargetAtTime(
@@ -1236,7 +1299,12 @@ export class SynthAudio {
     );
     this.tirePan.pan.setTargetAtTime(clamp(state.slipAngle * 1.1, -0.55, 0.55), now, 0.09);
     if (this.brakeHissGain) {
-      const heat = Math.max(0, ...(state.brakeHeat ?? [0, 0, 0, 0]));
+      let heat = 0;
+      if (state.brakeHeat) {
+        for (let i = 0; i < state.brakeHeat.length; i++) {
+          if (state.brakeHeat[i] > heat) heat = state.brakeHeat[i];
+        }
+      }
       const hiss = running
         ? clamp((heat - 0.55) / 0.45, 0, 1) * 0.05
           * (0.55 + 0.45 * clamp(1 - speed / 30, 0, 1))

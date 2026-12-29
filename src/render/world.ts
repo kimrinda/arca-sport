@@ -7,13 +7,15 @@ import {
   sampleAtDistance,
   type TrackSample
 } from "../sim/track.js";
-import { sampleRoadHeight, roadTerrainCeiling } from "../sim/surfaceHeight.js";
+import { sampleRoadHeight, applyTerrainTrench } from "../sim/surfaceHeight.js";
 import type { QualityProfile } from "../sim/quality.js";
 import {
   ENV_SUN_DIRECTION,
   buildEnvironmentTexture,
   buildWorldTextures,
   loadSliceTextures,
+  compressedTexturePlaceholder,
+  loadCompressedTextureInto,
   applyGroundBlend,
   type AtlasRect,
   type SliceTextures,
@@ -48,6 +50,7 @@ import {
 import { createRoadRelief, inRoadReliefCorridor, type RoadRelief } from "./roadRelief.js";
 import { buildJapanWorld, type JapanWorldHandle } from "./japanWorld.js";
 import { registerWorldColliders } from "../sim/worldColliders.js";
+import type { ColliderInput } from "../sim/collision.js";
 import {
   GeoBatch,
   barrelGeo,
@@ -55,7 +58,6 @@ import {
   broadleafCanopyGeo,
   broadleafTrunkGeo,
   clamp,
-  coffeeCardGeo,
   composeMatrix,
   coneGeo,
   discGeo,
@@ -69,8 +71,6 @@ import {
   lampGeo,
   lerp,
   mulberry,
-  palmFrondGeo,
-  palmTrunkGeo,
   pineCanopyGeo,
   pineTrunkGeo,
   prismGeo,
@@ -86,13 +86,16 @@ import {
   wBeamGuardrailGeo
 } from "./worldGeometry.js";
 
-// Karang Selatan world rendering. The circuit runs harbor straight, estuary
-// bridge, basalt switchbacks, coffee and pine highland, lighthouse hairpin,
-// then the rocky west coast back to spawn. Everything is procedural and
-// original: canvas PBR textures, merged vertex colored batches and regional
-// instanced chunks with a far canopy LOD, so the first minute at spawn and
-// the lighthouse hairpin read as a serious coastal volcanic circuit while
-// High stays inside its draw and triangle budget.
+// Hakone Valley world rendering. The circuit runs village straight,
+// river bridge, cedar and cypress touge, torii crest hairpin with a
+// cliff and ravine drop, then the rocky coast back to spawn.
+// Everything is procedural and original: canvas PBR textures, merged
+// vertex colored batches and regional instanced chunks with a far
+// canopy LOD, layered with the Japan dressing in japanWorld.ts
+// (konbini, houses, rice paddy, curve mirrors, retaining walls,
+// torii, snow peak). Tropical harbor, palm, coffee and lighthouse
+// identity from the earlier layout is suppressed at build time and
+// counted in identitySuppressed.
 
 type WorldQuality = QualityProfile & {
   grassScale?: number;
@@ -135,8 +138,8 @@ function inHairpinSlice(fraction: number, marginMeters = 0): boolean {
 // one continuous straight, split only for inventory reporting.
 export const GATE_SECTORS = [
   { name: "spawn", start: 0.955, end: 0.022 },
-  { name: "harbor", start: 0.022, end: 0.135 },
-  { name: "coffee", start: 0.375, end: 0.4805 },
+  { name: "village", start: 0.022, end: 0.135 },
+  { name: "cedarPass", start: 0.375, end: 0.4805 },
   { name: "hairpin", start: 0.4805, end: 0.7295 }
 ] as const;
 export type GateSectorName = (typeof GATE_SECTORS)[number]["name"] | "transition";
@@ -309,8 +312,8 @@ export function terrainHeight(x: number, z: number): number {
   height = lerp(height, -4.2, smoothstep(352, 430, z));
   height = lerp(height, -4.2, smoothstep(478, 590, x));
   // Lighthouse pad on its basalt spur.
-  const lhDist = Math.hypot(x - LIGHTHOUSE_POS.x, z - LIGHTHOUSE_POS.z);
-  height = lerp(height, LIGHTHOUSE_POS.y, smoothstep(34, 15, lhDist) * 0.9);
+  // No lighthouse pad flattening: the crest spur keeps its natural
+  // cliff and ravine shoulder for the torii viewpoint.
 
   // Grade cut and fill slopes to the road. Cuts blend over a shorter run so
   // the hillside face stays steep enough to read as excavated basalt, fills
@@ -452,14 +455,12 @@ export function terrainHeight(x: number, z: number): number {
     const target = nearest.sample.y + rel;
     const weight = sector * (1 - smoothstep(138, 188, d));
     height = lerp(height, target, weight);
-    // The lighthouse pad wins over the falling bank profile.
-    height = lerp(height, LIGHTHOUSE_POS.y, smoothstep(34, 15, lhDist) * 0.9);
   }
   // Terrain trench: inside road half width plus 2.5 m terrain can
   // never poke through asphalt. Hermitic shoulder is handled by the
   // relief strip; this hard ceiling is the zero sink guarantee.
-  if (nearest.distance < ROAD_HALF_WIDTH + 2.5) {
-    height = Math.min(height, roadTerrainCeiling(nearest.sample, nearest.lateral, 0.14));
+  if (nearest.distance < 30) {
+    height = applyTerrainTrench(height, nearest.sample, nearest.lateral, 0.14);
   }
   return height;
 }
@@ -508,6 +509,23 @@ function geometryTris(geo: THREE.BufferGeometry): number {
   return count / 3;
 }
 
+
+function tileBoundingSphere(
+  geometry: THREE.BufferGeometry, indices: number[]
+): THREE.Sphere {
+  const position = geometry.attributes.position as THREE.BufferAttribute;
+  const box = new THREE.Box3();
+  const point = new THREE.Vector3();
+  const seen = new Set<number>();
+  for (const index of indices) {
+    if (seen.has(index)) continue;
+    seen.add(index);
+    point.fromBufferAttribute(position, index);
+    box.expandByPoint(point);
+  }
+  return box.getBoundingSphere(new THREE.Sphere());
+}
+
 export class World {
   readonly group = new THREE.Group();
   readonly sun: THREE.DirectionalLight;
@@ -526,6 +544,13 @@ export class World {
   private ambientLife: AmbientWindLife | null = null;
   private branchVegetation: BranchVegetationGroup | null = null;
   private brutalVegetationGroup: THREE.Group | null = null;
+  private brutalVegetationUpdate: ((focus: { x: number; z: number }) => void) | null = null;
+  private gateTerrainUpdate: ((focus: { x: number; z: number }) => void) | null = null;
+  private brutalRoadsideUpdate: ((focus: { x: number; z: number }) => void) | null = null;
+  /** Tropical identity items not built, counted for the report. */
+  private identitySuppressed: Record<string, number> = {};
+  /** Visual prop colliders registered with the collision world. */
+  private propColliders: ColliderInput[] = [];
   private leafAtlasTexture: THREE.Texture | null = null;
   private roadRelief: RoadRelief | null = null;
   private japanWorld: JapanWorldHandle | null = null;
@@ -744,6 +769,7 @@ export class World {
     });
 
     this.sky = this.buildSky();
+    this.sky.name = "sky";
     this.group.add(this.sky);
     // Color chain, feel first pass: one strong warm sun does the
     // modelling, hemisphere and fill only lift shade. The old stack
@@ -761,7 +787,7 @@ export class World {
     fill.position.set(-SUN_DIR.x * 300, 190, -SUN_DIR.z * 300);
     this.group.add(fill);
     this.group.add(fill.target);
-    this.sun = new THREE.DirectionalLight(0xffe3b0, 4.85);
+    this.sun = new THREE.DirectionalLight(0xffe3b0, 3.6);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
     this.sun.shadow.camera.near = 20;
@@ -776,6 +802,7 @@ export class World {
     this.group.add(this.sun.target);
 
     const sea = this.buildSea();
+    sea.name = "sea";
     this.seaUniforms = (sea.material as THREE.ShaderMaterial).uniforms;
     this.group.add(sea);
     this.group.add(this.sliceGroup);
@@ -803,9 +830,9 @@ export class World {
     phase("vegetation", () => this.buildVegetation());
     phase("barriers", () => this.buildBarriersAndSigns());
     phase("bridge", () => this.buildBridge());
-    phase("harbor", () => this.buildHarbor());
+    phase("harbor", () => this.suppressIdentity("harborPhase"));
     phase("villages", () => this.buildVillages());
-    phase("lighthouse", () => { this.lighthouseLamp = this.buildLighthouse(); });
+    phase("lighthouse", () => this.suppressIdentity("lighthousePhase"));
     phase("slice", () => this.buildHairpinSlice());
     phaseDeferred("dressing", () => this.buildDesktopDressing());
     phaseDeferred("gateTerrain", () => {
@@ -821,6 +848,7 @@ export class World {
         sliceTextures: this.sliceTextures
       });
       overlay.group.name = "GateTerrainOverlay";
+      this.gateTerrainUpdate = overlay.update;
       this.group.add(overlay.group);
       this.group.userData.gateTerrainStats = overlay.stats;
       if (typeof document !== "undefined") {
@@ -834,6 +862,8 @@ export class World {
         heightAt: terrainHeight,
         roadHeightAt: (sample, offset) => this.roadHeightAt(sample, offset)
       });
+      this.brutalRoadsideUpdate = roadside.update;
+      registerWorldColliders(roadside.colliders);
       this.group.add(roadside.group);
       this.group.userData.brutalRoadsideStats = roadside.stats;
       if (typeof document !== "undefined") {
@@ -863,6 +893,7 @@ export class World {
         if (node instanceof THREE.Mesh) node.castShadow = false;
       });
       this.brutalVegetationGroup = vegetation.group;
+      this.brutalVegetationUpdate = vegetation.update;
       this.group.add(vegetation.group);
       this.group.userData.brutalVegetationStats = vegetation.stats;
       if (typeof document !== "undefined") {
@@ -879,7 +910,7 @@ export class World {
       // authored trees and the brutal grass field.
       const branch = createBranchVegetation({
         quality: profile.name,
-        density: profile.name === "ultra" ? 0.45 : profile.name === "high" ? 0.28 : undefined,
+        density: profile.name === "ultra" ? 0.40 : profile.name === "high" ? 0.23 : undefined,
         heightAt: terrainHeight,
         sunDirection: ENV_SUN_DIRECTION,
         windField: this.windField,
@@ -963,7 +994,12 @@ export class World {
         }).catch(() => undefined);
       }
     }
-    phase("finalize", () => this.finalizeChunks());
+    phase("finalize", () => {
+      this.finalizeChunks();
+      registerWorldColliders(this.propColliders);
+      this.group.userData.identitySuppressed = this.identitySuppressed;
+      this.group.userData.propColliderCount = this.propColliders.length;
+    });
     phase("stats", () => this.computeStats());
     phase("quality", () => this.setQuality(profile));
     this.publishGateInventory();
@@ -983,6 +1019,13 @@ export class World {
   // category so the capture manifest can prove suppression happened
   // instead of authored assets stacking over the old frame.
   // -------------------------------------------------------------------------
+
+  private suppressIdentity(category: string, count = 1): void {
+    this.identitySuppressed[category] =
+      (this.identitySuppressed[category] ?? 0) + count;
+    this.identitySuppressed.total =
+      (this.identitySuppressed.total ?? 0) + count;
+  }
 
   private recordSuppressed(category: string, fraction: number, x = 0, z = 0): void {
     const sector = gateSectorAt(fraction) ??
@@ -1071,13 +1114,16 @@ export class World {
       const base = import.meta.env.BASE_URL.endsWith("/")
         ? import.meta.env.BASE_URL
         : `${import.meta.env.BASE_URL}/`;
-      const texture = new THREE.TextureLoader().load(
-        `${base}assets/desktop-v3/vegetation/leaf-cluster-atlas.webp`
+      const texture = compressedTexturePlaceholder(true, false, anisotropy);
+      void loadCompressedTextureInto(
+        texture,
+        `${base}assets/jp-v1/vegetation/leaf-cluster-atlas.ktx2`,
+        { srgb: true, repeat: false, anisotropy }
       );
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.wrapS = THREE.ClampToEdgeWrapping;
       texture.wrapT = THREE.ClampToEdgeWrapping;
-      texture.generateMipmaps = true;
+      texture.generateMipmaps = false;
       texture.minFilter = THREE.LinearMipmapLinearFilter;
       texture.magFilter = THREE.LinearFilter;
       texture.anisotropy = anisotropy;
@@ -1347,7 +1393,7 @@ export class World {
   // Terrain and road ribbon
   // -------------------------------------------------------------------------
 
-  private buildTerrain(): THREE.Mesh {
+  private buildTerrain(): THREE.Group {
     const width = 1560;
     const depth = 1260;
     const segX = 232;
@@ -1370,13 +1416,13 @@ export class World {
     const grass = new THREE.Color(0x3f6832);
     const dryGrass = new THREE.Color(0x64743c);
     const forestFloor = new THREE.Color(0x2e4f2c);
-    const coffee = new THREE.Color(0x2b4f30);
+    const coffee = new THREE.Color(0x274a34); // cedar plantation
     const rock = new THREE.Color(0x5a6450);
     const basalt = new THREE.Color(0x46503f);
-    const sand = new THREE.Color(0x77643f);
+    const sand = new THREE.Color(0x5d6248); // damp shore gravel
     const mud = new THREE.Color(0x4c3c2c);
-    const ash = new THREE.Color(0x49433d);
-    const concrete = new THREE.Color(0x6e6a5e);
+    const ash = new THREE.Color(0xdfe8ee); // snow summit
+    const concrete = new THREE.Color(0x4d6b42); // paddy meadow
     const groveDark = new THREE.Color(0x224324);
     const groveOlive = new THREE.Color(0x466636);
     const groveScrub = new THREE.Color(0x5a6e3a);
@@ -1412,9 +1458,9 @@ export class World {
         const rows = 0.5 + 0.5 * Math.sin((x * 0.55 + z * 0.83) * 0.46 + rowWarp);
         color.lerp(coffee, 0.16 + rows * 0.24);
       }
-      // Harbor concrete apron under the quay furniture.
+      // Village plain: damp paddy and meadow tint, no harbor apron.
       if (z > 232 && z < 356 && Math.abs(x) < 315 && y < 2.6) {
-        color.lerp(concrete, 0.82);
+        color.lerp(concrete, 0.55);
       }
       if (y < 1.9) color.lerp(sand, smoothstep(1.9, 0.1, y) * 0.9);
       const channel = estuaryDistance(x, z);
@@ -1435,7 +1481,7 @@ export class World {
         if (band < 0.22) color.lerp(new THREE.Color(0x2f4a2e), strata * 0.55);
       }
       if (slope > 1.55 && y < 42) color.lerp(basalt, clamp((slope - 1.55) / 0.80, 0, 0.38));
-      if (y > 132) color.lerp(ash, smoothstep(132, 168, y) * 0.55);
+      if (y > 126) color.lerp(ash, smoothstep(126, 162, y) * 0.72);
       // Moisture: low ground, channel banks and the harbor plain hold
       // water and read darker and cooler; dry scrub only survives on
       // high, well drained patches. This is what stops the gate hills
@@ -1492,14 +1538,105 @@ export class World {
       kind: "ground", mode: "biome", data: true
     });
     applyCloudShadow(material, this.windField, 0.8);
-    const terrain = new THREE.Mesh(geometry, material);
-    terrain.receiveShadow = true;
-    terrain.castShadow = false;
-    return terrain;
+    // Sector tiles sharing one attribute set: frustum culling drops
+    // most of the 87k triangle sheet per frame instead of submitting
+    // the whole island. Tile borders share vertices, so no seams.
+    const group = new THREE.Group();
+    group.name = "TerrainTiles";
+    const tilesX = 4;
+    const tilesZ = 4;
+    for (let tz = 0; tz < tilesZ; tz++) {
+      for (let tx = 0; tx < tilesX; tx++) {
+        const x0 = Math.floor(tx * segX / tilesX);
+        const x1 = Math.floor((tx + 1) * segX / tilesX);
+        const z0 = Math.floor(tz * segZ / tilesZ);
+        const z1 = Math.floor((tz + 1) * segZ / tilesZ);
+        const tileIndices: number[] = [];
+        for (let gz = z0; gz < z1; gz++) {
+          for (let gx = x0; gx < x1; gx++) {
+            const a = gz * row + gx;
+            const b = a + 1;
+            const cNext = a + row;
+            const d = cNext + 1;
+            tileIndices.push(a, cNext, b, b, cNext, d);
+          }
+        }
+        const tileGeo = new THREE.BufferGeometry();
+        tileGeo.setAttribute("position", geometry.attributes.position);
+        tileGeo.setAttribute("uv", geometry.attributes.uv);
+        tileGeo.setAttribute("color", geometry.attributes.color);
+        tileGeo.setAttribute("aGround", geometry.attributes.aGround);
+        tileGeo.setAttribute("normal", geometry.attributes.normal);
+        tileGeo.setIndex(tileIndices);
+        tileGeo.boundingSphere = tileBoundingSphere(geometry, tileIndices);
+        const tile = new THREE.Mesh(tileGeo, material);
+        tile.name = `terrain-tile-${tx}-${tz}`;
+        tile.receiveShadow = true;
+        tile.castShadow = false;
+        tile.frustumCulled = true;
+        group.add(tile);
+      }
+    }
+    return group;
+  }
+
+  /** Dual scale asphalt: micro aggregate tile from the surface set
+   * plus a macro world space variation (patch tone, tar seams, damp
+   * sheen) at about 35 m so the ribbon never reads as one repeated
+   * tile at chase distance. No new textures. */
+  private applyDualScaleAsphalt(material: THREE.MeshStandardMaterial): void {
+    const previousCompile = material.onBeforeCompile;
+    const previousKey = material.customProgramCacheKey;
+    material.onBeforeCompile = (shader, renderer) => {
+      previousCompile.call(material, shader, renderer);
+      if (!shader.vertexShader.includes("vRoadWorldPos")) {
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>",
+            "#include <common>\nvarying vec3 vRoadWorldPos;")
+          .replace("#include <worldpos_vertex>",
+            "#include <worldpos_vertex>\nvRoadWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      }
+      if (!shader.fragmentShader.includes("roadMacro")) {
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", `#include <common>
+            varying vec3 vRoadWorldPos;
+            float roadHash(vec2 p) {
+              return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+            }
+            float roadNoise(vec2 p) {
+              vec2 i = floor(p);
+              vec2 f = fract(p);
+              vec2 u = f * f * (3.0 - 2.0 * f);
+              return mix(mix(roadHash(i), roadHash(i + vec2(1.0, 0.0)), u.x),
+                mix(roadHash(i + vec2(0.0, 1.0)), roadHash(i + vec2(1.0, 1.0)), u.x), u.y);
+            }
+            float roadMacro(vec2 xz) {
+              return roadNoise(xz / 35.0) * 0.65 + roadNoise(xz / 9.0 + 7.0) * 0.35;
+            }`)
+          .replace("#include <color_fragment>", `#include <color_fragment>
+            {
+              float macro = roadMacro(vRoadWorldPos.xz);
+              float micro = roadHash(floor(vRoadWorldPos.xz * 14.0));
+              float seam = smoothstep(0.94, 1.0,
+                sin((vRoadWorldPos.x + vRoadWorldPos.z) * 0.5236));
+              diffuseColor.rgb *= 0.90 + macro * 0.20;
+              diffuseColor.rgb *= 0.96 + micro * 0.08;
+              diffuseColor.rgb *= 1.0 - seam * 0.18;
+            }`)
+          .replace("#include <roughnessmap_fragment>",
+            `#include <roughnessmap_fragment>
+            roughnessFactor = clamp(roughnessFactor
+              - smoothstep(0.62, 0.85, roadMacro(vRoadWorldPos.xz + 31.0)) * 0.22,
+              0.35, 1.0);`);
+      }
+    };
+    material.customProgramCacheKey = () =>
+      `${previousKey ? previousKey.call(material) : material.type}|dualScaleAsphalt`;
+    material.needsUpdate = true;
   }
 
   private roadHeightAt(sample: TrackSample, offset: number): number {
-    return sampleRoadHeight(sample, clamp(offset, -7.4, 7.4));
+    return sampleRoadHeight(sample, offset);
   }
 
   private buildRoad(): void {
@@ -1507,13 +1644,13 @@ export class World {
     const segments: Array<{
       a: number; b: number; set: SurfaceSet; normal: number; tile: number;
     }> = [
-      { a: 0, b: BRIDGE_A, set: this.textures.asphalt, normal: 0.8, tile: 5.55 },
+      { a: 0, b: BRIDGE_A, set: this.textures.asphalt, normal: 0.8, tile: 2.6 },
       { a: BRIDGE_A, b: BRIDGE_B, set: this.textures.concrete, normal: 0.7, tile: 3.4 },
-      { a: BRIDGE_B, b: 0.47, set: this.textures.asphalt, normal: 0.8, tile: 5.55 },
+      { a: BRIDGE_B, b: 0.47, set: this.textures.asphalt, normal: 0.8, tile: 2.6 },
       { a: 0.47, b: 0.575, set: this.textures.gravel, normal: 0.55, tile: 2.4 },
-      { a: 0.575, b: 0.705, set: this.textures.asphalt, normal: 0.8, tile: 5.55 },
+      { a: 0.575, b: 0.705, set: this.textures.asphalt, normal: 0.8, tile: 2.6 },
       { a: 0.705, b: 0.775, set: this.textures.dirt, normal: 0.8, tile: 2.8 },
-      { a: 0.775, b: 1, set: this.textures.asphalt, normal: 0.8, tile: 5.55 }
+      { a: 0.775, b: 1, set: this.textures.asphalt, normal: 0.8, tile: 2.6 }
     ];
     const materials = new Map<SurfaceSet, THREE.MeshStandardMaterial>();
     for (const segment of segments) {
@@ -1531,6 +1668,10 @@ export class World {
         material.polygonOffsetFactor = -2;
         material.polygonOffsetUnits = -2;
         applyCloudShadow(material, this.windField, 0.62);
+        if (segment.set === this.textures.asphalt
+          || segment.set === this.textures.concrete) {
+          this.applyDualScaleAsphalt(material);
+        }
         materials.set(segment.set, material);
       }
       const startIndex = Math.round(segment.a * TRACK_SAMPLES.length);
@@ -1597,10 +1738,36 @@ export class World {
       geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
       geometry.setIndex(indices);
       geometry.computeVertexNormals();
-      const road = new THREE.Mesh(geometry, materials.get(segment.set) as THREE.MeshStandardMaterial);
-      road.receiveShadow = true;
-      road.castShadow = false;
-      this.group.add(road);
+      // Row chunk tiles sharing attributes so only nearby ribbon
+      // submits. About 90 rows (240 m) per tile.
+      const rowsPerTile = 90;
+      for (let r0 = 0; r0 < rows - 1; r0 += rowsPerTile) {
+        const r1 = Math.min(rows - 1, r0 + rowsPerTile);
+        const tileIndices: number[] = [];
+        for (let r = r0; r < r1; r++) {
+          for (let cIdx = 0; cIdx < cols - 1; cIdx++) {
+            const a = r * cols + cIdx;
+            const b = a + 1;
+            const cNext = a + cols;
+            const d = cNext + 1;
+            tileIndices.push(a, b, cNext, b, d, cNext);
+          }
+        }
+        const tileGeo = new THREE.BufferGeometry();
+        tileGeo.setAttribute("position", geometry.attributes.position);
+        tileGeo.setAttribute("uv", geometry.attributes.uv);
+        tileGeo.setAttribute("color", geometry.attributes.color);
+        tileGeo.setAttribute("normal", geometry.attributes.normal);
+        tileGeo.setIndex(tileIndices);
+        tileGeo.boundingSphere = tileBoundingSphere(geometry, tileIndices);
+        const road = new THREE.Mesh(tileGeo,
+          materials.get(segment.set) as THREE.MeshStandardMaterial);
+        road.name = `road-tile-${segment.a.toFixed(3)}-${r0}`;
+        road.receiveShadow = true;
+        road.castShadow = false;
+        road.frustumCulled = true;
+        this.group.add(road);
+      }
     }
     this.buildApron();
     this.buildRetainingWalls();
@@ -1705,10 +1872,42 @@ export class World {
     material.polygonOffset = true;
     material.polygonOffsetFactor = -1;
     material.polygonOffsetUnits = -1;
-    const apron = new THREE.Mesh(geometry, material);
-    apron.receiveShadow = true;
-    apron.castShadow = false;
-    this.group.add(apron);
+    const apronRowsPerTile = 60;
+    for (let r0 = 0; r0 < rows - 1; r0 += apronRowsPerTile) {
+      const r1 = Math.min(rows - 1, r0 + apronRowsPerTile);
+      const tileIndices: number[] = [];
+      for (let r = r0; r < r1; r++) {
+        const fraction = ((r * step) % TRACK_SAMPLES.length) / TRACK_SAMPLES.length;
+        const nextFraction = ((r + 1) * step) / TRACK_SAMPLES.length;
+        const inBridge = (f: number): boolean =>
+          f > BRIDGE_A + 0.004 && f < BRIDGE_B - 0.004;
+        if (inBridge(fraction) || inBridge(nextFraction % 1)) continue;
+        for (let side = 0; side < 2; side++) {
+          for (let cIdx = 0; cIdx < colsPerSide - 1; cIdx++) {
+            const a = r * totalCols + side * colsPerSide + cIdx;
+            const b = a + 1;
+            const cNext = a + totalCols;
+            const d = cNext + 1;
+            tileIndices.push(a, b, cNext, b, d, cNext);
+          }
+        }
+      }
+      if (tileIndices.length === 0) continue;
+      const tileGeo = new THREE.BufferGeometry();
+      tileGeo.setAttribute("position", geometry.attributes.position);
+      tileGeo.setAttribute("uv", geometry.attributes.uv);
+      tileGeo.setAttribute("color", geometry.attributes.color);
+      tileGeo.setAttribute("aGround", geometry.attributes.aGround);
+      tileGeo.setAttribute("normal", geometry.attributes.normal);
+      tileGeo.setIndex(tileIndices);
+      tileGeo.boundingSphere = tileBoundingSphere(geometry, tileIndices);
+      const apron = new THREE.Mesh(tileGeo, material);
+      apron.name = `apron-tile-${r0}`;
+      apron.receiveShadow = true;
+      apron.castShadow = false;
+      apron.frustumCulled = true;
+      this.group.add(apron);
+    }
   }
 
   // Basalt retaining walls where the road is cut into the hillside or
@@ -1814,6 +2013,7 @@ export class World {
       kind: "basalt", mode: "tint", data: true
     });
     const walls = new THREE.Mesh(geometry, material);
+    walls.name = "retaining-walls";
     walls.castShadow = false;
     walls.receiveShadow = true;
     this.group.add(walls);
@@ -1910,11 +2110,55 @@ export class World {
       puddleBatch.add(puddleGeo(radius * 0.62, Math.floor(fraction * 10000)),
         composeMatrix(x, y, z, -sample.heading), white);
     }
+    // Japanese prefectural markings outside the relief corridors:
+    // continuous white edge lines, dashed white centre on village
+    // and coast straights, solid yellow centre through the touge
+    // pass and high curvature sectors. Sector batches cull by
+    // frustum. Gravel and dirt sectors stay unpainted.
+    {
+      const markingBatches: GeoBatch[] = Array.from(
+        { length: 8 }, () => new GeoBatch());
+      const edgeWhite = new THREE.Color(0.80, 0.79, 0.74);
+      const centreYellow = new THREE.Color(0.82, 0.58, 0.14);
+      const stepSamples = 6;
+      const segLen = TRACK_LENGTH / TRACK_SAMPLES.length * stepSamples;
+      for (let i = 0; i < TRACK_SAMPLES.length; i += stepSamples) {
+        const sample = TRACK_SAMPLES[i];
+        const fraction = sample.s / TRACK_LENGTH;
+        if (reliefOn && inRoadReliefCorridor(fraction)) continue;
+        if (fraction > 0.47 && fraction < 0.575) continue;
+        if (fraction > 0.705 && fraction < 0.775) continue;
+        const batch = markingBatches[Math.floor(fraction * 8) % 8];
+        const mid = TRACK_SAMPLES[(i + stepSamples / 2) % TRACK_SAMPLES.length];
+        flatQuad(batch, mid, -5.25, segLen + 0.15, 0.15, edgeWhite, 0.032);
+        flatQuad(batch, mid, 5.25, segLen + 0.15, 0.15, edgeWhite, 0.032);
+        const pass = (fraction > 0.34 && fraction < 0.74)
+          || Math.abs(sample.curvature) > 0.0042;
+        if (pass) {
+          flatQuad(batch, mid, 0, segLen + 0.15, 0.15, centreYellow, 0.034);
+        } else if (Math.floor(sample.s / 9) % 2 === 0) {
+          flatQuad(batch, mid, 0, 3.2, 0.15, edgeWhite, 0.034);
+        }
+      }
+      const markingMaterial = new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: 0.78, metalness: 0,
+        polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
+      });
+      markingBatches.forEach((batch, index) => {
+        if (batch.empty) return;
+        const mesh = new THREE.Mesh(batch.build(), markingMaterial);
+        mesh.name = `road-markings-${index}`;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = true;
+        this.group.add(mesh);
+      });
+    }
     const paintMaterial = new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.82, metalness: 0,
       polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
     });
     const paint = new THREE.Mesh(paintBatch.build(), paintMaterial);
+    paint.name = "road-paint";
     paint.receiveShadow = true;
     this.group.add(paint);
     const patchMaterial = new THREE.MeshStandardMaterial({
@@ -1923,6 +2167,7 @@ export class World {
       polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
     });
     const patches = new THREE.Mesh(patchBatch.build(), patchMaterial);
+    patches.name = "road-patches";
     patches.receiveShadow = true;
     this.group.add(patches);
     const crackMaterial = new THREE.MeshStandardMaterial({
@@ -1930,9 +2175,11 @@ export class World {
       depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4
     });
     const cracks = new THREE.Mesh(crackBatch.build(), crackMaterial);
+    cracks.name = "road-cracks";
     cracks.renderOrder = 1;
     this.group.add(cracks);
     const puddles = new THREE.Mesh(puddleBatch.build(), this.puddleMaterial);
+    puddles.name = "road-puddles";
     puddles.renderOrder = 1;
     this.group.add(puddles);
   }
@@ -2021,6 +2268,7 @@ export class World {
         mesh.setColorAt(i, spec.color ?? white);
       }
       mesh.count = list.length;
+      mesh.name = `world-instanced-${chunkIndex}`;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
@@ -2064,7 +2312,7 @@ export class World {
     const basalt: InstanceSpec[] = [];
     const contact: InstanceSpec[] = [];
     const tint = new THREE.Color();
-    const targets = { broadleaf: 920, pine: 1180, palm: 240, shrub: 1650, coffee: 340, rock: 620, basalt: 220 };
+    const targets = { broadleaf: 980, pine: 1240, palm: 0, shrub: 1650, coffee: 0, rock: 620, basalt: 220 };
 
     const pushTree = (list: InstanceSpec[], x: number, y: number, z: number, scale: number, scaleY: number, chunk: number, contactRadius: number, tintScale = 1, priority = 0, haze = 0): void => {
       // Olive instance tint with wide per tree variation. The old dark
@@ -2118,18 +2366,22 @@ export class World {
       const roll = rng();
       const coastal = fraction < 0.16 || fraction > 0.78;
       const highland = fraction > 0.32 && fraction < 0.74;
-      if (coastal && y < 27 && palm.length < targets.palm && roll < 0.30) {
+      if (coastal && y < 27 && broadleaf.length < targets.broadleaf && roll < 0.30) {
+        // Japan identity: village and coast crowns are broadleaf,
+        // never palm.
         const scale = 0.8 + rng() * 0.55;
-        pushTree(palm, x, y, z, scale, scale * (0.9 + rng() * 0.3), chunk, 2.6);
+        pushTree(broadleaf, x, y, z, scale, scale * (0.9 + rng() * 0.3), chunk, 3.2);
       } else if ((highland || y > 44) && pine.length < targets.pine && roll < 0.52) {
         const scale = 0.75 + rng() * 0.85;
         pushTree(pine, x, y, z, scale * 0.92, scale * (0.88 + rng() * 0.34), chunk, 3.1, 0.92);
       } else if (y < 74 && broadleaf.length < targets.broadleaf && roll < 0.74) {
         const scale = 0.8 + rng() * 0.75;
         pushTree(broadleaf, x, y, z, scale, scale * (0.9 + rng() * 0.3), chunk, 3.4);
-      } else if (fraction > 0.38 && fraction < 0.62 && coffeeShrub.length < targets.coffee && roll < 0.82) {
+      } else if (fraction > 0.38 && fraction < 0.62 && shrub.length < targets.shrub && roll < 0.82) {
+        // Japan identity: pass understorey is fern and shrub, never
+        // coffee.
         const scale = 0.85 + rng() * 0.6;
-        coffeeShrub.push({
+        shrub.push({
           x, y: y - 0.1, z, scale, scaleY: scale * 0.66, rot: rng() * Math.PI * 2, chunk,
           color: tint.setRGB(0.80 + rng() * 0.24, 0.94 + rng() * 0.22, 0.64 + rng() * 0.20).clone()
         });
@@ -2158,20 +2410,20 @@ export class World {
     // Hero planting that frames the spawn view and the lighthouse hairpin:
     // palms and broadleaf near the start straight, pines and basalt around
     // the lighthouse spur, shade trees over the harbor village street.
-    const heroSpots: Array<{ fraction: number; offset: number; kind: "palm" | "broadleaf" | "pine" }> = [
+    const heroSpots: Array<{ fraction: number; offset: number; kind: "broadleaf" | "pine" }> = [
       { fraction: 0.985, offset: -17, kind: "broadleaf" },
-      { fraction: 0.995, offset: 19, kind: "palm" },
-      { fraction: 0.012, offset: -16, kind: "palm" },
+      { fraction: 0.995, offset: 19, kind: "broadleaf" },
+      { fraction: 0.012, offset: -16, kind: "broadleaf" },
       { fraction: 0.028, offset: -19, kind: "broadleaf" },
-      { fraction: 0.052, offset: 17, kind: "palm" },
+      { fraction: 0.052, offset: 17, kind: "broadleaf" },
       { fraction: 0.075, offset: -18, kind: "broadleaf" },
       { fraction: 0.585, offset: lighthouseSide * 20, kind: "pine" },
       { fraction: 0.622, offset: lighthouseSide * 22, kind: "pine" },
       { fraction: 0.605, offset: -lighthouseSide * 17, kind: "pine" },
       { fraction: 0.575, offset: -lighthouseSide * 18, kind: "broadleaf" },
       { fraction: 0.64, offset: lighthouseSide * 19, kind: "pine" },
-      { fraction: 0.88, offset: 16, kind: "palm" },
-      { fraction: 0.92, offset: -17, kind: "palm" },
+      { fraction: 0.88, offset: 16, kind: "broadleaf" },
+      { fraction: 0.92, offset: -17, kind: "broadleaf" },
       { fraction: 0.955, offset: 18, kind: "broadleaf" }
     ];
     for (const spot of heroSpots) {
@@ -2182,8 +2434,7 @@ export class World {
       if (y < 0.5) continue;
       const chunk = chunkOfFraction(spot.fraction);
       const scale = 1.05 + rng() * 0.3;
-      if (spot.kind === "palm") pushTree(palm, x, y, z, scale, scale, chunk, 2.6, 1, 2);
-      else if (spot.kind === "pine") pushTree(pine, x, y, z, scale * 0.94, scale * 1.02, chunk, 3.1, 0.92, 2);
+      if (spot.kind === "pine") pushTree(pine, x, y, z, scale * 0.94, scale * 1.02, chunk, 3.1, 0.92, 2);
       else pushTree(broadleaf, x, y, z, scale, scale, chunk, 3.4, 1, 2);
     }
 
@@ -2191,7 +2442,7 @@ export class World {
     // with dirt strips and end posts merged into the chunk prop batch.
     const coffeeRows: InstanceSpec[] = [];
     const postColor = new THREE.Color(0x54402c);
-    const dirtColor = new THREE.Color(0x4e3d2a);
+    const dirtColor = new THREE.Color(0x3d4a33);
     for (let fraction = 0.405; fraction < 0.568; fraction += 0.0095) {
       if (inHairpinSlice(fraction)) continue;
       const sample = sampleAtFraction(fraction);
@@ -2211,11 +2462,11 @@ export class World {
             if (nearestTrackCoarse(hx, hz).distance < 13.5) continue;
             const hy = terrainHeight(hx, hz);
             if (hy < 18) continue;
-            coffeeRows.push({
-              x: hx, y: hy - 0.08, z: hz, scale: 0.92 + rng() * 0.22,
-              scaleY: 0.72 + rng() * 0.22, rot: -sample.heading + (rng() - 0.5) * 0.06, chunk,
-              color: tint.setRGB(0.80 + rng() * 0.24, 0.94 + rng() * 0.22, 0.64 + rng() * 0.20).clone()
-            });
+            // Young cedar plantation row on the terrace tread,
+            // replacing the old coffee row identity.
+            pushTree(pine, hx, hy, hz, 0.34 + rng() * 0.14,
+              0.42 + rng() * 0.18, chunk, 0, 0.9, 1);
+            this.suppressIdentity("coffeeRowPlant");
             if (!this.suppressOldCore("coffeeDirtStrip", fraction, hx, hz)) {
               batch.addBox(6.3, 0.14, 3.1, hx, hy - 0.02, hz, dirtColor, -sample.heading);
             }
@@ -2239,7 +2490,7 @@ export class World {
     const grass: InstanceSpec[] = [];
     const flowers: InstanceSpec[] = [];
     const flowerColors = [0xe8e2f0, 0xf0c24a, 0xd86a8a, 0xe8f0f4, 0xb84a3c].map((c) => new THREE.Color(c));
-    for (let i = 0; i < 33000; i++) {
+    for (let i = 0; i < 22000; i++) {
       const sample = TRACK_SAMPLES[Math.floor(rng() * TRACK_SAMPLES.length)];
       const fraction = sample.s / TRACK_LENGTH;
       if (fraction > BRIDGE_A - 0.005 && fraction < BRIDGE_B + 0.005) continue;
@@ -2307,11 +2558,8 @@ export class World {
         const chunk = chunkOfFraction(fraction);
         const scale = scaleBase * (0.85 + srng() * 0.45);
         const roll = srng();
-        const palmOk = fraction < 0.52 || fraction > 0.70;
         const priority = 3 + priorityBoost + (fraction > 0.572 && fraction < 0.642 ? 1 : 0);
-        if (palmOk && roll < 0.07) {
-          pushTree(palm, x, y, z, scale * 0.9, scale, chunk, 2.6, 1, priority);
-        } else if (roll < 0.60) {
+        if (roll < 0.67) {
           pushTree(pine, x, y, z, scale * 1.10, scale * (0.82 + srng() * 0.22), chunk, 3.1, 0.92, priority);
         } else {
           pushTree(broadleaf, x, y, z, scale, scale * (0.92 + srng() * 0.25), chunk, 3.6, 1, priority);
@@ -2516,7 +2764,7 @@ export class World {
       }
       // Dense grass cards hugging the shoulder, thinning up the bank. The
       // planting mask keeps them off the drainage line and the road.
-      for (let i = 0; i < 17500; i++) {
+      for (let i = 0; i < 12000; i++) {
         const s = startS + srng() * (endS - startS);
         const sample = sampleAtDistance(s);
         const bank = srng() < 0.28;
@@ -2585,9 +2833,12 @@ export class World {
     });
     const keptBroadleaf = gateFilter(broadleaf, "blobBroadleaf", 11);
     const keptPine = gateFilter(pine, "christmasPine", 12);
-    const keptPalm = gateFilter(palm, "lollipopPalm", 13);
+    const keptPalm: InstanceSpec[] = [];
+    this.suppressIdentity("palmProcedural", palm.length + 240);
     const keptShrub = gateFilter(shrub, "shrubCard", 14);
-    const keptCoffee = gateFilter([...coffeeRows, ...coffeeShrub], "coffeeCard", 15);
+    const keptCoffee: InstanceSpec[] = [];
+    this.suppressIdentity("coffeeProcedural", coffeeShrub.length + 340);
+    void coffeeRows;
     const keptGrass = gateFilter(grass, "grassCard", 16);
     const keptFlowers = gateFilter(flowers, "flowerCard", 17);
     const keptContact = gateFilter(contact, "contactDisc", 18);
@@ -2606,11 +2857,7 @@ export class World {
     const pineSpecs = this.shuffleSpecs(keptPine, rng);
     this.addInstanced(pineTrunkGeo(5202), this.barkMaterial, pineSpecs, { castShadow: false, quality: "veg" });
     this.addInstanced(pineCanopyGeo(5202), this.pineMaterial, pineSpecs, { castShadow: false, quality: "veg" });
-    const palmSpecs = this.shuffleSpecs(keptPalm, rng);
-    this.addInstanced(palmTrunkGeo(6303), this.barkMaterial, palmSpecs, { castShadow: false, quality: "veg" });
-    this.addInstanced(palmFrondGeo(6303), this.palmMaterial, palmSpecs, { castShadow: false, quality: "veg" });
     this.addInstanced(shrubCardGeo(7404), this.shrubMaterial, this.shuffleSpecs(keptShrub, rng), { castShadow: false, quality: "veg" });
-    this.addInstanced(coffeeCardGeo(8505), this.shrubMaterial, this.shuffleSpecs(keptCoffee, rng), { castShadow: false, quality: "veg" });
     this.addInstanced(rockGeo(9606), this.rockMaterial, this.shuffleSpecs(keptRock, rng), { castShadow: false, quality: "veg" });
     this.addInstanced(basaltClusterGeo(10707), this.rockMaterial, this.shuffleSpecs(keptBasalt, rng), { castShadow: false, quality: "veg" });
     this.addInstanced(grassCardGeo(11808), this.grassMaterial, this.shuffleSpecs(keptGrass, rng), { castShadow: false, receiveShadow: false, quality: "grass", grass: true });
@@ -2619,21 +2866,28 @@ export class World {
       castShadow: false, receiveShadow: false, quality: "veg", renderOrder: 2
     });
 
+    // Trunk colliders for near procedural trees so visible crowns
+    // are solid where a car can reach them past the guardrail.
+    for (const spec of [...keptBroadleaf, ...keptPine]) {
+      const near = nearestTrackCoarse(spec.x, spec.z);
+      if (near.distance > near.sample.corridorHalf + 7) continue;
+      this.propColliders.push({
+        kind: "circle", x: spec.x, z: spec.z,
+        radius: 0.34 * spec.scale, tag: "tree"
+      });
+    }
+    void keptPalm; void keptCoffee;
+
     // Far LOD impostors reuse every tree position at silhouette cost, with
     // species matched cutouts so pines stay conical at distance.
     const farBroadleaf: InstanceSpec[] = [];
     const farPine: InstanceSpec[] = [];
-    const farPalm: InstanceSpec[] = [];
     for (const spec of keptBroadleaf) farBroadleaf.push({ ...spec, scaleY: (spec.scaleY ?? spec.scale) * 0.95 });
     for (const spec of keptPine) farPine.push({ ...spec, scale: spec.scale * 0.9, scaleY: (spec.scaleY ?? spec.scale) * 1.05 });
-    for (const spec of keptPalm) farPalm.push({ ...spec, scale: spec.scale * 0.85, scaleY: (spec.scaleY ?? spec.scale) * 0.9 });
     this.addInstanced(farImpostorGeo("broadleaf", 13110), this.canopyMaterial, this.shuffleSpecs(farBroadleaf, rng), {
       castShadow: false, quality: "veg", far: true
     });
     this.addInstanced(farImpostorGeo("pine", 14111), this.pineMaterial, this.shuffleSpecs(farPine, rng), {
-      castShadow: false, quality: "veg", far: true
-    });
-    this.addInstanced(farImpostorGeo("palm", 15112), this.palmMaterial, this.shuffleSpecs(farPalm, rng), {
       castShadow: false, quality: "veg", far: true
     });
   }
@@ -2665,6 +2919,9 @@ export class World {
       new THREE.Color(1, 1, 1),
       this.textures.cells[cellName]
     );
+    this.propColliders.push({
+      kind: "circle", x, z, radius: Math.max(0.3, w * 0.22), tag: "sign"
+    });
     const postColor = new THREE.Color(0x4b4f52);
     for (const spread of [-w * 0.32, w * 0.32]) {
       const px = x + sample.nx * spread;
@@ -2742,12 +2999,17 @@ export class World {
       const inside = sample.curvature > 0 ? 1 : -1;
       for (let k = -2; k <= 2; k++) {
         const s = TRACK_SAMPLES[(i + k * 4 + TRACK_SAMPLES.length) % TRACK_SAMPLES.length];
-        const offset = inside * (s.corridorHalf - 1.15);
+        const offset = inside * (s.corridorHalf + 1.45);
+        const tx = s.x + s.nx * offset;
+        const tz = s.z + s.nz * offset;
         tires.push({
-          x: s.x + s.nx * offset,
-          y: heightOnTrack(s, offset) - 0.05,
-          z: s.z + s.nz * offset,
+          x: tx,
+          y: Math.max(terrainHeight(tx, tz), heightOnTrack(s, offset) - 0.35),
+          z: tz,
           scale: 1, rot: -s.heading, chunk: chunkOfFraction(s.s / TRACK_LENGTH)
+        });
+        this.propColliders.push({
+          kind: "circle", x: tx, z: tz, radius: 0.62, tag: "tire-stack"
         });
       }
     }
@@ -2762,7 +3024,13 @@ export class World {
         z: sample.z + sample.nz * tireOffset,
         scale: 1.05, rot: -sample.heading, chunk: chunkOfFraction(fraction)
       });
-      const coneOffset = -outside * (sample.corridorHalf - 0.4);
+      this.propColliders.push({
+        kind: "circle",
+        x: sample.x + sample.nx * tireOffset,
+        z: sample.z + sample.nz * tireOffset,
+        radius: 0.65, tag: "tire-stack"
+      });
+      const coneOffset = -outside * (sample.corridorHalf + 1.05);
       if (this.suppressOldCore("cone", fraction,
         sample.x + sample.nx * coneOffset, sample.z + sample.nz * coneOffset)) continue;
       cones.push({
@@ -2775,7 +3043,7 @@ export class World {
     for (let k = 0; k < 8; k++) {
       const sample = sampleAtDistance(-14 - k * 6);
       for (const side of [-1, 1]) {
-        const offset = side * 6.1;
+        const offset = side * (sample.corridorHalf + 1.05);
         if (this.suppressOldCore("cone", sample.s / TRACK_LENGTH,
           sample.x + sample.nx * offset, sample.z + sample.nz * offset)) continue;
         cones.push({
@@ -2789,6 +3057,11 @@ export class World {
     this.addInstanced(wBeamGuardrailGeo(), this.steelMaterial, rails, { castShadow: true, receiveShadow: true });
     this.addInstanced(tireStackGeo(), this.propMaterial, tires, { castShadow: true });
     this.addInstanced(coneGeo(), this.propMaterial, cones, { castShadow: true });
+    for (const cone of cones) {
+      this.propColliders.push({
+        kind: "circle", x: cone.x, z: cone.z, radius: 0.28, tag: "cone"
+      });
+    }
 
     // Chevron boards outside sharp corners, facing approaching traffic.
     let lastChevron = -300;
@@ -2809,7 +3082,8 @@ export class World {
     // scale so the car stays the subject.
     this.suppressOldCore("placeSign", 0.052, -90, 190);
     this.suppressOldCore("placeSign", 0.032, -160, 230);
-    this.addSign(0.335, 1, 12.5, 4.0, 2.0, "coffee", 2.0);
+    this.addSign(0.335, 1, 12.5, 3.2, 1.6, "sector1", 1.9);
+    this.suppressIdentity("coffeePlaceSign");
     this.suppressOldCore("placeSign", 0.528);
     this.suppressOldCore("placeSign", 0.545);
     this.addSign(1 / 3 - 0.006, 1, 10.5, 1.5, 1.5, "sector1", 1.45);
@@ -2827,10 +3101,14 @@ export class World {
     const accent = new THREE.Color(0xb57a38);
     const tops: THREE.Vector3[] = [];
     for (const side of [-1, 1]) {
-      const offset = side * 8.3;
+      const offset = side * (sample.corridorHalf + 1.35);
       const bx = sample.x + sample.nx * offset;
       const bz = sample.z + sample.nz * offset;
-      const by = heightOnTrack(sample, offset) - 0.1;
+      const by = Math.max(terrainHeight(bx, bz),
+        heightOnTrack(sample, offset) - 0.35);
+      this.propColliders.push({
+        kind: "circle", x: bx, z: bz, radius: 0.55, tag: "gantry-post"
+      });
       // Lattice post: two chords with cross braces.
       for (const along of [-0.32, 0.32]) {
         chunk.propBatch.addCylinderBetween(
@@ -3817,12 +4095,19 @@ export class World {
       const y = terrainHeight(x, z);
       if (y < 2) continue;
       const chunk = this.chunks[chunkOfFraction(sample.s / TRACK_LENGTH)];
+      const houseW = 8 + rng() * 3;
+      const houseD = 7 + rng() * 2;
+      const houseYaw = -sample.heading + Math.PI + (rng() - 0.5) * 0.4;
       this.addHouse(
-        chunk, x, z, -sample.heading + Math.PI + (rng() - 0.5) * 0.4,
-        8 + rng() * 3, 7 + rng() * 2, 4.2 + rng() * 1.4,
+        chunk, x, z, houseYaw,
+        houseW, houseD, 4.2 + rng() * 1.4,
         "roofTile",
         tints[Math.floor(rng() * tints.length)]
       );
+      this.propColliders.push({
+        kind: "obb", x, z, halfX: houseW / 2, halfZ: houseD / 2,
+        yaw: houseYaw, tag: "cottage"
+      });
     }
   }
 
@@ -4010,6 +4295,7 @@ export class World {
   ): THREE.Mesh {
     geometry.computeBoundingSphere();
     const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = "slice-mesh";
     mesh.castShadow = options.castShadow ?? false;
     mesh.userData.baseCastShadow = mesh.castShadow;
     mesh.receiveShadow = options.receiveShadow ?? true;
@@ -4058,6 +4344,7 @@ export class World {
       mesh.setColorAt(i, spec.color ?? white);
     }
     mesh.count = list.length;
+    mesh.name = "slice-instanced";
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
@@ -5320,8 +5607,8 @@ export class World {
     const indices: number[] = [];
     const forest = new THREE.Color(0x4a6b4c);
     const rock = new THREE.Color(0x6d6558);
-    const ash = new THREE.Color(0x55504c);
-    const craterColor = new THREE.Color(0x332e2a);
+    const ash = new THREE.Color(0xe8eff4); // snow cap
+    const craterColor = new THREE.Color(0xf4f8fb); // snow summit
     const color = new THREE.Color();
     const pointAt = (ring: number, seg: number): [number, number, number] => {
       const t = ring / rings;
@@ -5329,8 +5616,7 @@ export class World {
       const gully = fbm2(Math.cos(a) * 3.1 + seed, Math.sin(a) * 3.1 - seed, 3);
       const r = radius * Math.pow(1 - t, 0.82) * (0.86 + gully * 0.30) + radius * 0.055;
       let y = height * Math.pow(t, 1.18);
-      // Crater bowl at the summit.
-      if (t > 0.9) y -= (t - 0.9) / 0.1 * height * 0.055;
+      // Snow peak summit, no crater bowl.
       y += (fbm2(a * 4.2, t * 6 + seed, 2) - 0.5) * height * 0.045 * (1 - t);
       return [Math.cos(a) * r, y, Math.sin(a) * r];
     };
@@ -5344,8 +5630,8 @@ export class World {
         // patch noise so the cone never reads as a smooth pale dome
         // behind the hairpin approach. Rock and ash keep the summit.
         const gullyPatch = fbm2(px * 0.012 + seed * 3, pz * 0.012 - seed, 3);
-        if (t > 0.93) color.copy(craterColor);
-        else if (t > 0.78) color.copy(ash).lerp(rock, (0.93 - t) / 0.15);
+        if (t > 0.86) color.copy(craterColor);
+        else if (t > 0.68) color.copy(ash).lerp(rock, (0.86 - t) / 0.18 * 0.7);
         else if (t > 0.52) {
           color.copy(forest).lerp(rock, clamp((t - 0.52) / 0.26, 0, 1) * (0.35 + gullyPatch * 0.6));
         } else {
@@ -5449,8 +5735,9 @@ export class World {
       const chunk = this.chunks[chunkOfFraction(fraction)];
       // Delineators on both shoulders, alternating reflector color.
       for (const side of [-1, 1]) {
-        const x = sample.x + sample.nx * side * 7.05;
-        const z = sample.z + sample.nz * side * 7.05;
+        const lateral = side * (sample.corridorHalf + 0.95);
+        const x = sample.x + sample.nx * lateral;
+        const z = sample.z + sample.nz * lateral;
         const y = terrainHeight(x, z);
         chunk.propBatch.addBox(0.09, 0.82, 0.09, x, y + 0.41, z, insulatorColor, -sample.heading);
         chunk.propBatch.addBox(0.16, 0.11, 0.035,
@@ -5462,59 +5749,13 @@ export class World {
         previousTops = null;
         continue;
       }
-      if (gateSectorAt(fraction)) {
-        // Power poles and their wires cross every gate frame at crown
-        // height; outside the gate they return as roadside fabric.
-        this.recordSuppressed("powerPole", fraction, sample.x, sample.z);
+      {
+        // Japan utility poles and wires in japanWorld.ts own this
+        // identity; the old desktop pole line only duplicated them.
+        this.suppressIdentity("desktopPowerPole");
         previousTops = null;
         continue;
       }
-      const side = fraction > 0.72 && fraction < 0.9 ? -1 : 1;
-      const offset = side * 13.5;
-      const x = sample.x + sample.nx * offset;
-      const z = sample.z + sample.nz * offset;
-      const groundY = terrainHeight(x, z);
-      if (Math.abs(groundY - sample.y) > 18) {
-        previousTops = null;
-        continue;
-      }
-      const base = new THREE.Vector3(x, groundY - 0.4, z);
-      const top = new THREE.Vector3(x, groundY + 8.6, z);
-      chunk.propBatch.addCylinderBetween(base, top, 0.17, 0.11, poleColor, 9);
-      const tangent = new THREE.Vector3(Math.cos(sample.heading), 0, Math.sin(sample.heading));
-      const normal = new THREE.Vector3(sample.nx, 0, sample.nz);
-      for (const level of [7.55, 8.25]) {
-        const center = new THREE.Vector3(x, groundY + level, z);
-        const a = center.clone().addScaledVector(normal, -1.55);
-        const b = center.clone().addScaledVector(normal, 1.55);
-        chunk.propBatch.addCylinderBetween(a, b, 0.07, 0.07, crossColor, 7);
-        for (const end of [-1.35, -0.45, 0.45, 1.35]) {
-          const insulator = center.clone().addScaledVector(normal, end);
-          chunk.propBatch.addCylinderBetween(
-            insulator.clone().add(new THREE.Vector3(0, -0.05, 0)),
-            insulator.clone().add(new THREE.Vector3(0, 0.18, 0)),
-            0.045, 0.035, insulatorColor, 7);
-        }
-      }
-      const tops = [-1.35, -0.45, 0.45, 1.35].map((end) =>
-        new THREE.Vector3(x + sample.nx * end, groundY + 8.48, z + sample.nz * end));
-      if (previousTops && fraction - previousFraction < 0.025) {
-        for (let wire = 0; wire < tops.length; wire++) {
-          const a = previousTops[wire];
-          const b = tops[wire];
-          let prev = a.clone();
-          for (let step = 1; step <= 10; step++) {
-            const t = step / 10;
-            const point = a.clone().lerp(b, t);
-            point.y -= Math.sin(t * Math.PI) * 1.05;
-            wirePositions.push(prev.x, prev.y, prev.z, point.x, point.y, point.z);
-            prev = point;
-          }
-        }
-      }
-      previousTops = tops;
-      previousFraction = fraction;
-      void tangent;
     }
     const wireGeometry = new THREE.BufferGeometry();
     wireGeometry.setAttribute("position", new THREE.Float32BufferAttribute(wirePositions, 3));
@@ -5522,7 +5763,7 @@ export class World {
       color: 0x151a1d, transparent: true, opacity: 0.72
     }));
     wires.frustumCulled = false;
-    this.group.add(wires);
+    if (wirePositions.length > 0) this.group.add(wires);
 
     // Large grounded boulders and basalt blocks outside the corridor.
     const rng = mulberry(99173);
@@ -5544,6 +5785,11 @@ export class World {
         composeMatrix(x, y + scale * 0.18, z, rng() * Math.PI * 2, 1, 0.72 + rng() * 0.45),
         rockColor.clone().multiplyScalar(0.78 + rng() * 0.42)
       );
+      if (Math.abs(offset) < sample.corridorHalf + 4) {
+        this.propColliders.push({
+          kind: "circle", x, z, radius: scale * 0.8, tag: "boulder"
+        });
+      }
     }
   }
 
@@ -5562,15 +5808,19 @@ export class World {
     const farBackdropMaterial = backdropMaterial.clone();
     farBackdropMaterial.emissiveIntensity = 0.26;
     const volcano = new THREE.Mesh(this.volcanoGeo(470, 355, 7.3), backdropMaterial);
+    volcano.name = "snow-peak";
     volcano.position.set(-330, -8, -880);
     this.group.add(volcano);
     const sisterPeak = new THREE.Mesh(this.volcanoGeo(330, 245, 12.9), backdropMaterial);
+    sisterPeak.name = "snow-peak-b";
     sisterPeak.position.set(430, -10, -820);
     this.group.add(sisterPeak);
     const northRidge = new THREE.Mesh(this.ridgeGeo(2400, 265, 3.1), backdropMaterial);
+    northRidge.name = "north-ridge";
     northRidge.position.set(-60, 0, -760);
     this.group.add(northRidge);
     const northRidgeFar = new THREE.Mesh(this.ridgeGeo(2900, 340, 8.4), farBackdropMaterial);
+    northRidgeFar.name = "north-ridge-far";
     northRidgeFar.position.set(120, 6, -1050);
     this.group.add(northRidgeFar);
     // Distant islands on the sea horizon east and west.
@@ -5580,14 +5830,17 @@ export class World {
       emissive: 0x8fb0c2, emissiveIntensity: 0.30
     });
     const eastIsland = new THREE.Mesh(displacedBlob(1, 1, 21, 0.32, 0.3), islandMaterial);
+    eastIsland.name = "east-headland";
     eastIsland.scale.set(300, 104, 190);
     eastIsland.position.set(960, -14, -310);
     this.group.add(eastIsland);
     const westIsland = new THREE.Mesh(displacedBlob(1, 1, 33, 0.3, 0.3), islandMaterial);
+    westIsland.name = "west-headland";
     westIsland.scale.set(340, 88, 210);
     westIsland.position.set(-1000, -12, 285);
     this.group.add(westIsland);
     const southHeadland = new THREE.Mesh(displacedBlob(1, 1, 47, 0.34, 0.3), islandMaterial);
+    southHeadland.name = "south-headland";
     southHeadland.scale.set(280, 80, 170);
     southHeadland.position.set(-760, -12, 700);
     this.group.add(southHeadland);
@@ -5731,6 +5984,7 @@ export class World {
         vertexColors: true, transparent: true, opacity: 0.12, depthWrite: false, fog: false
       })
     );
+    clouds.name = "clouds";
     clouds.renderOrder = -5;
     clouds.frustumCulled = false;
     this.cloudGroup.add(clouds);
@@ -5894,13 +6148,28 @@ export class World {
     const sectorOf = (fraction: number): string => {
       const f = ((fraction % 1) + 1) % 1;
       if (f >= 0.955 || f < 0.022) return "spawn";
-      if (f < 0.135) return "harbor";
-      if (f >= 0.375 && f < 0.4805) return "coffee";
+      if (f < 0.135) return "village";
+      if (f >= 0.375 && f < 0.4805) return "cedarPass";
       return "hairpin";
     };
+    // Japan identity: authored tropical and harbor building families
+    // never place and never load. Japan procedural konbini, houses,
+    // farm warehouse and torii carry building identity instead.
+    // Reserves still push in building(), so trees keep clear of the
+    // Japan house plots.
+    const suppressedAuthoredKeys = new Set<Key>([
+      "palm", "palmB", "coffeeShrub",
+      "warehouse", "warehouseB", "village", "villageB", "villageC",
+      "coffee", "coffeeB", "coffeeC", "keeper", "keeperB",
+      "props", "propsB"
+    ]);
     const addRecord = (
       key: Key, tier: Tier, fraction: number, offset: number, placement: AuthoredPlacement
     ): void => {
+      if (suppressedAuthoredKeys.has(key)) {
+        this.suppressIdentity(`authored:${key}`);
+        return;
+      }
       records.push({ key, tier, sector: sectorOf(fraction), fraction, offset, placement });
     };
     // Canopy budget suppression. Branch vegetation plants the coffee
@@ -6115,8 +6384,11 @@ export class World {
           roll -= weight;
           if (roll <= 0) { key = candidate; break; }
         }
-        if (key === "palm" && fraction > 0.30 && fraction < 0.66) key = "broadleaf";
-        const speciesScale = key === "pine" ? 0.88 : key === "palm" ? 0.92 : 0.95;
+        if (key === "palm") {
+          key = "broadleaf";
+          this.suppressIdentity("authoredPalmRemapped");
+        }
+        const speciesScale = key === "pine" ? 0.88 : 0.95;
         const rawScale = (row.scaleMin + rng() * (row.scaleMax - row.scaleMin)) * speciesScale;
         const scale = row.tier === "hero"
           ? Math.min(1.32, Math.max(1.02, rawScale)) : rawScale;
@@ -6323,6 +6595,28 @@ export class World {
     // each wave only fills groups into cells that update() already
     // distance-gates with a resident-LOD fallback chain.
     this.authoredTotalRecords = records.length;
+    // Trunk colliders for authored hero and mid trees near the
+    // corridor, registered before GLBs land so placement and
+    // collision agree from the first frame.
+    {
+      const treeColliders: ColliderInput[] = [];
+      for (const record of records) {
+        if (record.tier !== "hero" && record.tier !== "mid") continue;
+        const sample = sampleAtFraction(record.fraction);
+        if (Math.abs(record.offset) > sample.corridorHalf + 8) continue;
+        const scale = typeof record.placement.scale === "number"
+          ? record.placement.scale : record.placement.scale?.x ?? 1;
+        treeColliders.push({
+          kind: "circle",
+          x: record.placement.position.x,
+          z: record.placement.position.z,
+          radius: 0.36 * scale,
+          tag: "authored-tree"
+        });
+      }
+      registerWorldColliders(treeColliders);
+      this.group.userData.authoredTreeColliders = treeColliders.length;
+    }
     this.authoredProgress = "records";
     this.group.userData.canopyBudgetSuppressed = this.canopyBudgetSuppressed;
     if (typeof document !== "undefined") {
@@ -6732,19 +7026,14 @@ export class World {
         await instantiateCell(cell, lod, sourceKey);
       }
     };
-    const treeA: Key[] = ["broadleaf", "pine", "palm"];
-    const treeB: Key[] = ["broadleafB", "pineB", "palmB"];
+    const treeA: Key[] = ["broadleaf", "pine"];
+    const treeB: Key[] = ["broadleafB", "pineB"];
     const groundA: Key[] = ["shrub", "grass", "groundcover"];
     const groundB: Key[] = ["shrubB", "grassB", "groundcoverB"];
-    const buildingPairs: Key[][] = [
-      ["warehouse", "warehouseB"],
-      ["village", "villageB", "villageC"],
-      ["coffee", "coffeeB", "coffeeC"],
-      ["keeper", "keeperB"]
-    ];
+    const buildingPairs: Key[][] = [];
     const buildings: Key[] = buildingPairs.map((pair) => pair[0]);
     const buildingVariants: Key[] = buildingPairs.flatMap((pair) => pair.slice(1));
-    const priorityVariants: Key[] = ["coffeeB", "coffeeC", "villageB", "villageC"];
+    const priorityVariants: Key[] = [];
 
     // Wave 1: everything the gate frames lead with, at LOD1/single.
     // Variant B cells placeholder on the A template of the same species.
@@ -6753,14 +7042,6 @@ export class World {
         key: pair[0], lod: "lod1",
         apply: applyTo(cellsFor(pair, ["building"]), "lod1", pair[0])
       })),
-      {
-        key: "props", lod: "single",
-        apply: applyTo(cellsFor(["props", "propsB"], ["ground"]), "single", "props")
-      },
-      {
-        key: "coffeeShrub", lod: "single",
-        apply: applyTo(cellsFor(["coffeeShrub"], ["ground"]), "single", "coffeeShrub")
-      },
       ...treeA.map((key, index): Job => ({
         key, lod: "lod1",
         apply: applyTo(cellsFor([key, treeB[index]], ["hero", "mid"]), "lod1", key)
@@ -6865,6 +7146,7 @@ export class World {
     for (const chunk of this.chunks) {
       if (!chunk.propBatch.empty) {
         const mesh = new THREE.Mesh(chunk.propBatch.build(), this.propMaterial);
+        mesh.name = `chunk-prop-${chunk.index}`;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         chunk.props.add(mesh);
@@ -6873,6 +7155,7 @@ export class World {
       }
       if (!chunk.atlasBatch.empty) {
         const mesh = new THREE.Mesh(chunk.atlasBatch.build(), this.atlasMaterial);
+        mesh.name = `chunk-atlas-${chunk.index}`;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         chunk.props.add(mesh);
@@ -6881,6 +7164,7 @@ export class World {
       }
       if (!chunk.facadeBatch.empty) {
         const mesh = new THREE.Mesh(chunk.facadeBatch.build(), this.facadeMaterial);
+        mesh.name = `chunk-facade-${chunk.index}`;
         mesh.castShadow = false;
         mesh.receiveShadow = true;
         chunk.props.add(mesh);
@@ -6889,6 +7173,7 @@ export class World {
       }
       if (!chunk.roofBatch.empty) {
         const mesh = new THREE.Mesh(chunk.roofBatch.build(), this.roofMaterial);
+        mesh.name = `chunk-roof-${chunk.index}`;
         mesh.castShadow = false;
         mesh.receiveShadow = true;
         chunk.props.add(mesh);
@@ -7163,22 +7448,26 @@ export class World {
     // under the islands instead of ending at the land fog wall.
     // FogExp2: density tuned so the draw horizon hazes out without a
     // linear fog wall. Sea shader keeps its own near/far gradient.
-    this.fog.density = clamp(0.62 / this.drawDistance, 0.00075, 0.0019);
+    this.fog.density = 0.00085;
     this.seaUniforms.uFogNear.value = this.drawDistance * 0.32;
     this.seaUniforms.uFogFar.value = clamp(this.drawDistance * 2.2, 1100, 2100);
   }
 
   setTimeOfDay(preset: "morning" | "golden" | "dusk"): void {
     this.timeOfDay = preset;
+    // FogExp2 presets: absolute densities, morning haze over the
+    // valley floor, golden thicker warm air, dusk blue mountain
+    // shadow. Sun stays the modelling light; intensities sit below
+    // the old tropical noon stack so cedar shade keeps depth.
     const table = {
-      morning: { sun: 0xffe9c4, intensity: 4.6, fog: 0x9fc0d4, density: 1.0 },
-      golden: { sun: 0xffb36b, intensity: 4.2, fog: 0xc7a98a, density: 1.12 },
-      dusk: { sun: 0xff8a5c, intensity: 2.7, fog: 0x5d6f8f, density: 1.35 }
+      morning: { sun: 0xffe9c4, intensity: 3.6, fog: 0xa8c4d8, density: 0.00085 },
+      golden: { sun: 0xffb36b, intensity: 3.2, fog: 0xcbb59a, density: 0.00105 },
+      dusk: { sun: 0xff8a5c, intensity: 2.1, fog: 0x647691, density: 0.00135 }
     }[preset];
     this.sun.color.set(table.sun);
     this.sun.intensity = table.intensity;
     this.fog.color.set(table.fog);
-    this.fog.density = clamp(0.62 / this.drawDistance, 0.00075, 0.0019) * table.density;
+    this.fog.density = table.density;
     if (typeof document !== "undefined") document.body.dataset.arcaTimeOfDay = preset;
   }
 
@@ -7190,8 +7479,11 @@ export class World {
       const camPos = camera ? camera.position : focus;
       this.branchVegetation.update(elapsed, camPos);
     }
-    if (this.roadRelief) this.roadRelief.update(1 / 60);
+    if (this.roadRelief) this.roadRelief.update(1 / 60, focus);
     if (this.japanWorld) this.japanWorld.update(elapsed, camera ? camera.position : focus);
+    if (this.gateTerrainUpdate) this.gateTerrainUpdate(focus);
+    if (this.brutalRoadsideUpdate) this.brutalRoadsideUpdate(focus);
+    if (this.brutalVegetationUpdate) this.brutalVegetationUpdate(focus);
     // Authored LOD cells: hero LOD0 only inside the near ring, mid
     // trees cap at LOD1, backdrop rows are impostors, buildings hold
     // LOD1 to the draw horizon, ground layer radii shrink on Low.
@@ -7212,7 +7504,7 @@ export class World {
         // and the brutal grass field carry the same tread read past
         // these ranges, authored ground instances were the triangle
         // sink dragging whole 87 m bins into the frame.
-        const coffeeScale = sector === "coffee" ? 0.78 : 1;
+        const coffeeScale = sector === "cedarPass" ? 0.78 : 1;
         return (kind.startsWith("grass") ? 22 : kind.startsWith("groundcover") ? 30
           : kind.startsWith("shrub") || kind === "coffeeShrub" ? 34 : 200)
           * groundFactor * coffeeScale;
@@ -7349,9 +7641,17 @@ export class World {
     const sliceDz = hairpinSample.z - focus.z;
     const sliceRange = this.drawDistance + 90;
     this.sliceGroup.visible = sliceDx * sliceDx + sliceDz * sliceDz < sliceRange * sliceRange;
-    // Lighthouse beam sweep and lamp pulse.
-    this.lighthouseBeam.rotation.y = elapsed * 0.32;
-    this.lighthouseLamp.emissiveIntensity = 2.15 + Math.sin(elapsed * 1.7) * 0.5;
+    if (this.sliceGroup.visible) {
+      for (const mesh of this.sliceMeshes) {
+        const sphere = mesh instanceof THREE.InstancedMesh
+          ? mesh.boundingSphere : mesh.geometry.boundingSphere;
+        if (!sphere) continue;
+        const dist = Math.hypot(focus.x - sphere.center.x,
+          focus.z - sphere.center.z) - sphere.radius;
+        mesh.visible = dist < 440;
+      }
+    }
+    // Lighthouse identity is suppressed; beam group stays empty.
     // Harbor life: bobbing boats and the crane load swaying on its cables.
     for (const boat of this.boats) {
       boat.group.position.y = boat.baseY + Math.sin(elapsed * 0.7 + boat.phase) * 0.14;

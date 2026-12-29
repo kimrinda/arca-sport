@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild far crown impostor tiles for the desktop-v3 vegetation pack.
+"""Rebuild far crown impostor tiles for the jp-v1 vegetation pack.
 
 The previous impostors scattered photographic leaves on gaussian
 lobes, which produced a circular lollipop crown with detached
@@ -8,7 +8,7 @@ silhouette is the whole tree, so it read as a blob on a stick.
 
 This tool repaints only the four impostor tiles, from leaf sprites
 extracted out of the same verified CC0 alpha atlases the pack was
-built from, recorded in public/assets/desktop-v3/vegetation/
+built from, recorded in public/assets/jp-v1/vegetation/
 manifest.json (Poly Haven island_tree_02, fir_tree_01, ambientCG
 Leaf001), read from the local source archive the leaf generator
 uses. Provenance is unchanged and no new source enters the pack. The spray tiles in the
@@ -44,7 +44,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-OUT = os.path.join(ROOT, "public", "assets", "desktop-v3", "vegetation")
+OUT = os.path.join(ROOT, "public", "assets", "jp-v1", "vegetation")
 rng = random.Random(20261228)
 
 

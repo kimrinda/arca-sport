@@ -1,0 +1,266 @@
+{
+ "generated": "2026-12-29",
+ "purpose": "Japan valley texture pack loaded by src/render/textures.ts. Raw CC0 sources and per file provenance are recorded in docs/desktop-sources.json and docs/LICENSES.md. Composites in final/ are derived by tools/generate_desktop_textures.py.",
+ "licenceSummary": "Every photographic source is CC0 1.0 Universal from Poly Haven or ambientCG, verified per asset. Composites are original derivations for Arca Sport.",
+ "assets": [
+  {
+   "role": "roadAsphaltColor",
+   "file": "asphalt-color.ktx2",
+   "srgb": true,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "roadAsphaltNormal",
+   "file": "asphalt-normal.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "roadAsphaltRough",
+   "file": "asphalt-rough.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "asphaltDetailColor",
+   "file": "asphalt-color.ktx2",
+   "srgb": true,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "asphaltDetailNormal",
+   "file": "asphalt-normal.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "asphaltDetailRough",
+   "file": "asphalt-rough.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "roadConcreteColor",
+   "file": "concrete-color.ktx2",
+   "srgb": true,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "roadConcreteNormal",
+   "file": "concrete-normal.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "roadConcreteRough",
+   "file": "asphalt-rough.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "roadGravelColor",
+   "file": "scree-color.ktx2",
+   "srgb": true,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "roadGravelNormal",
+   "file": "gravel-normal.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "roadGravelRough",
+   "file": "rock-rough.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "roadDirtColor",
+   "file": "dirt-color.ktx2",
+   "srgb": true,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "roadDirtNormal",
+   "file": "dirt-normal.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "roadDirtRough",
+   "file": "rock-rough.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "groundColor",
+   "file": "grassdirt-color.ktx2",
+   "srgb": true,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "groundNormal",
+   "file": "shoulder-normal.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "groundRough",
+   "file": "rock-rough.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "rockColor",
+   "file": "rock-color.ktx2",
+   "srgb": true,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "rockNormal",
+   "file": "rock-normal.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "rockRough",
+   "file": "rock-rough.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "cliffColor",
+   "file": "cliff-color.ktx2",
+   "srgb": true,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "cliffNormal",
+   "file": "cliff-normal.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "cliffRough",
+   "file": "rock-rough.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "basaltColor",
+   "file": "rock-color.ktx2",
+   "srgb": true,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "basaltNormal",
+   "file": "rock-normal.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "basaltRough",
+   "file": "rock-rough.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "barkColor",
+   "file": "bark-color.ktx2",
+   "srgb": true,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "barkNormal",
+   "file": "bark-normal.webp",
+   "srgb": false,
+   "repeat": true,
+   "pack": "jp-v1/nature"
+  },
+  {
+   "role": "canopyAlpha",
+   "file": "final/canopy-alpha.ktx2",
+   "srgb": true,
+   "repeat": false,
+   "pack": "jp-v1"
+  },
+  {
+   "role": "pineAlpha",
+   "file": "final/pine-alpha.ktx2",
+   "srgb": true,
+   "repeat": false,
+   "pack": "jp-v1"
+  },
+  {
+   "role": "shrubAlpha",
+   "file": "final/shrub-alpha.ktx2",
+   "srgb": true,
+   "repeat": false,
+   "pack": "jp-v1"
+  },
+  {
+   "role": "grassAlpha",
+   "file": "final/grass-alpha.ktx2",
+   "srgb": true,
+   "repeat": false,
+   "pack": "jp-v1"
+  },
+  {
+   "role": "roofColor",
+   "file": "final/roof-color.webp",
+   "srgb": true,
+   "repeat": true,
+   "pack": "jp-v1"
+  },
+  {
+   "role": "atlasColor",
+   "file": "final/atlas-color.webp",
+   "srgb": true,
+   "repeat": false,
+   "pack": "jp-v1"
+  },
+  {
+   "role": "tirewallColor",
+   "file": "final/tirewall-color.webp",
+   "srgb": true,
+   "repeat": true,
+   "pack": "jp-v1"
+  },
+  {
+   "role": "skyHdri",
+   "file": "cabin/sky-coastal-afternoon-1k.hdr",
+   "srgb": false,
+   "repeat": false,
+   "pack": "jp-v1"
+  }
+ ]
+}

@@ -12,13 +12,17 @@ import {
   windSwayChunk,
   WIND_GUST_GLSL
 } from "./windField.js";
+import {
+  compressedTexturePlaceholder,
+  loadCompressedTextureInto
+} from "./textures.js";
 
 // Branch geometry vegetation, class change system 1.
 //
 // Real branch skeleton geometry per species (broadleaf, pine, palm,
 // coffee shrub) with photographic leaf cluster cards from the CC0
-// desktop-v3 pack (tools/generate_leaf_textures.py, provenance in
-// public/assets/desktop-v3/vegetation/manifest.json). This replaces the
+// jp-v1 vegetation pack (tools/generate_leaf_textures.py, provenance in
+// public/assets/jp-v1/vegetation/manifest.json). This replaces the
 // bright flat far canopy read: crowns are layered shells of alpha
 // cluster cards over visible twig geometry, with sky holes between
 // lobes, dark interiors, per instance colour variation, sun direction
@@ -68,7 +72,7 @@ export interface BranchPlacement {
 }
 
 export interface BranchVegetationTextures {
-  /** 2048 leaf cluster atlas, desktop-v3/vegetation/leaf-cluster-atlas.webp. */
+  /** 2048 leaf cluster atlas, jp-v1/vegetation/leaf-cluster-atlas.webp. */
   atlas?: THREE.Texture;
   barkBroadleaf?: THREE.Texture;
   barkBroadleafNormal?: THREE.Texture;
@@ -94,8 +98,8 @@ export interface BranchVegetationOptions {
   density?: number;
   seed?: number;
   textures?: BranchVegetationTextures;
-  /** Base URL for the desktop-v3 vegetation pack when textures are not
-   * preloaded. Default "assets/desktop-v3/vegetation/". */
+  /** Base URL for the jp-v1 vegetation pack when textures are not
+   * preloaded. Default "assets/jp-v1/vegetation/". */
   textureBaseUrl?: string;
   /** Shared wind clock uniform, same pattern as brutalVegetation.
    * Adopted as the field clock when windField is absent. */
@@ -1304,11 +1308,9 @@ const SCATTER_SPECS: ScatterSpec[] = [
     scale: [0.85, 1.30], salt: 23
   },
   {
-    species: "palm", target: 44,
-    // Palm is a coast species here; the authored rows already swap
-    // palm to broadleaf in the coffee highland, so branch palm
-    // stays in the garage corridor and stops paying species chunk
-    // draws in coffee.
+    // Japan identity: no palm scatter. Village crowns are broadleaf
+    // and maple toned through the shared leaf atlas.
+    species: "broadleaf", target: 44,
     sectorWeights: { coffee: 0, garage: 1 },
     sideWeights: { coffee: [0.45, 0.55], garage: [0.58, 0.42] },
     bands: {
@@ -1318,14 +1320,16 @@ const SCATTER_SPECS: ScatterSpec[] = [
     scale: [0.80, 1.18], salt: 37
   },
   {
-    species: "coffee", target: 380,
+    // Japan identity: no coffee rows. The terrace tread layer is
+    // young cedar and cypress saplings at shrub height.
+    species: "pine", target: 70,
     sectorWeights: { coffee: 0.94, garage: 0.06 },
     sideWeights: { coffee: [0.06, 0.94], garage: [0.7, 0.3] },
     bands: {
       coffee: [[12.5, 20, 3], [20, 30, 2.6], [30, 38, 1.4]],
       garage: [[13, 24, 1]]
     },
-    scale: [0.85, 1.30], salt: 41
+    scale: [0.34, 0.52], salt: 41
   }
 ];
 
@@ -1357,8 +1361,8 @@ export function createBranchVegetation(
   const windUniform = windField.uniforms.uWindTime;
   const windStrength = options.windStrength ?? 1;
   const chunkSize = options.chunkSize ?? 56;
-  const nearDist = options.lodDistances?.near ?? 44;
-  const midDist = options.lodDistances?.mid ?? 132;
+  const nearDist = options.lodDistances?.near ?? 36;
+  const midDist = options.lodDistances?.mid ?? 112;
   const castShadow = options.castShadow ?? true;
   const anisotropy = options.anisotropy ?? 8;
   const sampleAt = options.sampleAt ??
@@ -1375,12 +1379,20 @@ export function createBranchVegetation(
   // --- textures ---------------------------------------------------------
   const ownedTextures: THREE.Texture[] = [];
   const loader = typeof document !== "undefined" ? new THREE.TextureLoader() : null;
-  const baseUrl = options.textureBaseUrl ?? "assets/desktop-v3/vegetation/";
+  const baseUrl = options.textureBaseUrl ?? "assets/jp-v1/vegetation/";
   const loadTex = (
     provided: THREE.Texture | undefined, file: string, srgb: boolean
   ): THREE.Texture | undefined => {
     if (provided) return provided;
     if (!loader) return undefined;
+    if (file.endsWith(".ktx2")) {
+      const tex = compressedTexturePlaceholder(srgb, !file.includes("atlas"), anisotropy);
+      void loadCompressedTextureInto(tex, baseUrl + file, {
+        srgb, repeat: !file.includes("atlas"), anisotropy
+      });
+      ownedTextures.push(tex);
+      return tex;
+    }
     const tex = loader.load(baseUrl + file);
     tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.anisotropy = anisotropy;
@@ -1389,7 +1401,7 @@ export function createBranchVegetation(
     return tex;
   };
   const tex = options.textures ?? {};
-  const atlas = loadTex(tex.atlas, "leaf-cluster-atlas.webp", true);
+  const atlas = loadTex(tex.atlas, "leaf-cluster-atlas.ktx2", true);
   if (atlas) {
     atlas.wrapS = atlas.wrapT = THREE.ClampToEdgeWrapping;
     atlas.generateMipmaps = true;
@@ -1397,19 +1409,19 @@ export function createBranchVegetation(
   }
   const barkMaps: Record<BranchSpecies, { map?: THREE.Texture; normal?: THREE.Texture }> = {
     broadleaf: {
-      map: loadTex(tex.barkBroadleaf, "../../desktop-v4/nature/bark-color.webp", true),
-      normal: loadTex(tex.barkBroadleafNormal, "../../desktop-v4/nature/bark-normal.webp", false)
+      map: loadTex(tex.barkBroadleaf, "../nature/bark-color.ktx2", true),
+      normal: loadTex(tex.barkBroadleafNormal, "../nature/bark-normal.webp", false)
     },
     pine: {
-      map: loadTex(tex.barkPine, "bark-pine-color.webp", true),
+      map: loadTex(tex.barkPine, "bark-pine-color.ktx2", true),
       normal: loadTex(tex.barkPineNormal, "bark-pine-normal.webp", false)
     },
     palm: {
-      map: loadTex(tex.barkPalm, "bark-palm-color.webp", true),
-      normal: loadTex(tex.barkPalmNormal, "bark-palm-normal.webp", false)
+      map: loadTex(tex.barkBroadleaf, "../nature/bark-color.ktx2", true),
+      normal: loadTex(tex.barkBroadleafNormal, "../nature/bark-normal.webp", false)
     },
     coffee: {
-      map: loadTex(tex.barkBroadleaf, "../../desktop-v4/nature/bark-color.webp", true),
+      map: loadTex(tex.barkBroadleaf, "../nature/bark-color.ktx2", true),
       normal: undefined
     }
   };
@@ -1569,7 +1581,12 @@ export function createBranchVegetation(
     cards: number;
   }
   const variantGeos = new Map<string, VariantGeo>();
-  const speciesList = Object.keys(BUILDERS) as BranchSpecies[];
+  // Only build geometry for species actually placed. Palm and
+  // coffee variants cost build time and shader programs for zero
+  // instances in the Japan world.
+  const placedSpecies = new Set(placements.map((pl) => pl.species));
+  const speciesList = (Object.keys(BUILDERS) as BranchSpecies[])
+    .filter((species) => placedSpecies.has(species));
   for (const species of speciesList) {
     for (const lod of lods) {
       for (let variant = 0; variant < 3; variant++) {
@@ -1594,7 +1611,7 @@ export function createBranchVegetation(
   }
   const buckets = new Map<string, ChunkBucket>();
   const bySpecies = {} as Record<BranchSpecies, BranchSpeciesStats>;
-  for (const species of speciesList) {
+  for (const species of Object.keys(BUILDERS) as BranchSpecies[]) {
     bySpecies[species] = {
       instances: 0, trianglesNear: 0, trianglesMid: 0, trianglesFar: 0,
       cardsPerNearInstance: 0
@@ -1728,7 +1745,8 @@ export function createBranchVegetation(
   };
 
   // --- LOD switching with hysteresis ------------------------------------
-  const chunkLod = new Map<string, BranchLod>();
+  const chunkLod = new Map<string, BranchLod | "hidden">();
+  const farHideDist = 430;
   const updateLod = (cameraPosition: THREE.Vector3): void => {
     let tris = 0;
     let draws = 0;
@@ -1745,8 +1763,9 @@ export function createBranchVegetation(
         - chunkSize / 2, 0);
       const dist = Math.hypot(dx, dz);
       const current = chunkLod.get(chunk) ?? "near";
-      let next: BranchLod;
-      if (current === "near") {
+      let next: BranchLod | "hidden";
+      if (dist > farHideDist) next = "hidden";
+      else if (current === "near") {
         next = dist > midDist * 1.08 ? "far" : dist > nearDist * 1.10 ? "mid" : "near";
       } else if (current === "mid") {
         next = dist < nearDist * 0.92 ? "near" : dist > midDist * 1.08 ? "far" : "mid";
@@ -1759,8 +1778,10 @@ export function createBranchVegetation(
           for (const mesh of bucket.meshes[lod]) mesh.visible = lod === next;
         }
       }
-      tris += bucket.triangles[next];
-      draws += bucket.meshes[next].length;
+      if (next !== "hidden") {
+        tris += bucket.triangles[next];
+        draws += bucket.meshes[next].length;
+      }
     }
     stats.trianglesAtCamera = tris;
     stats.drawsAtCamera = draws;

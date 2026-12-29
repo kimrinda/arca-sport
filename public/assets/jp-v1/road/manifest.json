@@ -1,0 +1,32 @@
+{
+ "generated": "2026-12-26",
+ "purpose": "Road relief decal and worn marking artwork. Surface photographs moved to public/assets/jp-v1/nature in 0.10.0.",
+ "licenceSummary": "CC0 1.0 Universal photographic bases, original derivations. No attribution required. Coordinator should add these rows to docs/LICENSES.md at integration time.",
+ "totalBytes": 2686578,
+ "assets": [
+  {
+   "file": "decal-atlas.ktx2",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 102256,
+   "sha256": "c3ae3f864a40aa2425d08cee0cdbd9574b509a756de03c9fd6fa0b819075978e",
+   "provenance": "Original painted artwork by tools/generate_road_textures.py: crack network, repair patch, tar seam and tire marks in a 2x2 atlas. No external source.",
+   "srgb": true,
+   "cells": [
+    "crack",
+    "patch",
+    "tarSeam",
+    "tireMark"
+   ]
+  },
+  {
+   "file": "marking-worn.ktx2",
+   "width": 256,
+   "height": 1024,
+   "bytes": 63128,
+   "sha256": "960abc9ef4141793932332851b2751fcdd88c59f8482285248ea3f5ad56ffe43",
+   "provenance": "Original worn road paint strip painted by tools/generate_road_textures.py. No external source, no brand or reference marking copied.",
+   "srgb": true
+  }
+ ]
+}

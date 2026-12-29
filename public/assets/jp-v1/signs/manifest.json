@@ -1,0 +1,20 @@
+{
+ "generator": "tools/generate_slice_textures.py",
+ "license": "Original procedural artwork for Arca Sport",
+ "note": "Version 0.4.0 ships only the sign atlas from the 0.3.0 slice pack. The other generated slice textures were retired because the desktop photographic pack overrides every one of those roles at runtime, so they were never downloaded. Canvas fallbacks remain if the desktop pack fails to load. Regenerating with tools/generate_slice_textures.py recreates the full set. Sign atlas re-encoded to KTX2 ETC1S quality 160 by tools/encode_ktx2.mjs; same pixels and provenance.",
+ "totalBytes": 230314,
+ "totalMegapixels": 2.097,
+ "files": [
+  {
+   "name": "sign-atlas.ktx2",
+   "width": 2048,
+   "height": 1024,
+   "bytes": 230314,
+   "sha256": "279a4ce30a2d695793858611eddd36f587b756fa752082cb30b692f96d4ee204",
+   "usage": "Original road sign atlas, place, lighthouse, hairpin, chevrons, kilometer boards",
+   "tileable": false,
+   "alpha": false,
+   "format": "KTX2 ETC1S quality 160, mip chain in file"
+  }
+ ]
+}

@@ -44,10 +44,11 @@ import {
   TireEffectsSystem, createWheelSamples, fillWheelSamples, SURFACE_GRAMMAR
 } from "./render/tireEffects.js";
 import { setAuthoredStartupRenderer } from "./render/authoredAssets.js";
+import { setTextureStartupRenderer } from "./render/textures.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 import { LoadingGate } from "./loadingState.js";
 
-const VERSION = "0.16.1";
+const VERSION = "0.17.0";
 const params = new URLSearchParams(window.location.search);
 const driveIntent = (window as unknown as {
   __arcaIntent?: { car: string; color: number; mode: string; sector: number; quality: string };
@@ -198,6 +199,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
 setAuthoredStartupRenderer(renderer);
+setTextureStartupRenderer(renderer);
 startupScheduler.setBudgetMs(10);
 
 const scene = new THREE.Scene();
@@ -234,9 +236,12 @@ window.addEventListener("arca-sky-hdri", (event) => {
   pmrem.dispose();
 });
 
-// Staggered reflection probe: one cube face per frame, a fresh cycle only
-// when the car has moved 35 m or five seconds pass. Ultra renders 512 px
-// faces, High 256 px. The car is hidden during capture so paint and glass
+// Staggered reflection probe, Ultra only (reflectionTier 2):
+// one 192 px cube face every second frame, a fresh cycle only
+// after 180 m or 20 s, and never while smoke, speed or frame
+// time say the frame is already spent. High and below keep
+// the pre-baked 1K HDRI PMREM environment with no scene
+// re-render at all. The car is hidden during capture so paint and glass
 // reflect the circuit instead of themselves. Rendering all six faces in
 // one frame stalls software rendering and spikes real GPUs, so never do it.
 const reflectionTarget = new THREE.WebGLCubeRenderTarget(256, {
@@ -298,7 +303,7 @@ function updateReflectionProbe(nowSeconds: number): void {
   // Never spend a scene render on the probe while frames are already
   // long: that was part of the drive away hang spiral.
   if (renderMs > 14 || lastFrameMs > 17.4 || governor.scale < 1) return;
-  if (effects.smokeActive > 80) return;
+  if (tireFx.stats.smokeParticles > 80) return;
   if (Math.hypot(renderCar.forwardSpeed, renderCar.sideSpeed) > 20) return;
   // One cube face every second frame. A full scene render per
   // frame for six frames, repeating every 16 m, was a second
@@ -309,9 +314,9 @@ function updateReflectionProbe(nowSeconds: number): void {
   if (tier < 2 || desktopSettings.reflections === "off" || params.get("refl") === "0") return;
   if (reflectionFace >= 6) {
     const moved = Math.hypot(renderCar.x - reflectionCenter.x, renderCar.z - reflectionCenter.z);
-    // 16 m or 2.8 s: at the old 35 m and 5 s the paint reflection
-    // lagged a whole sector behind in a drift. Still one face per
-    // frame, so the refresh cost per frame is unchanged.
+    // 180 m or 20 s between cycles: paint reflection is a
+    // refinement on top of the HDRI environment, not a
+    // per-sector cost hiding inside the drift frame.
     if (moved < 180 && nowSeconds - reflectionCycleStart < 20) return;
     reflectionFace = 0;
   }
@@ -356,9 +361,12 @@ function updateReflectionProbe(nowSeconds: number): void {
 }
 
 function composerSamples(name: QualityName): number {
-  // High at 2x MSAA plus SMAA below: 4x MSAA on a half float composer
-  // target at 1920 wide was a large fixed GPU cost before any scene
-  // work, and the frame still read heavy on desktop. Ultra keeps 4x.
+  // One antialiasing path per tier, never MSAA plus SMAA
+  // stacked: Medium 0 samples plus SMAA, High 2x MSAA (which
+  // also feeds alpha to coverage on authored foliage) with
+  // no SMAA, Ultra 4x MSAA with no SMAA. 4x MSAA on a half
+  // float composer target at 1920 wide was a large fixed GPU
+  // cost before any scene work on the default tier.
   return name === "ultra" ? 4 : name === "high" ? 2 : 0;
 }
 let composerSampleCount = composerSamples(quality);
@@ -370,23 +378,28 @@ const composer = new EffectComposer(renderer, renderTarget);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(Math.max(1, window.innerWidth >> 1), Math.max(1, window.innerHeight >> 1)), 0.18, 0.35, 1.15);
 composer.addPass(bloomPass);
+// Single tap grade: saturation, contrast, cool shadow lift,
+// warm highlight and vignette in one fullscreen pass. No
+// chromatic aberration, sharpen taps or animated grain; each
+// of those paid extra texture reads per pixel for a look the
+// daylight grade does not need.
 const gradePass = new ShaderPass({
   uniforms: {
     tDiffuse: { value: null },
-    uTime: { value: 0 },
-    uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
     uStrength: { value: 1 }
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uResolution; uniform float uStrength;
+    uniform sampler2D tDiffuse; uniform float uStrength;
     varying vec2 vUv;
-      vec3 color = texture2D(tDiffuse, uv).rgb;
+    void main(){
+      vec3 color = texture2D(tDiffuse, vUv).rgb;
       float luma = dot(color, vec3(0.2126,0.7152,0.0722));
       color = mix(vec3(luma), color, mix(1.0, 1.07, uStrength));
       color = (color - 0.5) * mix(1.0, 1.07, uStrength) + 0.5;
       color += vec3(0.010,0.013,0.016) * (1.0 - smoothstep(0.0,0.5,luma)) * uStrength;
       color += vec3(0.016,0.006,-0.010) * smoothstep(0.45,1.0,luma) * uStrength;
+      float dist = length(vUv - 0.5);
       float vignette = smoothstep(0.92,0.38,dist);
       color *= mix(0.92,1.0,vignette);
       gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
@@ -425,9 +438,10 @@ function configurePost(): void {
   bloomPass.radius = 0.35;
   gradePass.enabled = tier >= 1;
   gradePass.uniforms.uStrength.value = tier >= 3 ? 0.95 : tier === 2 ? 0.85 : 0.5;
-  // SMAA where the composer target has 2 samples (Medium and High).
-  // Ultra runs 4x MSAA plus alpha to coverage on authored foliage, so
-  // stacking SMAA there only softens the car and road markings.
+  // SMAA only on Medium, the one tier whose composer target
+  // has 0 samples. High and Ultra resolve through MSAA, so
+  // stacking SMAA there only softens the car and markings
+  // while paying a second full screen pass.
   smaaPass.enabled = tier === 1;
   document.body.classList.toggle("post-low", tier === 0);
 }
@@ -478,6 +492,28 @@ loadingRetryButton.addEventListener("click", () => {
 // variant refinement and keeps streaming behind the driving budget;
 // waiting on it, or on an authored model only one car has, was the
 // static full bar with a Circuit ready label and no way in.
+// Startup timeline in one dataset object for capture proof:
+// world build, critical textures, ready gate, first frame
+// and transferred bytes at each mark. Individual dataset
+// fields stay for existing tooling; this is the split a
+// cold startup claim has to quote.
+function publishStartupTimeline(stage: string): void {
+  const data = document.body.dataset;
+  data.arcaStartupTimeline = JSON.stringify({
+    stage,
+    worldMs: Number(data.arcaWorldMs ?? 0),
+    texturesReadyMs: Number(data.arcaTexturesReadyMs ?? 0),
+    readyMs: Number(data.arcaReadyMs ?? 0),
+    firstFrameMs: Number(data.arcaFirstFrameMs ?? 0),
+    transferBytesAtLift: Number(data.arcaTransferBytesAtLift ?? 0),
+    transferBytesAtAuthoredFinal:
+      Number(data.arcaTransferBytesAtAuthoredFinal ?? 0),
+    transferBytesNow: transferBytesSoFar(),
+    authoredFinal: data.arcaAuthoredFinal === "1",
+    streamPending: data.arcaLoadingStreamPending === "1",
+    quality
+  });
+}
 function refreshLoading(): void {
   if (loadingDone) return;
   const state = loadingGate.update({
@@ -511,6 +547,7 @@ function refreshLoading(): void {
     String(transferBytesSoFar());
   document.body.dataset.arcaReadyMs =
     String(Math.round(performance.now() - loadingStartedAt));
+  publishStartupTimeline("ready");
   if (driveIntent && !params.get("view")) {
     loadingReadyButton.disabled = false;
     loadingReadyButton.classList.remove("hidden");
@@ -548,6 +585,7 @@ const authoredFinalTimer = window.setInterval(() => {
   if (document.body.dataset.arcaAuthoredFinal === "1") {
     document.body.dataset.arcaTransferBytesAtAuthoredFinal =
       String(transferBytesSoFar());
+    publishStartupTimeline("authored-final");
     window.clearInterval(authoredFinalTimer);
   }
 }, 500);
@@ -566,19 +604,19 @@ scene.add(carView.group, carView.blobShadow, ghostView.group, ghostView.blobShad
 const effects = new Effects();
 scene.add(effects.group);
 const tireFx = new TireEffectsSystem(scene, quality);
+const tireHeightAt = (x: number, z: number): number =>
+  queryTrack(x, z, car.stationIndex).height;
 let exhaustFx = new ExhaustFxSystem(carView.group, {
-  tips: selectedSpec.exhaustNodes.map((node) => ({ y: node.position[1], z: node.position[2] })),
+  tips: selectedSpec.exhaustNodes.map((node) => ({ x: node.position[0], y: node.position[1], z: node.position[2] })),
   tune: selectedSpec.exhaustFlame
 });
-exhaustFx.group.position.x = selectedSpec.exhaustNodes[0].position[0];
 function rebuildExhaustFx(): void {
   exhaustFx.dispose();
   exhaustFx = new ExhaustFxSystem(carView.group, {
-    tips: selectedSpec.exhaustNodes.map((node) => ({ y: node.position[1], z: node.position[2] })),
+    tips: selectedSpec.exhaustNodes.map((node) => ({ x: node.position[0], y: node.position[1], z: node.position[2] })),
     tune: selectedSpec.exhaustFlame
   });
-  exhaustFx.group.position.x = selectedSpec.exhaustNodes[0].position[0];
-}
+  }
 const wheelSamples = createWheelSamples();
 let splatterTimer = 0;
 const paintBase = new Map<string, { color: THREE.Color; roughness: number }>();
@@ -713,7 +751,6 @@ function resize(): void {
   renderer.setSize(width, height, false);
   composer.setPixelRatio(scale);
   composer.setSize(width, height);
-  gradePass.uniforms.uResolution.value.set(canvas.width, canvas.height);
 }
 window.addEventListener("resize", resize);
 window.addEventListener("orientationchange", () => window.setTimeout(resize, 80));
@@ -1136,13 +1173,44 @@ function percentile(values: number[], p: number): number {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
 }
+let perfDatasetTimer = 0;
 function updatePerf(): void {
+  // Machine readable perf budget for capture tooling, updated
+  // four times a second whether or not the overlay is shown:
+  // draw and triangle totals include shadow, reflection and
+  // post passes, so they read against the 140 draw and 650k
+  // triangle budgets as a whole frame submission count.
+  const nowMs = performance.now();
+  if (nowMs - perfDatasetTimer > 250) {
+    perfDatasetTimer = nowMs;
+    const info = renderer.info.render;
+    const data = document.body.dataset;
+    data.arcaSubmitMs = renderMs.toFixed(2);
+    data.arcaSimMs = simMs.toFixed(2);
+    data.arcaFrameP50Ms = percentile(frameTimes, 0.5).toFixed(1);
+    data.arcaFrameP95Ms = percentile(frameTimes, 0.95).toFixed(1);
+    data.arcaComposerSamples = String(composerSampleCount);
+    data.arcaPostTier = String(postEnabled ? QUALITY_PROFILES[quality].postTier : 0);
+    data.arcaShadowMap = String(QUALITY_PROFILES[quality].shadowMap);
+    data.arcaFrameCap = String(desktopSettings.frameCap);
+    data.arcaPerfBudget = JSON.stringify({
+      drawCalls: info.calls, drawBudget: 140,
+      triangles: info.triangles, triangleBudget: 650000,
+      submitMs: Math.round(renderMs * 100) / 100, submitBudgetMs: 8,
+      quality, renderWidth: canvas.width, renderHeight: canvas.height,
+      governor: governor.scale, frameCap: desktopSettings.frameCap,
+      composerSamples: composerSampleCount,
+      postTier: postEnabled ? QUALITY_PROFILES[quality].postTier : 0,
+      shadowMap: QUALITY_PROFILES[quality].shadowMap,
+      reflectionTier: QUALITY_PROFILES[quality].reflectionTier
+    });
+  }
   if (!overlay) return;
   const info = renderer.info.render;
   const fps = 1000 / Math.max(1, percentile(frameTimes, 0.5));
   perfPanel.textContent =
     `${quality.toUpperCase()} · ${fps.toFixed(0)} FPS · p50 ${percentile(frameTimes, 0.5).toFixed(1)} ms · p95 ${percentile(frameTimes, 0.95).toFixed(1)} · p99 ${percentile(frameTimes, 0.99).toFixed(1)}\n` +
-    `sim ${simMs.toFixed(2)} ms · submit ${renderMs.toFixed(2)} ms · draw ${info.calls} · tri ${Math.round(info.triangles / 1000)}k · render ${canvas.width}x${canvas.height} · governor ${governor.scale.toFixed(2)} · cap ${desktopSettings.frameCap || "off"} · post ${postEnabled ? QUALITY_PROFILES[quality].postTier : 0} · shadow ${QUALITY_PROFILES[quality].shadowMap} · smoke ${effects.smokeActive} · spray ${tireFx.stats.sprayParticles}\n` +
+    `sim ${simMs.toFixed(2)} ms · submit ${renderMs.toFixed(2)} ms · draw ${info.calls} · tri ${Math.round(info.triangles / 1000)}k · render ${canvas.width}x${canvas.height} · governor ${governor.scale.toFixed(2)} · cap ${desktopSettings.frameCap || "off"} · post ${postEnabled ? QUALITY_PROFILES[quality].postTier : 0} · shadow ${QUALITY_PROFILES[quality].shadowMap} · smoke ${tireFx.stats.smokeParticles} · spray ${tireFx.stats.sprayParticles}\n` +
     `gate suppressed ${document.body.dataset.arcaGateSuppressed ?? "?"} · authored ${document.body.dataset.arcaAuthoredAssets ?? "?"}/${document.body.dataset.arcaAuthoredTotal ?? "?"} ${document.body.dataset.arcaAuthoredProgress ?? "?"} · authored failures ${document.body.dataset.arcaAuthoredAssetFailures ?? "?"} · textures ${document.body.dataset.arcaTexturesReady ?? "0"}\n` +
     `${selectedSpec.name} · ${renderCar.surface} · ${Math.round(Math.hypot(renderCar.forwardSpeed, renderCar.sideSpeed) * 3.6)} km/h · slip ${(Math.abs(renderCar.slipAngle) * 57.3).toFixed(0)} deg · road pitch ${(renderCar.groundPitch * 57.3).toFixed(1)} deg · lateral ${renderCar.lateral.toFixed(1)} m`;
 }
@@ -1635,7 +1703,7 @@ refreshGarage();
       sim.forwardSpeed = 16; sim.sideSpeed = -8;
       fillWheelSamples(wheelSamples, sim, selectedSpec);
       for (const wheel of wheelSamples) wheel.y = queryTrack(wheel.x, wheel.z, sim.stationIndex).height;
-      tireFx.update(1 / 60, sim, wheelSamples);
+      tireFx.update(1 / 60, sim, wheelSamples, undefined, { heightAt: tireHeightAt });
     }
     tireFx.writeDataset();
   }
@@ -1781,8 +1849,8 @@ function frame(now: number): void {
       wheel.y = queryTrack(wheel.x, wheel.z, car.stationIndex).height;
     }
     tireFx.setViewport(canvas.height, camera.fov);
-    tireFx.update(rawDt, renderCar, wheelSamples);
-    document.body.dataset.arcaSmokeActive = String(effects.smokeActive);
+    tireFx.update(rawDt, renderCar, wheelSamples, undefined, { heightAt: tireHeightAt });
+    document.body.dataset.arcaSmokeActive = String(tireFx.stats.smokeParticles);
     document.body.dataset.arcaSparkActive = String(effects.sparkActive);
     document.body.dataset.arcaMarkSegments = String(tireFx.stats.markSegments);
     document.body.dataset.arcaExhaustBangs = String(car.exhaustBangCount);
@@ -1809,7 +1877,7 @@ function frame(now: number): void {
     if (mode === "menu") readInput(rawDt);
     effects.update(rawDt, renderCar, false, selectedSpec);
     fillWheelSamples(wheelSamples, renderCar, selectedSpec);
-    tireFx.update(rawDt, renderCar, wheelSamples);
+    tireFx.update(rawDt, renderCar, wheelSamples, undefined, { heightAt: tireHeightAt });
   }
 
   carView.update(renderCar, input.brake, true, rawDt);
@@ -1847,7 +1915,6 @@ function frame(now: number): void {
   }
 
   const renderStart = performance.now();
-  gradePass.uniforms.uTime.value = elapsed;
   renderer.info.autoReset = false;
   renderer.info.reset();
   updateReflectionProbe(elapsed);
@@ -1855,6 +1922,10 @@ function frame(now: number): void {
   // carried by blob shadow, so alternate-frame shadow refresh halves
   // shadow submission with no readable lag at 60 FPS.
   renderer.shadowMap.needsUpdate = frameCount % 2 === 0 || mode !== "playing";
+  if (renderer.shadowMap.needsUpdate) {
+    document.body.dataset.arcaShadowUpdates =
+      String(Number(document.body.dataset.arcaShadowUpdates ?? 0) + 1);
+  }
   if (postEnabled) composer.render();
   else renderer.render(scene, camera);
   renderer.info.autoReset = true;
@@ -1888,6 +1959,7 @@ function frame(now: number): void {
     document.body.dataset.arcaFirstFrameMs =
       String(Math.round(performance.now() - loadingStartedAt));
     document.body.dataset.arcaVersion = VERSION;
+    publishStartupTimeline("first-frame");
   }
 }
 

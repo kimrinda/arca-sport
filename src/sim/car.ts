@@ -92,6 +92,9 @@ export interface CarState {
   exhaustCooldown: number;
   /** Count of bang events since creation, for tests and metrics. */
   exhaustBangCount: number;
+  /** True while bouncing on the rev limiter under power. Exhaust
+   *  VFX and audio read this for alternating limiter pops. */
+  atLimiter: boolean;
   /** 0 to 1 driven wheel slip under power, for audio, smoke, and HUD. */
   wheelSlip: number;
   /** Share of drive torque at the front axle right now, 0 on rear-drive cars. */
@@ -202,6 +205,7 @@ export function createCarState(specOrId?: CarSpec | CarId | string): CarState {
     exhaustBang: 0,
     exhaustCooldown: 0,
     exhaustBangCount: 0,
+    atLimiter: false,
     wheelSlip: 0,
     frontDriveShare: spec.driveFrontShare,
     topSpeedKmh: 0,
@@ -270,7 +274,56 @@ export function bodyLateralExtent(
  * wheel queries the spline at its own world position, so grade,
  * banking, hairpin curvature, and a sideways drift pose all land
  * in the same plane. The render group pitches and rolls with this
- * plane. Dynamic load pitch stays a small chassis offset on top. */
+ * plane. Dynamic load pitch stays a small chassis offset on top.
+ * Writes into out in place: the sim step reuses one scratch pose
+ * at 120 Hz instead of allocating tuples and arrays per step. */
+function computeGroundPose(
+  x: number,
+  z: number,
+  yaw: number,
+  spec: CarSpec,
+  hintIndex: number,
+  out: GroundPose
+): GroundPose {
+  const fx = Math.cos(yaw);
+  const fz = Math.sin(yaw);
+  const rx = -fz;
+  const rz = fx;
+  const halfTrack = spec.trackWidth * 0.5;
+  const g = out.wheelGround;
+  g[0] = queryTrack(
+    x + fx * spec.frontAxle - rx * halfTrack,
+    z + fz * spec.frontAxle - rz * halfTrack, hintIndex).height;
+  g[1] = queryTrack(
+    x + fx * spec.frontAxle + rx * halfTrack,
+    z + fz * spec.frontAxle + rz * halfTrack, hintIndex).height;
+  g[2] = queryTrack(
+    x - fx * spec.rearAxle - rx * halfTrack,
+    z - fz * spec.rearAxle - rz * halfTrack, hintIndex).height;
+  g[3] = queryTrack(
+    x - fx * spec.rearAxle + rx * halfTrack,
+    z - fz * spec.rearAxle + rz * halfTrack, hintIndex).height;
+  const front = (g[0] + g[1]) * 0.5;
+  const rear = (g[2] + g[3]) * 0.5;
+  const left = (g[0] + g[2]) * 0.5;
+  const right = (g[1] + g[3]) * 0.5;
+  const wheelbase = spec.frontAxle + spec.rearAxle;
+  // Plane height at the centre of gravity, weighted by axle
+  // position so the fitted plane passes through both axle heights.
+  const y = rear + (front - rear) * (spec.rearAxle / wheelbase);
+  const pitchSlope = (front - rear) / wheelbase;
+  const rollSlope = (right - left) / spec.trackWidth;
+  const r = out.residual;
+  r[0] = g[0] - (y + pitchSlope * spec.frontAxle - rollSlope * halfTrack);
+  r[1] = g[1] - (y + pitchSlope * spec.frontAxle + rollSlope * halfTrack);
+  r[2] = g[2] - (y - pitchSlope * spec.rearAxle - rollSlope * halfTrack);
+  r[3] = g[3] - (y - pitchSlope * spec.rearAxle + rollSlope * halfTrack);
+  out.y = y;
+  out.pitch = Math.atan(pitchSlope);
+  out.roll = -Math.atan(rollSlope);
+  return out;
+}
+
 export function sampleGroundPose(
   x: number,
   z: number,
@@ -278,52 +331,27 @@ export function sampleGroundPose(
   specOrId?: CarSpec | CarId | string,
   hintIndex = -1
 ): GroundPose {
-  const spec = resolveSpec(specOrId);
-  const fx = Math.cos(yaw);
-  const fz = Math.sin(yaw);
-  const rx = -fz;
-  const rz = fx;
-  const halfTrack = spec.trackWidth * 0.5;
-  const local: Array<[number, number]> = [
-    [spec.frontAxle, -halfTrack],
-    [spec.frontAxle, halfTrack],
-    [-spec.rearAxle, -halfTrack],
-    [-spec.rearAxle, halfTrack]
-  ];
-  const wheelGround = local.map(([lx, lz]) => {
-    const wx = x + fx * lx + rx * lz;
-    const wz = z + fz * lx + rz * lz;
-    return queryTrack(wx, wz, hintIndex).height;
-  }) as [number, number, number, number];
-  const front = (wheelGround[0] + wheelGround[1]) * 0.5;
-  const rear = (wheelGround[2] + wheelGround[3]) * 0.5;
-  const left = (wheelGround[0] + wheelGround[2]) * 0.5;
-  const right = (wheelGround[1] + wheelGround[3]) * 0.5;
-  const wheelbase = spec.frontAxle + spec.rearAxle;
-  // Plane height at the centre of gravity, weighted by axle
-  // position so the fitted plane passes through both axle heights.
-  const y = rear + (front - rear) * (spec.rearAxle / wheelbase);
-  const pitchSlope = (front - rear) / wheelbase;
-  const rollSlope = (right - left) / spec.trackWidth;
-  const residual = local.map(([lx, lz], i) =>
-    wheelGround[i] - (y + pitchSlope * lx + rollSlope * lz)
-  ) as [number, number, number, number];
-  return {
-    y,
-    pitch: Math.atan(pitchSlope),
-    roll: -Math.atan(rollSlope),
-    wheelGround,
-    residual
-  };
+  return computeGroundPose(x, z, yaw, resolveSpec(specOrId), hintIndex, {
+    y: 0, pitch: 0, roll: 0,
+    wheelGround: [0, 0, 0, 0],
+    residual: [0, 0, 0, 0]
+  });
 }
 
+const groundScratch: GroundPose = {
+  y: 0, pitch: 0, roll: 0,
+  wheelGround: [0, 0, 0, 0],
+  residual: [0, 0, 0, 0]
+};
+
 function applyGroundPose(state: CarState, spec: CarSpec): GroundPose {
-  const pose = sampleGroundPose(
-    state.x, state.z, state.yaw, spec, state.stationIndex);
+  const pose = computeGroundPose(
+    state.x, state.z, state.yaw, spec, state.stationIndex, groundScratch);
   state.y = pose.y;
   state.groundPitch = pose.pitch;
   state.groundRoll = pose.roll;
-  state.wheelGround = pose.wheelGround;
+  if (!state.wheelGround) state.wheelGround = [0, 0, 0, 0];
+  for (let i = 0; i < 4; i++) state.wheelGround[i] = pose.wheelGround[i];
   return pose;
 }
 
@@ -374,6 +402,7 @@ export function resetCarToStation(
   state.exhaustFlame = 0;
   state.exhaustBang = 0;
   state.exhaustCooldown = 0;
+  state.atLimiter = false;
   state.wheelSlip = 0;
   state.frontDriveShare = spec.driveFrontShare;
   state.handbrakeLock = 0;
@@ -769,6 +798,7 @@ export function stepCar(
     spendBang(0.38 + exhaustHeat * 0.42 + state.boostLevel * 0.22, 0.14, 0.22);
   }
   const onLimiter = pedal > 0.72 && revs > 0.965 && gear > 0;
+  state.atLimiter = onLimiter;
   if (onLimiter) {
     spendBang(0.5 + state.exhaustEnergy * 0.3, 0.085, 0.14);
   }
@@ -1304,9 +1334,15 @@ export function stepCar(
     state.contactSpeed = Math.max(state.contactSpeed, collisionResult.impactSpeed);
     const resolvedQuery = queryTrack(state.x, state.z, afterQuery.index);
     lateral = resolvedQuery.lateral;
+    // A prop push can move the car metres along the spline. Station
+    // and index must follow the resolved position, not the pre
+    // collision query, or lap timing and the next hint go stale.
+    state.station = resolvedQuery.station;
+    state.stationIndex = resolvedQuery.index;
+  } else {
+    state.station = afterQuery.station;
+    state.stationIndex = afterQuery.index;
   }
-  state.station = afterQuery.station;
-  state.stationIndex = afterQuery.index;
   state.lateral = lateral;
   state.surface = surfaceAtFraction(state.station / TRACK_LENGTH, lateral);
   const groundPose = applyGroundPose(state, spec);
@@ -1334,14 +1370,12 @@ export function stepCar(
   // glowing and smoking at a standstill, then fade.
   if (!state.brakeHeat) state.brakeHeat = [0, 0, 0, 0];
   const brakeEnergy = state.brakePedal * clamp(speed / 34, 0, 1.25);
-  const heatShare = [
-    state.brakeBias * 0.5, state.brakeBias * 0.5,
-    (1 - state.brakeBias) * 0.5 + state.handbrakeLock * 0.30,
-    (1 - state.brakeBias) * 0.5 + state.handbrakeLock * 0.30
-  ];
+  const frontHeatShare = state.brakeBias * 0.5;
+  const rearHeatShare =
+    (1 - state.brakeBias) * 0.5 + state.handbrakeLock * 0.30;
   const cooling = 0.010 + clamp(speed / 55, 0, 1) * 0.045;
   for (let i = 0; i < 4; i++) {
-    const heatIn = brakeEnergy * heatShare[i] * 0.62
+    const heatIn = brakeEnergy * (i < 2 ? frontHeatShare : rearHeatShare) * 0.62
       + (i >= 2 ? state.handbrakeLock * clamp(speed / 26, 0, 1) * 0.10 : 0);
     state.brakeHeat[i] = clamp(
       state.brakeHeat[i] + (heatIn - cooling * state.brakeHeat[i]) * stepDt,

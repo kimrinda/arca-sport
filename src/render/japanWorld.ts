@@ -141,6 +141,10 @@ export interface JapanWorldStats {
   /** Smallest corridor clearance over accepted solid placements, metres. */
   minClearanceMeters: number;
   placementsRejected: number;
+  /** Meshes passing the per mesh distance gate at last update. */
+  visibleDraws: number;
+  visibleTriangles: number;
+  shadowDraws: number;
 }
 
 export interface JapanWorldHandle {
@@ -160,7 +164,7 @@ const QUALITY_TUNING: Record<JapanQualityName, {
 }> = {
   low: { density: 0.45, drawDistance: 320, shadowDistance: 80, reflectorStep: 38 },
   medium: { density: 0.7, drawDistance: 440, shadowDistance: 105, reflectorStep: 30 },
-  high: { density: 1, drawDistance: 560, shadowDistance: 135, reflectorStep: 24 },
+  high: { density: 1, drawDistance: 450, shadowDistance: 112, reflectorStep: 24 },
   ultra: { density: 1.25, drawDistance: 720, shadowDistance: 175, reflectorStep: 20 }
 };
 
@@ -352,6 +356,10 @@ export class JapanWorld implements JapanWorldHandle {
   private roadHeightAt: (sample: JapanTrackSample, offset: number) => number;
   private terrainHeight?: (x: number, z: number) => number;
   private poleRuns: Array<Array<{ x: number; y: number; z: number; sector: number }>> = [];
+  private cullMeshes: Array<{
+    mesh: THREE.Mesh; center: THREE.Vector3; radius: number;
+    triangles: number; shadow: boolean;
+  }> = [];
 
   constructor(options: JapanWorldOptions = {}) {
     const tuning = parseQuality(options);
@@ -751,6 +759,9 @@ export class JapanWorld implements JapanWorldHandle {
       panel.name = "japanMartPoleSign";
       sector.group.add(panel);
     }
+    const vendingWorld = this.localToWorld(placement, w / 2 + 1.15, -1.15);
+    this.addCircle(vendingWorld.x, vendingWorld.z, placement.y, 1.15, 2.2,
+      "konbini-vending");
     const poleWorld = this.localToWorld(placement, poleX, poleZ);
     this.addCircle(poleWorld.x, poleWorld.z, placement.y, 0.24, 7.6, "mart-pole-sign");
     this.addObb(placement, w / 2, d / 2, h + 1.2, "konbini");
@@ -1094,7 +1105,7 @@ export class JapanWorld implements JapanWorldHandle {
       const fraction = s / this.trackLength;
       if (mountainPassWeight(fraction) < 0.25) continue;
       const cliffSide = mountainPassCliffSide(fraction) >= 0 ? 1 : -1;
-      const spot = this.place(fraction, cliffSide, 0.02, 0.12,
+      const spot = this.place(fraction, cliffSide, 0.24, 0.12,
         { maxDrop: 10, maxRise: 16, checkLegs: false });
       if (!spot) continue;
       const b = this.builderFor(spot);
@@ -1250,22 +1261,28 @@ export class JapanWorld implements JapanWorldHandle {
     const trunk = new THREE.CylinderGeometry(0.14, 0.24, 2.4, 5, 1, true);
     batch.add(trunk, composeMatrix(0, 1.2, 0), C.timberDark);
     const tiers: Array<[number, number, number, number]> = [
-      // radius, height, centreY, shade
-      [1.65, 3.6, 3.4, 0x2f5230],
-      [1.3, 3.3, 5.5, 0x38603a],
-      [0.88, 3.0, 7.5, 0x42704a]
+      // radius, height, centreY, shade: four drooping bough tiers
+      [1.85, 3.2, 3.1, 0x2a4c2e],
+      [1.55, 3.1, 4.9, 0x325a34],
+      [1.18, 2.9, 6.7, 0x3a683e],
+      [0.74, 2.7, 8.5, 0x44764a]
     ];
     tiers.forEach(([radius, height, centreY, shade], tierIndex) => {
-      const cone = new THREE.ConeGeometry(radius, height, 6, 1, true);
+      const cone = new THREE.ConeGeometry(radius, height, 7, 1, true);
       const pos = cone.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
         const z = pos.getZ(i);
+        const y = pos.getY(i);
         const angle = Math.atan2(z, x);
-        const wobble = 1 + 0.16 * Math.sin(angle * 3 + tierIndex * 2.1)
-          + 0.09 * Math.sin(angle * 5 - tierIndex);
+        const rim = clamp(1 - (y + height / 2) / height, 0, 1);
+        const wobble = 1 + 0.18 * Math.sin(angle * 3 + tierIndex * 2.1)
+          + 0.10 * Math.sin(angle * 5 - tierIndex);
         pos.setX(i, x * wobble);
         pos.setZ(i, z * wobble);
+        // Bough tips sag below the tier rim line.
+        pos.setY(i, y - rim * rim * 0.42
+          * (0.7 + 0.3 * Math.sin(angle * 4 + tierIndex)));
       }
       cone.computeVertexNormals();
       batch.add(cone, composeMatrix(0, centreY, 0, tierIndex * 0.45),
@@ -1320,7 +1337,7 @@ export class JapanWorld implements JapanWorldHandle {
       sector.cedarMatrices.push(matrix);
       const tint = 0.82 + this.rng() * 0.36;
       sector.cedarTints.push(new THREE.Color(tint, tint * (0.96 + this.rng() * 0.1), tint * 0.94));
-      if (extra < 9) {
+      if (extra < 14) {
         this.addCircle(spot.x, spot.z, spot.y, 0.42, 9 * scale,
           cypress ? "cypress" : "cedar");
       }
@@ -1476,6 +1493,19 @@ export class JapanWorld implements JapanWorldHandle {
         mesh.frustumCulled = true;
         sector.group.add(mesh);
         if (name === "solid") sector.shadowMeshes.push(mesh);
+        if (!mesh.geometry.boundingSphere) {
+          mesh.geometry.computeBoundingSphere();
+        }
+        const sphere = mesh.geometry.boundingSphere;
+        if (sphere) {
+          const indexCount = mesh.geometry.index
+            ? mesh.geometry.index.count
+            : (mesh.geometry.attributes.position as THREE.BufferAttribute).count;
+          this.cullMeshes.push({
+            mesh, center: sphere.center.clone(), radius: sphere.radius,
+            triangles: indexCount / 3, shadow: name === "solid"
+          });
+        }
       }
       if (sector.cedarMatrices.length > 0) {
         const instanced = new THREE.InstancedMesh(
@@ -1493,6 +1523,16 @@ export class JapanWorld implements JapanWorldHandle {
         instanced.computeBoundingSphere();
         sector.group.add(instanced);
         sector.shadowMeshes.push(instanced);
+        if (instanced.boundingSphere) {
+          const indexCount = cedarGeo.index ? cedarGeo.index.count : 0;
+          this.cullMeshes.push({
+            mesh: instanced,
+            center: instanced.boundingSphere.center.clone(),
+            radius: instanced.boundingSphere.radius,
+            triangles: indexCount / 3 * sector.cedarMatrices.length,
+            shadow: true
+          });
+        }
       }
       if (sector.wirePositions.length > 0) {
         const wireGeo = new THREE.BufferGeometry();
@@ -1557,37 +1597,54 @@ export class JapanWorld implements JapanWorldHandle {
       minClearanceMeters: Number.isFinite(this.minClearance)
         ? Math.round(this.minClearance * 100) / 100
         : 0.8,
-      placementsRejected: this.rejected
+      placementsRejected: this.rejected,
+      visibleDraws: draws,
+      visibleTriangles: Math.round(triangles),
+      shadowDraws: 0
     };
   }
 
   update(timeSeconds: number,
     cameraPos?: { x: number; y: number; z: number }): number {
-    let visibleSectors = 0;
-    for (const sector of this.sectors) {
-      if (!cameraPos || sector.radius === 0) {
-        sector.group.visible = true;
-        visibleSectors++;
+    // Per mesh distance gate. Sector spheres spanned 200 m plus, so
+    // the old sector gate submitted most of the dressing layer in
+    // every frame; batch spheres are honest and cull for real.
+    let visibleDraws = 0;
+    let visibleTriangles = 0;
+    let shadowDraws = 0;
+    for (const sector of this.sectors) sector.group.visible = true;
+    for (const entry of this.cullMeshes) {
+      if (!cameraPos) {
+        entry.mesh.visible = true;
+        entry.mesh.castShadow = false;
+        visibleDraws++;
+        visibleTriangles += entry.triangles;
         continue;
       }
       const dist = Math.hypot(
-        cameraPos.x - sector.center.x,
-        cameraPos.z - sector.center.z) - sector.radius;
+        cameraPos.x - entry.center.x,
+        cameraPos.z - entry.center.z) - entry.radius;
       const visible = dist < this.drawDistance;
-      sector.group.visible = visible;
-      if (visible) visibleSectors++;
-      // Only major near geometry casts: merged solid batches, cedar
-      // instances and sign boards, and only inside the shadow range.
-      const cast = visible && dist < this.shadowDistance;
-      for (const mesh of sector.shadowMeshes) mesh.castShadow = cast;
+      entry.mesh.visible = visible;
+      const cast = visible && entry.shadow && dist < this.shadowDistance;
+      entry.mesh.castShadow = cast;
+      if (visible) {
+        visibleDraws++;
+        visibleTriangles += entry.triangles;
+      }
+      if (cast) shadowDraws++;
+    }
+    if (this.stats) {
+      this.stats.visibleDraws = visibleDraws;
+      this.stats.visibleTriangles = Math.round(visibleTriangles);
+      this.stats.shadowDraws = shadowDraws;
     }
     // Subtle life: lit panels breathe a touch, paddy water sheen moves.
     const pulse = 0.95 + 0.05 * Math.sin(timeSeconds * 2.1);
     this.materials.emissive.color.setScalar(pulse);
     this.materials.water.roughness = 0.12 + 0.03 * Math.sin(timeSeconds * 0.7);
-    return visibleSectors;
+    return visibleDraws;
   }
-
   dispose(): void {
     this.group.traverse((child) => {
       const mesh = child as THREE.Mesh;

@@ -19,9 +19,9 @@ import { clamp, fbm2, lerp, mulberry, smoothstep, valueNoise2 } from "./worldGeo
 import { applyTerrainSplatGrade, type SplatData } from "./terrainSplat.js";
 import { inRoadReliefCorridor } from "./roadRelief.js";
 
-// Gate sector terrain overlay for Karang Selatan.
+// Gate sector terrain overlay for the Hakone Valley circuit.
 //
-// The authored gate sectors (spawn, harbor, coffee, hairpin) replaced old
+// The authored gate sectors (village, cedar pass, hairpin) replaced old
 // procedural dressing with placed models, but the landform itself stayed
 // smooth: a tan olive wall behind the coffee rows, a dark smooth slope over
 // the hairpin, an empty harbor foreground and a flat spawn. This module
@@ -101,6 +101,10 @@ export interface GateTerrainSectorStats {
 
 export interface GateTerrainStats {
   meshes: number;
+  /** Scatter instances pushed out to the placement margin. */
+  marginPushOuts: number;
+  visibleDraws: number;
+  visibleTriangles: number;
   /** Merged triangles plus instanced geometry triangles times count. */
   triangles: number;
   instances: number;
@@ -113,14 +117,16 @@ export interface GateTerrainStats {
 export interface GateTerrainOverlay {
   group: THREE.Group;
   stats: GateTerrainStats;
+  /** Distance gate per mesh by kind. Call with the car focus. */
+  update: (focus: { x: number; z: number }) => void;
 }
 
 // Gate sector fractions, matching the authored gate inventory in world.ts.
 // Ribbons feather a little past the cores so terrace height morphs back
 // into the plain terrain skin instead of ending in a shell edge.
 const SECTORS = {
-  spawnHarbor: { start: -0.058, end: 0.142 },
-  coffee: { start: 0.368, end: 0.487 },
+  village: { start: -0.058, end: 0.142 },
+  cedarPass: { start: 0.368, end: 0.487 },
   hairpin: { start: 0.474, end: 0.737 },
   mountainPass: {
     start: MOUNTAIN_PASS.startFraction,
@@ -556,8 +562,8 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     dark: new GeoBuilder()
   });
   const builders: Record<string, BuilderSet> = {
-    spawnHarbor: newBuilderSet(),
-    coffee: newBuilderSet(),
+    village: newBuilderSet(),
+    cedarPass: newBuilderSet(),
     hairpin: newBuilderSet(),
     mountainPass: newBuilderSet()
   };
@@ -796,7 +802,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   const makeGullies = (count: number, depthMin: number, depthMax: number): Gully[] => {
     const out: Gully[] = [];
     for (let g = 0; g < count; g++) {
-      const frac = lerp(SECTORS.coffee.start + 0.014, SECTORS.coffee.end - 0.014,
+      const frac = lerp(SECTORS.cedarPass.start + 0.014, SECTORS.cedarPass.end - 0.014,
         (g + 0.15 + rng() * 0.7) / count);
       out.push({
         s0: frac * trackLength,
@@ -838,8 +844,8 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     smoothstep(0.44, 0.62, fbm2(s * 0.009 + band * 2.9, band * 5.7 + 8.2, 2));
 
   const coffeeFade = (frac: number): number =>
-    smoothstep(SECTORS.coffee.start, SECTORS.coffee.start + 0.016, frac) *
-    smoothstep(SECTORS.coffee.end, SECTORS.coffee.end - 0.014, frac);
+    smoothstep(SECTORS.cedarPass.start, SECTORS.cedarPass.start + 0.016, frac) *
+    smoothstep(SECTORS.cedarPass.end, SECTORS.cedarPass.end - 0.014, frac);
 
   // Curvature and slope from the finished grid, then AO and bias
   // respond to them: concave corners darken and collect scree and
@@ -920,8 +926,8 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   const leftGullies = makeGullies(Math.round(18 * q.density) + 4, 0.34, 0.72);
 
   const buildCoffeeSide = (side: number): TerraceFrame[] => {
-    const set = builders.coffee;
-    const stations = stationsIn(SECTORS.coffee.start, SECTORS.coffee.end, 1.35);
+    const set = builders.cedarPass;
+    const stations = stationsIn(SECTORS.cedarPass.start, SECTORS.cedarPass.end, 1.35);
     // Smoothed wall height probe, capped at the designed corridor
     // height so a probe landing nearest another track segment
     // cannot float the profile over the regraded slope.
@@ -1260,8 +1266,8 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
 
   const buildCoffeeForestSide = (): TerraceFrame[] => {
     const side = -1;
-    const set = builders.coffee;
-    const stations = stationsIn(SECTORS.coffee.start, SECTORS.coffee.end, 1.4);
+    const set = builders.cedarPass;
+    const stations = stationsIn(SECTORS.cedarPass.start, SECTORS.cedarPass.end, 1.4);
     const frames: TerraceFrame[] = stations.map((st) => ({
       st, topRel: 12, scale: coffeeFade(st.frac)
     }));
@@ -1388,8 +1394,8 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   // rail, wet ditch, grass berm into the corridor toe. Edge columns
   // jitter along the corridor so the shoulder line breaks up.
   const buildCoffeeShoulder = (side: number): void => {
-    const set = builders.coffee;
-    const stations = stationsIn(SECTORS.coffee.start, SECTORS.coffee.end, 1.35);
+    const set = builders.cedarPass;
+    const stations = stationsIn(SECTORS.cedarPass.start, SECTORS.cedarPass.end, 1.35);
     const columns: Array<{
       d: number; lift: number; kind: BuilderKind;
       moist: number; ao: number; bias: number; curv: number;
@@ -1485,11 +1491,11 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   };
 
   const buildCoffeeRoadWear = (): void => {
-    const set = builders.coffee;
+    const set = builders.cedarPass;
     const wearRng = mulberry(20261226);
     const patchCount = Math.round(150 * q.density);
     for (let i = 0; i < patchCount; i++) {
-      const frac = lerp(SECTORS.coffee.start + 0.01, SECTORS.coffee.end - 0.01, wearRng());
+      const frac = lerp(SECTORS.cedarPass.start + 0.01, SECTORS.cedarPass.end - 0.01, wearRng());
       // The relief corridor carries its own ground hugging wear; the
       // opaque quads here were the last square patch generation
       // stacking over it.
@@ -1522,7 +1528,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
       );
     }
     // Tar seams and worn edge paint as broken longitudinal runs.
-    const stations = stationsIn(SECTORS.coffee.start + 0.008, SECTORS.coffee.end - 0.008, 2.2);
+    const stations = stationsIn(SECTORS.cedarPass.start + 0.008, SECTORS.cedarPass.end - 0.008, 2.2);
     for (const side of [-1, 1]) {
       const seamRows: Vtx[][] = stations.map((st) => {
         const center = side * (3.9 + Math.sin(st.s * 0.05 + side) * 0.22);
@@ -1573,7 +1579,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     // Diagonal cracks across the shoulder edge.
     const crackCount = Math.round(64 * q.density);
     for (let i = 0; i < crackCount; i++) {
-      const frac = lerp(SECTORS.coffee.start + 0.01, SECTORS.coffee.end - 0.01, wearRng());
+      const frac = lerp(SECTORS.cedarPass.start + 0.01, SECTORS.cedarPass.end - 0.01, wearRng());
       const st = stationAt(frac * trackLength);
       const side = wearRng() < 0.5 ? -1 : 1;
       const d0 = 5.75 + wearRng() * 0.5;
@@ -1613,7 +1619,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   // and fallen logs. Placement reuses the terrace frames and the
   // shared gully list so props sit on the authored profile.
   const dressCoffeeSide = (side: number, frames: TerraceFrame[]): void => {
-    const set = builders.coffee;
+    const set = builders.cedarPass;
     const frameAt = (sDist: number): TerraceFrame => {
       let best = frames[0];
       let bestDelta = Number.POSITIVE_INFINITY;
@@ -1773,7 +1779,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   // carves. No cap blocks or retaining register on this side.
   {
     const side = -1;
-    const set = builders.coffee;
+    const set = builders.cedarPass;
     for (const frame of coffeeFrames.left) {
       const { st, scale } = frame;
       if (scale < 0.25) continue;
@@ -2180,9 +2186,9 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   };
 
   const buildPatchwork = (side: number, bands: number[], berm: boolean): void => {
-    const set = builders.spawnHarbor;
+    const set = builders.village;
     const step = 2.3;
-    const stations = stationsIn(SECTORS.spawnHarbor.start, SECTORS.spawnHarbor.end, step);
+    const stations = stationsIn(SECTORS.village.start, SECTORS.village.end, step);
     // Grid points shared by cells; per cell lift is applied per quad.
     const grid = stations.map((st) => bands.map((dist) => {
       const { x, z } = pointXZ(st, side, dist);
@@ -2380,12 +2386,12 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     }));
     set.basalt.addStrip(edgeRows, side < 0);
 
-    for (let s = SECTORS.spawnHarbor.start * trackLength + 26; s < SECTORS.spawnHarbor.end * trackLength - 10; s += 52 + rng() * 26) {
+    for (let s = SECTORS.village.start * trackLength + 26; s < SECTORS.village.end * trackLength - 10; s += 52 + rng() * 26) {
       const st = stationAt(s);
       const { x, z } = pointXZ(st, side, 11.1);
       addBlock(x, terrainHeight(x, z) + 0.22, z, Math.atan2(-st.nz * side, st.nx * side), 1.15);
     }
-    const curbStations = stationsIn(SECTORS.spawnHarbor.start + 0.004, SECTORS.spawnHarbor.end - 0.004, 4.6);
+    const curbStations = stationsIn(SECTORS.village.start + 0.004, SECTORS.village.end - 0.004, 4.6);
     for (const st of curbStations) {
       if (rng() > 0.62 * q.density + 0.2) continue;
       const { x, z } = pointXZ(st, side, 12.6);
@@ -2405,7 +2411,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   // behind both guardrails so road edge, shoulder and tree line
   // read as one continuous forest floor instead of three bands.
   {
-    const set = builders.spawnHarbor;
+    const set = builders.village;
     const gullyCount = Math.round(15 * q.density);
     for (let gi = 0; gi < gullyCount; gi++) {
       const frac = lerp(-0.045, 0.132,
@@ -2498,7 +2504,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     // both sides, densest where the splat canopy register is
     // strongest, with no parallel band edge.
     const transitionStations = stationsIn(
-      SECTORS.spawnHarbor.start, SECTORS.spawnHarbor.end, 2.6);
+      SECTORS.village.start, SECTORS.village.end, 2.6);
     for (const st of transitionStations) {
       for (const side of [-1, 1]) {
         const litterN = Math.round(1.6 * q.density);
@@ -2531,7 +2537,7 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
   // distance that lands on that line, so the edge strip, dark seam, curb
   // blocks and riprap stay registered with the existing quay furniture.
   {
-    const set = builders.spawnHarbor;
+    const set = builders.village;
     const stations = stationsIn(-0.012, 0.14, 6);
     interface QuayPoint { st: Station; dist: number }
     const quay: QuayPoint[] = [];
@@ -2923,6 +2929,9 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
 
   const stats: GateTerrainStats = {
     meshes: 0,
+    marginPushOuts: 0,
+    visibleDraws: 0,
+    visibleTriangles: 0,
     triangles: 0,
     instances: 0,
     drawCalls: 0,
@@ -2930,6 +2939,10 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     sectors: {}
   };
 
+  const cullMeshes: Array<{
+    mesh: THREE.Mesh; center: THREE.Vector3; radius: number;
+    triangles: number; range: number;
+  }> = [];
   const renderOrder: Record<BuilderKind, number> = {
     cliff: 0, basalt: 0, ground: 1, dirt: 1, dark: 2
   };
@@ -2968,6 +2981,17 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
       mesh.frustumCulled = true;
       group.add(mesh);
       stats.meshes += 1;
+      if (geometry.boundingSphere) {
+        cullMeshes.push({
+          mesh, center: geometry.boundingSphere.center.clone(),
+          radius: geometry.boundingSphere.radius,
+          triangles: sectorGeometries[sectorName][kind]
+            ? ((geometry.index ? geometry.index.count
+              : (geometry.attributes.position as THREE.BufferAttribute).count) / 3)
+            : 0,
+          range: kind === "cliff" || kind === "basalt" ? 500 : 380
+        });
+      }
     }
   }
 
@@ -2979,11 +3003,34 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     castShadow: boolean
   ): void => {
     if (specs.length === 0) return;
+    // Placement margin: solid scatter (rocks, blocks, logs) may not
+    // sit inside corridorHalf + 0.8 m. Push offenders straight out
+    // along the nearest sample normal and count them.
+    if (name.includes("rocks") || name.includes("blocks") || name.includes("logs")) {
+      for (const spec of specs) {
+        let best: TrackSample | null = null;
+        let bestDist = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < TRACK_SAMPLES.length; i += 4) {
+          const sample = TRACK_SAMPLES[i];
+          const d = Math.hypot(spec.x - sample.x, spec.z - sample.z);
+          if (d < bestDist) { bestDist = d; best = sample; }
+        }
+        if (!best) continue;
+        const need = best.corridorHalf + 0.8 + Math.max(0.35, spec.scale * 0.7);
+        if (bestDist < need && bestDist > 0.01) {
+          const lateral = (spec.x - best.x) * best.nx + (spec.z - best.z) * best.nz;
+          const side = lateral >= 0 ? 1 : -1;
+          spec.x = best.x + best.nx * side * need;
+          spec.z = best.z + best.nz * side * need;
+          stats.marginPushOuts++;
+        }
+      }
+    }
     // Spatial bins so one circuit-wide instanced mesh does not submit
     // every rock and tuft in every frame.
     const bins = new Map<string, InstanceSpec[]>();
     for (const spec of specs) {
-      const key = `${Math.floor(spec.x / 240)},${Math.floor(spec.z / 240)}`;
+      const key = `${Math.floor(spec.x / 120)},${Math.floor(spec.z / 120)}`;
       const bin = bins.get(key) ?? [];
       bin.push(spec);
       bins.set(key, bin);
@@ -3016,6 +3063,18 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     mesh.receiveShadow = castShadow;
     mesh.computeBoundingSphere();
     group.add(mesh);
+    if (mesh.boundingSphere) {
+      const range = name.includes("grassTufts") || name.includes("litter")
+        ? 150 : name.includes("logs") ? 210 : 300;
+      cullMeshes.push({
+        mesh, center: mesh.boundingSphere.center.clone(),
+        radius: mesh.boundingSphere.radius,
+        triangles: ((geometry.index ? geometry.index.count
+          : (geometry.attributes.position as THREE.BufferAttribute).count) / 3)
+          * specs.length,
+        range
+      });
+    }
     const geoTris = (geometry.index ? geometry.index.count : geometry.attributes.position.count) / 3;
     stats.meshes += 1;
     stats.instances += specs.length;
@@ -3100,6 +3159,21 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
 
   stats.drawCalls = stats.meshes;
   stats.triangles = Math.round(stats.triangles);
+  stats.visibleDraws = stats.meshes;
+  stats.visibleTriangles = stats.triangles;
   group.userData.gateTerrainStats = stats;
-  return { group, stats };
+  const update = (focus: { x: number; z: number }): void => {
+    let draws = 0;
+    let triangles = 0;
+    for (const entry of cullMeshes) {
+      const dist = Math.hypot(focus.x - entry.center.x,
+        focus.z - entry.center.z) - entry.radius;
+      const visible = dist < entry.range;
+      entry.mesh.visible = visible;
+      if (visible) { draws++; triangles += entry.triangles; }
+    }
+    stats.visibleDraws = draws;
+    stats.visibleTriangles = Math.round(triangles);
+  };
+  return { group, stats, update };
 }

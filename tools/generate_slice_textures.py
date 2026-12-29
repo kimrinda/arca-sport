@@ -7,7 +7,7 @@ leaves, needles, fronds and blades. No external image, photograph, brand
 asset or third party texture is read. Output is deterministic for a given
 Pillow and NumPy version because all random streams use fixed seeds.
 
-Writes WebP files plus manifest.json into public/assets/slice and a labeled
+Writes WebP files plus manifest.json into public/assets/jp-v1/signs and a labeled
 contact sheet into the staging folder next to the workspace projects tree.
 Normal maps use the OpenGL tangent space convention (green up) expected by
 Three.js. Alpha cards are painted with hard leaf silhouettes and dark green
@@ -25,7 +25,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "public" / "assets" / "slice"
+OUT = ROOT / "public" / "assets" / "jp-v1" / "signs"
 WORKSPACE = Path(__file__).resolve().parents[3]
 CONTACT = (
     WORKSPACE

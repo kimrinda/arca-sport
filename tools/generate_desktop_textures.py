@@ -4,7 +4,7 @@
 Raw CC0 PBR and alpha atlases are recorded per file in the source
 ledger (docs/desktop-sources.json). Point ARCA_DESKTOP_SRC at a folder
 holding the raw downloads to regenerate; shipped composites live in
-public/assets/desktop/final/. This script derives the textures
+public/assets/jp-v1/final/. This script derives the textures
 the game actually samples where a raw tiling photo cannot carry the job:
 
 - Road strips: photographic asphalt, concrete, gravel and dirt with
@@ -19,7 +19,7 @@ the game actually samples where a raw tiling photo cannot carry the job:
 - Ground and cliff color grades so photographic sources sit in one
   natural late afternoon palette instead of fighting each other.
 
-Outputs land in public/assets/desktop/final/. Every source is CC0 1.0;
+Outputs land in public/assets/jp-v1/final/. Every source is CC0 1.0;
 see docs/LICENSES.md for the per file ledger. No reference game assets,
 brand marks or copied artwork are used.
 """
@@ -36,7 +36,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 SRC = os.environ.get("ARCA_DESKTOP_SRC", os.path.join(ROOT, "public", "assets", "desktop"))
-OUT = os.path.join(ROOT, "public", "assets", "desktop", "final")
+OUT = os.path.join(ROOT, "public", "assets", "jp-v1", "final")
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT_COND = "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf"
 rng = random.Random(20261225)

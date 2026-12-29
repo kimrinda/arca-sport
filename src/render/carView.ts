@@ -38,7 +38,10 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { CarState } from "../sim/car.js";
 import { getCarSpec, type CarId, type CarSpec } from "../sim/cars.js";
 import { cloneAuthoredModel, loadAuthoredModel } from "./authoredAssets.js";
-import { ENV_SUN_DIRECTION } from "./textures.js";
+import {
+  ENV_SUN_DIRECTION,
+  loadCompressedTextureInto
+} from "./textures.js";
 
 const BLOB_BASE_QUATERNION = new THREE.Quaternion().setFromEuler(
   new THREE.Euler(-Math.PI / 2, 0, 0));
@@ -424,7 +427,16 @@ function upgradeToDesktopTexture(
   const base = import.meta.env.BASE_URL.endsWith("/")
     ? import.meta.env.BASE_URL
     : `${import.meta.env.BASE_URL}/`;
-  new THREE.TextureLoader().load(`${base}assets/desktop/${file}`, (image) => {
+  if (file.endsWith(".ktx2")) {
+    void loadCompressedTextureInto(
+      texture, `${base}assets/jp-v1/cabin/${file}`,
+      { srgb, repeat: true, anisotropy: 8 }
+    ).then((ok) => {
+      if (ok) texture.repeat.set(repeat, repeat);
+    });
+    return;
+  }
+  new THREE.TextureLoader().load(`${base}assets/jp-v1/cabin/${file}`, (image) => {
     texture.dispose();
     texture.image = image.image as HTMLImageElement;
     texture.wrapS = THREE.RepeatWrapping;
@@ -1464,7 +1476,7 @@ function makeMaterials(profile: Profile, colorHex: number, ghost: boolean, hero 
     (byBucket.interior as THREE.MeshStandardMaterial).color.set(0x55565c);
     (byBucket.headliner as THREE.MeshStandardMaterial).map = cabinMap;
     (byBucket.headliner as THREE.MeshStandardMaterial).color.set(0x44454b);
-    upgradeToDesktopTexture(cabinMap, "leather-suede-color.webp", 3);
+    upgradeToDesktopTexture(cabinMap, "leather-suede-color.ktx2", 3);
     const cabinNormal = plainDataTexture("leather-suede-normal", "rgb(128,128,255)");
     if (cabinNormal) {
       (byBucket.interior as THREE.MeshStandardMaterial).normalMap = cabinNormal;
@@ -1474,7 +1486,7 @@ function makeMaterials(profile: Profile, colorHex: number, ghost: boolean, hero 
     const cabinRough = plainDataTexture("leather-suede-rough", "rgb(205,205,205)");
     if (cabinRough) {
       (byBucket.interior as THREE.MeshStandardMaterial).roughnessMap = cabinRough;
-      upgradeToDesktopTexture(cabinRough, "leather-suede-rough.webp", 3, false);
+      upgradeToDesktopTexture(cabinRough, "leather-suede-rough.ktx2", 3, false);
     }
   }
   const grilleMap = grilleTexture(profile.grille);
@@ -4227,9 +4239,9 @@ interface BuiltCar {
   chassis: THREE.Group;
   cabinGroup: THREE.Object3D;
   interiorGroup: THREE.Object3D;
-  glassMesh: THREE.Mesh | null;
+  glassMesh: THREE.Object3D | null;
   glowMesh: THREE.Mesh | null;
-  headlinerMesh: THREE.Mesh | null;
+  headlinerMesh: THREE.Object3D | null;
   wheels: WheelRig[];
   steeringSpin: THREE.Group | null;
   flameGroup: THREE.Group;
@@ -4716,7 +4728,9 @@ const AUTHORED_ENV: Record<string, number> = {
   LampHousing: 0.32, GrilleFrame: 0.30, AeroCarbon: 0.34,
   Caliper: 0.65, Metal: 0.45, Interior: 0.08, Leather: 0.14,
   Fabric: 0.08, Screen: 0.35, Plate: 0.35, DRL: 0.45, TailLens: 0.45,
-  AmberLens: 0.35, ReverseLens: 0.50, Mirror: 1.2, MirrorGlass: 1.2
+  AmberLens: 0.35, ReverseLens: 0.50, Mirror: 1.2, MirrorGlass: 1.2,
+  Tire: 0.22, ExhaustMetal: 0.70, ExhaustTip: 0.70, Accent: 0.50,
+  HeadLens: 0.90, Taillight: 0.45
 };
 
 // Env response for material names a future authored interior may split
@@ -4739,7 +4753,42 @@ function authoredEnvFor(name: string): number {
  * the frame reads as dark hardware around the mesh, the way the Blender
  * proof intended. Geometry is cloned first: the template is shared.
  */
-function reassignKazeFascia(model: THREE.Group): void {
+/**
+ * Matrix from a mesh node's geometry space into model space. Plain
+ * GLBs give identity; KHR_mesh_quantization GLBs carry per-mesh node
+ * scale and offset, and position.getX returns normalized -1..1, so
+ * metre thresholds must run on transformed centroids or the fascia
+ * and roof splits silently stop matching.
+ */
+function modelSpaceMatrix(
+  model: THREE.Group,
+  node: THREE.Object3D
+): THREE.Matrix4 {
+  model.updateMatrixWorld(true);
+  return new THREE.Matrix4()
+    .copy(model.matrixWorld)
+    .invert()
+    .multiply(node.matrixWorld);
+}
+
+function centroidInModelSpace(
+  position: THREE.BufferAttribute,
+  index: ArrayLike<number>,
+  i: number,
+  matrix: THREE.Matrix4,
+  out: THREE.Vector3
+): THREE.Vector3 {
+  const a = index[i], b = index[i + 1], c = index[i + 2];
+  out.set(
+    (position.getX(a) + position.getX(b) + position.getX(c)) / 3,
+    (position.getY(a) + position.getY(b) + position.getY(c)) / 3,
+    (position.getZ(a) + position.getZ(b) + position.getZ(c)) / 3
+  );
+  return out.applyMatrix4(matrix);
+}
+
+function reassignKazeFascia(model: THREE.Group, contractGlb = false): void {
+  if (contractGlb) return;
   // GLTFLoader splits multi primitive meshes into one child mesh per
   // primitive, so the body arrives as single material meshes named
   // BodyLOD0 and friends. Find the shared Trim material first, then
@@ -4760,13 +4809,14 @@ function reassignKazeFascia(model: THREE.Group): void {
     if (!geometry.index) return;
     const position = geometry.attributes.position as THREE.BufferAttribute;
     const index = geometry.index.array as ArrayLike<number>;
+    const toModel = modelSpaceMatrix(model, node);
+    const centroid = new THREE.Vector3();
     const paintBucket: number[] = [];
     const trimBucket: number[] = [];
     for (let i = 0; i < index.length; i += 3) {
       const a = index[i], b = index[i + 1], c = index[i + 2];
-      const cx = (position.getX(a) + position.getX(b) + position.getX(c)) / 3;
-      const cy = (position.getY(a) + position.getY(b) + position.getY(c)) / 3;
-      const cz = (position.getZ(a) + position.getZ(b) + position.getZ(c)) / 3;
+      centroidInModelSpace(position, index, i, toModel, centroid);
+      const cx = centroid.x, cy = centroid.y, cz = centroid.z;
       // The resurfaced GLB authors a painted bumper with a recessed
       // intake cavity, so only paint triangles inside the cavity
       // mouth move to Trim. The old whole nose rule (x over 2.12,
@@ -4816,7 +4866,7 @@ function reassignKazeFascia(model: THREE.Group): void {
  * headliner corners survive. Visors, console and roof rails behind
  * the pillar band stay hidden with the roof.
  */
-function splitCockpitRoof(model: THREE.Group): THREE.Material[] {
+function splitCockpitRoof(model: THREE.Group, thresholdY = 1.17): THREE.Material[] {
   const roofMaterials: THREE.Material[] = [];
   const skip = /^(Wheel|Caliper|FrontLamps|BrakeLight|ReverseLights|Wing|SteeringWheel|Suspension)/;
   model.traverse((node) => {
@@ -4825,16 +4875,16 @@ function splitCockpitRoof(model: THREE.Group): THREE.Material[] {
     if (!geometry.index) return;
     const position = geometry.attributes.position as THREE.BufferAttribute;
     const index = geometry.index.array as ArrayLike<number>;
+    const toModel = modelSpaceMatrix(model, node);
+    const centroid = new THREE.Vector3();
     const materials = Array.isArray(node.material) ? node.material : [node.material];
     const groups = geometry.groups.length > 0
       ? geometry.groups
       : [{ start: 0, count: index.length, materialIndex: 0 }];
     const isRoof = (i: number): boolean => {
-      const a = index[i], b = index[i + 1], c = index[i + 2];
-      const cx = (position.getX(a) + position.getX(b) + position.getX(c)) / 3;
-      const cy = (position.getY(a) + position.getY(b) + position.getY(c)) / 3;
-      const cz = (position.getZ(a) + position.getZ(b) + position.getZ(c)) / 3;
-      if (cy < 1.17 || cx > 0.50 || cx < -1.35) return false;
+      centroidInModelSpace(position, index, i, toModel, centroid);
+      const cx = centroid.x, cy = centroid.y, cz = centroid.z;
+      if (cy < thresholdY || cx > 0.50 || cx < -1.35) return false;
       // Spare only the rear view mirror housing and its stalk, the
       // measured box in the function note above. Anything wider
       // keeps headliner and console shapes floating in frame.
@@ -4899,26 +4949,44 @@ function buildAuthoredKaze(
   const dims = computeDims(spec, profile);
   const fallbackMaterials = makeMaterials(profile, colorHex, ghost, !ghost && lod <= 0);
   const model = cloneAuthoredModel(template, true);
-  // Axle registration: the authored shell places its axles at
-  // +1.40 and -1.38 around its own origin, while the simulation
-  // centre of gravity assumes +1.28 and -1.50 for the 54 percent
-  // front weight. Shift the whole authored car back 0.12 m so
-  // visual wheels, smoke, skid marks, blob shadow and camera all
-  // agree with the physics axles.
-  // GLB auto grounding: new contract GLBs (Body_Paint node) sit on
-  // y=0 midway between axles, so shift to the physics CG and snap
-  // the tyre contact bbox to zero. Legacy detailed Kaze keeps its
-  // measured axle registration.
+  // GLB auto grounding and axle registration, measured from the
+  // model itself: find the front and rear hub nodes, shift the car
+  // so the hub midpoint sits at the physics centre of gravity
+  // ((frontAxle - rearAxle) / 2), then snap the tyre contact bbox
+  // to y = 0. Contract GLBs author hubs at +-wheelbase/2 on the
+  // ground plane; the detailed Kaze authors them at +1.40/-1.38,
+  // which this resolves to the same -0.12 m shift the old hardcoded
+  // offset applied. Visual wheels, smoke, skid marks, blob shadow
+  // and camera then agree with the physics axles for every car.
   const contractGlb = Boolean(findAuthoredNode(model, ["Body_Paint"]));
-  if (contractGlb) {
-    model.position.x = (spec.frontAxle - spec.rearAxle) / 2;
+  {
     model.updateMatrixWorld(true);
-    const bbox = new THREE.Box3().setFromObject(model);
-    if (Number.isFinite(bbox.min.y)) model.position.y -= bbox.min.y;
-  } else {
-    model.position.x = -0.12;
+    const frontHub = findAuthoredNode(model,
+      ["WheelFL_Steer", "Wheel_FL", "WheelFL"]);
+    const rearHub = findAuthoredNode(model,
+      ["WheelRL_Steer", "Wheel_RL", "WheelRL"]);
+    if (frontHub && rearHub) {
+      const frontLocal = model.worldToLocal(
+        frontHub.getWorldPosition(new THREE.Vector3()));
+      const rearLocal = model.worldToLocal(
+        rearHub.getWorldPosition(new THREE.Vector3()));
+      const hubMid = (frontLocal.x + rearLocal.x) / 2;
+      model.position.x = (spec.frontAxle - spec.rearAxle) / 2 - hubMid;
+    } else if (contractGlb) {
+      model.position.x = (spec.frontAxle - spec.rearAxle) / 2;
+    } else {
+      model.position.x = -0.12;
+    }
+    if (contractGlb) {
+      // Contract bbox minimum is the tyre contact patch. The hero
+      // Kaze authors trim 37 mm below contact, so snapping its bbox
+      // would float the tyres; its ground plane stays as authored.
+      model.updateMatrixWorld(true);
+      const bbox = new THREE.Box3().setFromObject(model);
+      if (Number.isFinite(bbox.min.y)) model.position.y -= bbox.min.y;
+    }
   }
-  reassignKazeFascia(model);
+  reassignKazeFascia(model, contractGlb);
   const bodyRoot = new THREE.Group();
   bodyRoot.name = `${spec.name} authored`;
   bodyRoot.userData.authored = true;
@@ -5026,7 +5094,7 @@ function buildAuthoredKaze(
         // cycle completes, so driving reflections stay dynamic.
         // Matte, interior and dark hardware materials keep the
         // scene environment at their low authored intensity.
-        if (/^(Paint|Glass|Rim|BrakeDisc|Carbon|LampLens|MirrorGlass|Caliper)$/
+        if (/^(Paint|Glass|Rim|BrakeDisc|Carbon|LampLens|MirrorGlass|Caliper|ExhaustTip|HeadLens)$/
             .test(material.name)) {
           const heroEnv = envTexture(true);
           if (heroEnv) {
@@ -5034,7 +5102,11 @@ function buildAuthoredKaze(
             material.userData.arcaHeroEnv = true;
           }
         }
-        const authoredColor = AUTHORED_COLOR[material.name];
+        // Contract GLBs author correct base colours per car (bronze
+        // Sakura rims, yellow Toro calipers); the restated table is
+        // only for the legacy hero GLB whose exporter dropped them.
+        const authoredColor = contractGlb
+          ? undefined : AUTHORED_COLOR[material.name];
         if (authoredColor !== undefined) material.color.set(authoredColor);
         if (material.map) material.map.anisotropy = 8;
         if (/mirror/i.test(material.name)) {
@@ -5137,6 +5209,7 @@ function buildAuthoredKaze(
             material.sheenColor.set(0x55504a);
           }
         } else if (material.name === "TailLens" ||
+            material.name === "Taillight" || material.name === "HeadLens" ||
             material.name === "DRL" || material.name === "ReverseLens") {
           // Lens finish only. Emissive strength is capped at build
           // and in update, so daytime lamps read as deep red and
@@ -5258,6 +5331,20 @@ function buildAuthoredKaze(
             material.clearcoat = 0.65;
             material.clearcoatRoughness = 0.18;
           }
+        } else if (material.name === "Tire") {
+          material.roughness = 0.92;
+          material.metalness = 0;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.specularIntensity = 0.32;
+          }
+        } else if (material.name === "ExhaustMetal" ||
+            material.name === "ExhaustTip") {
+          material.metalness = 0.90;
+          material.roughness = material.name === "ExhaustTip" ? 0.28 : 0.34;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.clearcoat = 0.5;
+            material.clearcoatRoughness = 0.20;
+          }
         } else if (material.name === "Rubber") {
           // Tire map tread peaks near 8 of 255 and sidewall ticks
           // near 27. A 1.7x multiplier keeps the tire black while
@@ -5328,7 +5415,9 @@ function buildAuthoredKaze(
           // a cool HDR multiplier and give the clearcoat a real but
           // controlled lobe: weave reads dark, the streak stays
           // neutral, and the fascia stops being a bronze panel.
-          material.color.setRGB(2.6, 2.7, 2.9);
+          // The HDR lift assumes the near-black carbon map; contract
+          // GLBs ship no map and author the dark base directly.
+          if (material.map) material.color.setRGB(2.6, 2.7, 2.9);
           material.roughness = 0.44;
           if (material instanceof THREE.MeshPhysicalMaterial) {
             material.clearcoat = 0.55;
@@ -5349,14 +5438,14 @@ function buildAuthoredKaze(
 
   // After material tuning, so roof clones inherit the tuned values.
   // Ghost cars are only ever seen from outside; skip the split there.
-  const cockpitRoofMaterials = ghost ? [] : splitCockpitRoof(model);
+  const cockpitRoofMaterials = ghost ? [] : splitCockpitRoof(model, spec.height - 0.16);
   for (const material of cockpitRoofMaterials) allMaterials.add(material);
 
   const wheelDefs = [
-    { names: ["WheelFL_Steer", "Wheel_FL", "WheelFL", "FrontLeftWheel"], spinNames: ["WheelFL_Spin"], front: true, side: -1 },
-    { names: ["WheelFR_Steer", "Wheel_FR", "WheelFR", "FrontRightWheel"], spinNames: ["WheelFR_Spin"], front: true, side: 1 },
-    { names: ["WheelRL_Steer", "Wheel_RL", "WheelRL", "RearLeftWheel"], spinNames: ["WheelRL_Spin"], front: false, side: -1 },
-    { names: ["WheelRR_Steer", "Wheel_RR", "WheelRR", "RearRightWheel"], spinNames: ["WheelRR_Spin"], front: false, side: 1 }
+    { names: ["WheelFL_Steer", "Wheel_FL", "WheelFL", "FrontLeftWheel"], spinNames: ["WheelFL_Spin"], caliper: "Caliper_FL", front: true, side: -1 },
+    { names: ["WheelFR_Steer", "Wheel_FR", "WheelFR", "FrontRightWheel"], spinNames: ["WheelFR_Spin"], caliper: "Caliper_FR", front: true, side: 1 },
+    { names: ["WheelRL_Steer", "Wheel_RL", "WheelRL", "RearLeftWheel"], spinNames: ["WheelRL_Spin"], caliper: "Caliper_RL", front: false, side: -1 },
+    { names: ["WheelRR_Steer", "Wheel_RR", "WheelRR", "RearRightWheel"], spinNames: ["WheelRR_Spin"], caliper: "Caliper_RR", front: false, side: 1 }
   ] as const;
   const wheels: WheelRig[] = [];
   for (const def of wheelDefs) {
@@ -5366,6 +5455,29 @@ function buildAuthoredKaze(
     // wheel meshes were orphaned and only the calipers, siblings of Spin
     // under Camber, stayed in the arches.
     const found = findAuthoredNode(model, [...def.names]);
+    if (found instanceof THREE.Mesh) {
+      // Contract GLB: Wheel_* is the tyre and rim mesh itself, with
+      // Rotor_* as its child and Caliper_* as a root sibling. The
+      // old path spun only the rotor while the tyre stood still.
+      // Wrap it: steer group at the hub, spin group inside, wheel
+      // mesh and rotor under spin, caliper under steer so it
+      // follows steering and suspension without spinning.
+      bodyRoot.updateMatrixWorld(true);
+      const hub = bodyRoot.worldToLocal(
+        found.getWorldPosition(new THREE.Vector3()));
+      const steer = new THREE.Group();
+      steer.name = `${found.name}_SteerRig`;
+      steer.position.copy(hub);
+      bodyRoot.add(steer);
+      const spin = new THREE.Group();
+      spin.name = `${found.name}_SpinRig`;
+      steer.add(spin);
+      spin.attach(found);
+      const caliper = findAuthoredNode(model, [def.caliper]);
+      if (caliper) steer.attach(caliper);
+      wheels.push({ steer, spin, front: def.front, side: def.side, baseY: steer.position.y });
+      continue;
+    }
     const steer: THREE.Object3D = found ?? new THREE.Group();
     if (!found) {
       steer.position.set(
@@ -5385,6 +5497,12 @@ function buildAuthoredKaze(
       for (const child of children) spin.attach(child);
       steer.add(spin);
     }
+    // Contract calipers are root siblings of the wheel group; attach
+    // them to steer so suspension and steering carry them while the
+    // rotor spins inside. Hero calipers already ride under Camber
+    // and use a different name, so this never double-attaches.
+    const caliper = findAuthoredNode(model, [def.caliper]);
+    if (caliper && caliper.parent !== steer) steer.attach(caliper);
     wheels.push({ steer, spin, front: def.front, side: def.side, baseY: steer.position.y });
   }
 
@@ -5393,9 +5511,9 @@ function buildAuthoredKaze(
   if (!cabinNode) chassis.add(cabinGroup);
   const interiorNode = findAuthoredNode(model, ["Interior", "Cockpit", "CabinInterior"]);
   const glassNode = findAuthoredNode(model, ["Glass", "Windshield", "Windows"]);
-  const glassMesh = glassNode instanceof THREE.Mesh ? glassNode : null;
+  const glassMesh = glassNode ?? null;
   const headlinerNode = findAuthoredNode(model, ["Headliner"]);
-  const headlinerMesh = headlinerNode instanceof THREE.Mesh ? headlinerNode : null;
+  const headlinerMesh = headlinerNode ?? null;
 
   let steeringSpin: THREE.Group | null = null;
   const steeringNode = findAuthoredNode(model, ["SteeringWheelSpin", "SteeringWheel"]);
@@ -5438,9 +5556,15 @@ function buildAuthoredKaze(
   allMaterials.add(flameOuter);
   allMaterials.add(flameInner);
   allMaterials.add(flameCore);
-  const anchors = ["ExhaustFlameL", "ExhaustFlameR", "ExhaustFlameFL", "ExhaustFlameFR"]
+  let anchors = ["ExhaustFlameL", "ExhaustFlameR", "ExhaustFlameFL", "ExhaustFlameFR"]
     .map((name) => findAuthoredNode(model, [name]))
     .filter((node): node is THREE.Object3D => Boolean(node));
+  if (!anchors.length) {
+    // Contract GLBs mark the tips with Exhaust_L/R node translations.
+    anchors = ["Exhaust_L", "Exhaust_R"]
+      .map((name) => findAuthoredNode(model, [name]))
+      .filter((node): node is THREE.Object3D => Boolean(node));
+  }
   const flamePoints: THREE.Vector3[] = [];
   if (anchors.length) {
     bodyRoot.updateMatrixWorld(true);
@@ -5658,9 +5782,7 @@ export class CarView {
     // Kaze keeps the detailed hero GLB set; the other three cars use
     // the Phase 6 authored contract GLBs. Procedural remains only as
     // load failure fallback for every car.
-    const lodFile = String(this.spec.id) === "kaze-gt"
-      ? `kaze-gt-lod${lodIndex}.glb`
-      : this.spec.modelLods[lodIndex];
+    const lodFile = this.spec.modelLods[lodIndex];
     const spec = this.spec;
     const colorHex = this.colorHex;
     const ghost = this.ghost;
@@ -6230,7 +6352,7 @@ class ParticlePool {
 
 export class Effects {
   readonly group = new THREE.Group();
-  private smoke = new ParticlePool(1050, THREE.NormalBlending);
+  private smoke = new ParticlePool(1, THREE.NormalBlending);
   private sparks = new ParticlePool(320, THREE.AdditiveBlending);
   private skidMesh: THREE.InstancedMesh;
   private skidCapacity = 420;
@@ -6260,7 +6382,7 @@ export class Effects {
     this.specId = String(spec.id);
     this.profile = profileFor(this.specId);
     this.dims = computeDims(spec, this.profile);
-    this.group.add(this.smoke.points, this.sparks.points);
+    this.group.add(this.sparks.points);
     this.skidMesh = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({
@@ -6279,7 +6401,7 @@ export class Effects {
       this.dummy.updateMatrix();
       this.skidMesh.setMatrixAt(i, this.dummy.matrix);
     }
-    this.group.add(this.skidMesh);
+    this.skidMesh.visible = false;
   }
 
   setParticleScale(scale: number): void {
@@ -6499,12 +6621,6 @@ export class Effects {
             drag: 1.1, buoy: 0.4, gravity: 0
           });
         }
-        this.smoke.spawn({
-          x, y: state.y + tip.y, z,
-          vx: -fx * 3.2 + state.vx * 0.32, vy: 0.45, vz: -fz * 3.2 + state.vz * 0.32,
-          life: 0.5 + bang * 0.35, size: 0.2 * sizeScale, growth: 1.1, alpha: 0.26,
-          r: 0.3, g: 0.29, b: 0.28, drag: 1.6, buoy: 0.8, gravity: 0
-        });
       }
     }
 

@@ -84,6 +84,128 @@ export function applyTextureSampling(texture: THREE.Texture, anisotropy: number)
   texture.anisotropy = Number.isFinite(override) && override > 0 ? override : anisotropy;
 }
 
+// KTX2 critical and deferred color maps. ETC1S keeps color
+// and alpha maps compressed in VRAM (a 1024 alpha card drops
+// from 5.3 MiB RGBA with mips to under 0.7 MiB in BC1 or ETC2
+// form) and ships its mip chain in the file, so upload skips
+// mip generation. Normal maps stay WebP: ETC1S banding shows
+// first in tangent space data, so normals take the 512 tier
+// in tools/texture_tier.py instead. The loader chunk and
+// Basis transcoder load lazily on first KTX2 task, the same
+// split authoredAssets uses for building GLBs, so the menu
+// shell never parses them. Main registers the renderer once
+// beside setAuthoredStartupRenderer; without it KTX2 tasks
+// fall back to their canvas surfaces instead of blanking.
+let textureStartupRenderer: THREE.WebGLRenderer | null = null;
+let ktx2LoaderPromise: Promise<{
+  loadAsync: (url: string) => Promise<THREE.CompressedTexture>;
+} | null> | null = null;
+const ktx2Cache = new Map<string, Promise<THREE.CompressedTexture | null>>();
+
+export function setTextureStartupRenderer(
+  renderer: THREE.WebGLRenderer | null
+): void {
+  textureStartupRenderer = renderer;
+}
+
+function loadKtx2(url: string): Promise<THREE.CompressedTexture | null> {
+  let cached = ktx2Cache.get(url);
+  if (cached) return cached;
+  cached = (async () => {
+    if (!textureStartupRenderer) return null;
+    if (!ktx2LoaderPromise) {
+      ktx2LoaderPromise = import("three/addons/loaders/KTX2Loader.js")
+        .then(({ KTX2Loader }) => {
+          const loader = new KTX2Loader();
+          loader.setWorkerLimit(2);
+          loader.detectSupport(textureStartupRenderer as THREE.WebGLRenderer);
+          if (typeof document !== "undefined") {
+            document.body.dataset.arcaTextureKtx2 = "1";
+          }
+          return loader;
+        })
+        .catch(() => null);
+    }
+    const loader = await ktx2LoaderPromise;
+    if (!loader) return null;
+    try {
+      return await loader.loadAsync(url);
+    } catch {
+      return null;
+    }
+  })();
+  ktx2Cache.set(url, cached);
+  return cached;
+}
+
+// Swap a canvas fallback texture object into a compressed
+// texture in place. Materials across world.ts already hold
+// the fallback object, so identity must survive the swap:
+// mipmaps, format and the compressed flag move onto it and
+// the canvas GPU copy is disposed first. Roles sharing one
+// KTX2 file share the decoded mipmaps array; each texture
+// object still uploads its own compressed copy, which at
+// BC1 rates stays far below the single RGBA copy it replaces.
+function applyCompressedTexture(
+  target: THREE.Texture,
+  compressed: THREE.CompressedTexture,
+  options: { srgb: boolean; repeat: boolean; anisotropy: number }
+): void {
+  target.dispose();
+  const mutable = target as THREE.Texture & {
+    isCompressedTexture?: boolean;
+    mipmaps: THREE.CompressedTexture["mipmaps"];
+  };
+  mutable.isCompressedTexture = true;
+  mutable.mipmaps = compressed.mipmaps;
+  target.format = compressed.format;
+  target.type = compressed.type;
+  target.image = compressed.image;
+  target.premultiplyAlpha = compressed.premultiplyAlpha;
+  target.wrapS = options.repeat
+    ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  target.wrapT = options.repeat
+    ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  target.colorSpace = options.srgb
+    ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  applyTextureSampling(target, options.anisotropy);
+  // Mips ship in the KTX2 file; generating them again would
+  // need an uncompressed source that no longer exists.
+  target.generateMipmaps = false;
+  target.minFilter = compressed.mipmaps.length > 1
+    ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+  target.needsUpdate = true;
+}
+
+
+export async function loadCompressedTextureInto(
+  target: THREE.Texture,
+  url: string,
+  options: { srgb: boolean; repeat: boolean; anisotropy: number }
+): Promise<boolean> {
+  const compressed = await loadKtx2(url);
+  if (!compressed) return false;
+  applyCompressedTexture(target, compressed, options);
+  return true;
+}
+
+export function compressedTexturePlaceholder(
+  srgb: boolean,
+  repeat: boolean,
+  anisotropy: number
+): THREE.Texture {
+  const canvas = typeof document !== "undefined"
+    ? document.createElement("canvas") : null;
+  if (canvas) { canvas.width = 4; canvas.height = 4; }
+  const texture = new THREE.Texture(canvas as HTMLCanvasElement);
+  texture.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  texture.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  applyTextureSampling(texture, anisotropy);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function toTexture(canvas: HTMLCanvasElement, srgb: boolean, anisotropy: number): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
@@ -1043,7 +1165,7 @@ export function buildEnvironmentTexture(): THREE.CanvasTexture {
 
 // ---------------------------------------------------------------------------
 // Hairpin fidelity slice textures. Authored WebP files live under
-// public/assets/slice and load asynchronously. Every texture starts life
+// public/assets/jp-v1/signs and load asynchronously. Every texture starts life
 // showing a procedural canvas fallback, so geometry never waits on the
 // network and a missing or failed file degrades to the canvas surface
 // instead of a blank or black material. Color and alpha maps are sRGB,
@@ -1065,7 +1187,7 @@ export interface SliceTextures {
   roof: THREE.Texture;
   tirewall: THREE.Texture;
   signAtlas: THREE.Texture;
-  /** Photographic ground layers for applyGroundBlend (desktop-v4/nature). */
+  /** Photographic ground layers for applyGroundBlend (jp-v1/nature). */
   groundLayers: GroundLayers;
   all: THREE.Texture[];
   /** Resolves once every file has either loaded or fallen back,
@@ -1080,12 +1202,12 @@ export interface SliceTextures {
 }
 
 // Shipped slice files. Since 0.4.0 only the sign atlas remains in
-// public/assets/slice: the desktop photographic pack overrides every
+// public/assets/jp-v1/signs: the desktop photographic pack overrides every
 // other slice role, so the retired files were never downloaded and only
 // inflated dist. Slice texture objects below still exist as canvas
 // fallback targets that desktop entries swap in place.
 export const SLICE_TEXTURE_FILES = [
-  "sign-atlas.webp"
+  "sign-atlas.ktx2"
 ] as const;
 
 type AlphaKind = "canopy" | "pine" | "palm" | "shrub" | "grass";
@@ -1262,13 +1384,13 @@ interface SliceLoadOptions {
 export const CRITICAL_TEXTURE_ROLES = [
   "roadAsphaltColor", "roadAsphaltNormal", "roadAsphaltRough",
   "groundColor", "groundNormal", "groundRough",
-  "canopyAlpha", "pineAlpha", "palmAlpha", "shrubAlpha",
-  "grassAlpha", "facadeColor"
+  "canopyAlpha", "pineAlpha", "shrubAlpha",
+  "grassAlpha"
 ] as const;
 
 export const DEFERRED_TEXTURE_ORDER = [
   "skyHdri",
-  "groundLayer:grass-color.webp", "groundLayer:forest-color.webp",
+  "groundLayer:grass-color.ktx2", "groundLayer:forest-color.ktx2",
   "groundLayer:grass-normal.webp", "groundLayer:forest-normal.webp",
   "asphaltDetailColor", "asphaltDetailNormal", "asphaltDetailRough",
   "roofColor", "barkColor", "barkNormal",
@@ -1278,10 +1400,10 @@ export const DEFERRED_TEXTURE_ORDER = [
   "roadConcreteColor", "roadConcreteNormal", "roadConcreteRough",
   "roadGravelColor", "roadGravelNormal", "roadGravelRough",
   "roadDirtColor", "roadDirtNormal", "roadDirtRough",
-  "groundLayer:dirt-color.webp", "groundLayer:scree-color.webp",
-  "groundLayer:cliff-color.webp", "groundLayer:concrete-color.webp",
+  "groundLayer:dirt-color.ktx2", "groundLayer:scree-color.ktx2",
+  "groundLayer:cliff-color.ktx2", "groundLayer:concrete-color.ktx2",
   "groundLayer:cliff-normal.webp", "groundLayer:gravel-normal.webp",
-  "groundLayer:sand-color.webp", "groundLayer:sand-normal.webp",
+  "groundLayer:sand-color.ktx2", "groundLayer:sand-normal.webp",
   "atlasColor", "tirewallColor", "signAtlas"
 ] as const;
 
@@ -1400,12 +1522,12 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
   const cutout = { srgb: true, repeat: false } as const;
 
   const asphalt: SurfaceSet = {
-    map: make("asphalt-color.webp", fallback.asphalt.map.image as HTMLCanvasElement, tiling),
+    map: make("asphalt-color.ktx2", fallback.asphalt.map.image as HTMLCanvasElement, tiling),
     normalMap: make("asphalt-normal.webp", fallback.asphalt.normalMap.image as HTMLCanvasElement, linearTiling),
     roughnessMap: make("asphalt-rough.webp", fallback.asphalt.roughnessMap.image as HTMLCanvasElement, linearTiling)
   };
   const cliff: SurfaceSet = {
-    map: make("cliff-color.webp", fallback.rock.map.image as HTMLCanvasElement, tiling),
+    map: make("cliff-color.ktx2", fallback.rock.map.image as HTMLCanvasElement, tiling),
     normalMap: make("cliff-normal.webp", fallback.rock.normalMap.image as HTMLCanvasElement, linearTiling),
     roughnessMap: make("cliff-rough.webp", fallback.rock.roughnessMap.image as HTMLCanvasElement, linearTiling)
   };
@@ -1415,19 +1537,19 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     roughnessMap: fallback.ground.roughnessMap
   };
   const bark: SurfaceSet = {
-    map: make("bark-color.webp", fallback.rock.map.image as HTMLCanvasElement, { srgb: true, repeat: true, repeatScale: [2, 3] }),
+    map: make("bark-color.ktx2", fallback.rock.map.image as HTMLCanvasElement, { srgb: true, repeat: true, repeatScale: [2, 3] }),
     normalMap: make("bark-normal.webp", fallback.rock.normalMap.image as HTMLCanvasElement, { srgb: false, repeat: true, repeatScale: [2, 3] }),
     roughnessMap: fallback.rock.roughnessMap
   };
-  const canopy = make("canopy-alpha.webp", alphaFallbackCanvas("canopy", 41001), cutout);
-  const pine = make("pine-alpha.webp", alphaFallbackCanvas("pine", 42002), cutout);
-  const palm = make("palm-alpha.webp", alphaFallbackCanvas("palm", 43003), cutout);
-  const shrub = make("shrub-alpha.webp", alphaFallbackCanvas("shrub", 44004), cutout);
-  const grass = make("grass-alpha.webp", alphaFallbackCanvas("grass", 45005), cutout);
-  const facade = make("facade-color.webp", fallback.atlas.image as HTMLCanvasElement, cutout);
+  const canopy = make("canopy-alpha.ktx2", alphaFallbackCanvas("canopy", 41001), cutout);
+  const pine = make("pine-alpha.ktx2", alphaFallbackCanvas("pine", 42002), cutout);
+  const palm = canopy; // Palm identity is suppressed in the Japan valley; keep the material slot on canopy alpha.
+  const shrub = make("shrub-alpha.ktx2", alphaFallbackCanvas("shrub", 44004), cutout);
+  const grass = make("grass-alpha.ktx2", alphaFallbackCanvas("grass", 45005), cutout);
+  const facade = fallback.atlas; // Authored building facade pack is retired; Japan houses use vertex color.
   const roof = make("roof-color.webp", fallback.atlas.image as HTMLCanvasElement, { srgb: true, repeat: true, repeatScale: [2, 2] });
   const tirewall = make("tirewall-color.webp", fallback.patch.image as HTMLCanvasElement, tiling);
-  const signAtlas = make("sign-atlas.webp", fallback.atlas.image as HTMLCanvasElement, cutout);
+  const signAtlas = make("sign-atlas.ktx2", fallback.atlas.image as HTMLCanvasElement, cutout);
 
   // Desktop CC0 photographic overrides. The manifest is generated with
   // the asset ledger; missing manifest or files keep the authored slice
@@ -1464,10 +1586,8 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     barkNormal: [bark.normalMap],
     canopyAlpha: [canopy],
     pineAlpha: [pine],
-    palmAlpha: [palm],
     shrubAlpha: [shrub],
     grassAlpha: [grass],
-    facadeColor: [facade],
     roofColor: [roof],
     signAtlas: [signAtlas],
     atlasColor: [fallback.atlas],
@@ -1477,22 +1597,20 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
   // uploaded at all. The manifest fetch decides, so slice loads start
   // only after it resolves; canvas fallbacks cover the gap either way.
   const sliceRoleByFile: Record<string, string> = {
-    "asphalt-color.webp": "asphaltDetailColor",
+    "asphalt-color.ktx2": "asphaltDetailColor",
     "asphalt-normal.webp": "asphaltDetailNormal",
     "asphalt-rough.webp": "asphaltDetailRough",
-    "cliff-color.webp": "cliffColor",
+    "cliff-color.ktx2": "cliffColor",
     "cliff-normal.webp": "cliffNormal",
     "cliff-rough.webp": "cliffRough",
     "ground-color.webp": "groundColor",
     "ground-normal.webp": "groundNormal",
-    "bark-color.webp": "barkColor",
+    "bark-color.ktx2": "barkColor",
     "bark-normal.webp": "barkNormal",
-    "canopy-alpha.webp": "canopyAlpha",
-    "pine-alpha.webp": "pineAlpha",
-    "palm-alpha.webp": "palmAlpha",
-    "shrub-alpha.webp": "shrubAlpha",
-    "grass-alpha.webp": "grassAlpha",
-    "facade-color.webp": "facadeColor",
+    "canopy-alpha.ktx2": "canopyAlpha",
+    "pine-alpha.ktx2": "pineAlpha",
+    "shrub-alpha.ktx2": "shrubAlpha",
+    "grass-alpha.ktx2": "grassAlpha",
     "roof-color.webp": "roofColor",
     "tirewall-color.webp": "tirewallColor"
   };
@@ -1506,7 +1624,7 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
   const desktopSourceCache = new Map<string, THREE.Texture["source"]>();
   const loadDesktopImage = (
     file: string,
-    pack = "desktop"
+    pack = "jp-v1"
   ): Promise<HTMLImageElement | null> => {
     const cacheKey = `${pack}/${file}`;
     let imagePromise = desktopImageCache.get(cacheKey);
@@ -1532,7 +1650,7 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
   const buildDesktopTasks = async (): Promise<void> => {
     let entries: Array<{ role: string; file: string; pack?: string; srgb?: boolean; repeat?: boolean }> = [];
     try {
-      const response = await fetch(`${base}assets/desktop/manifest.json`, { cache: "force-cache" });
+      const response = await fetch(`${base}assets/jp-v1/manifest.json`, { cache: "force-cache" });
       if (response.ok) {
         const manifest = await response.json() as { assets?: typeof entries };
         entries = (manifest.assets ?? []).filter((entry) =>
@@ -1549,8 +1667,23 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
       // when the desktop pack is absent, and then it is the
       // surface itself, so it is critical too.
       addTask(`slice:${task.file}`, true, () => new Promise<void>((resolve) => {
+        if (task.file.endsWith(".ktx2")) {
+          void loadKtx2(`${base}assets/jp-v1/signs/${task.file}`).then((compressed) => {
+            if (compressed) {
+              applyCompressedTexture(task.texture, compressed, {
+                srgb: true, repeat: false, anisotropy
+              });
+              loaded.push(task.file);
+              queueUpload([task.texture], true, task.file);
+            } else {
+              fellBack.push(task.file);
+            }
+            resolve();
+          });
+          return;
+        }
         loader.load(
-          `${base}assets/slice/${task.file}`,
+          `${base}assets/jp-v1/signs/${task.file}`,
           (image) => {
             task.texture.dispose();
             task.texture.image = image.image as HTMLImageElement;
@@ -1572,11 +1705,11 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
       if (entry.role === "skyHdri" || entry.file.endsWith(".hdr")) {
         addTask(entry.role, critical, () => new Promise<void>((resolve) => {
           new HDRLoader().load(
-            `${base}assets/desktop/${entry.file}`,
+            `${base}assets/${entry.pack ?? "jp-v1"}/${entry.file}`,
             (texture) => {
               texture.mapping = THREE.EquirectangularReflectionMapping;
               texture.colorSpace = THREE.LinearSRGBColorSpace;
-              loaded.push(`${entry.pack ?? "desktop"}/${entry.file}`);
+              loaded.push(`${entry.pack ?? "jp-v1"}/${entry.file}`);
               // Find the sun texel so the sky dome and IBL can rotate
               // the photo sun onto the directional light azimuth.
               // Without this the HDRI sun sat east-southeast while
@@ -1607,7 +1740,7 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
             },
             undefined,
             () => {
-              fellBack.push(`${entry.pack ?? "desktop"}/${entry.file}`);
+              fellBack.push(`${entry.pack ?? "jp-v1"}/${entry.file}`);
               resolve();
             }
           );
@@ -1615,14 +1748,33 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
         continue;
       }
       addTask(entry.role, critical, async () => {
+        if (entry.file.endsWith(".ktx2")) {
+          const compressed = await loadKtx2(
+            `${base}assets/${entry.pack ?? "jp-v1"}/${entry.file}`);
+          if (compressed) {
+            for (const texture of desktopTargets[entry.role]) {
+              applyCompressedTexture(texture, compressed, {
+                srgb: entry.srgb !== false,
+                repeat: entry.repeat !== false,
+                anisotropy
+              });
+              if (!all.includes(texture)) all.push(texture);
+            }
+            loaded.push(`${entry.pack ?? "jp-v1"}/${entry.file}`);
+            queueUpload(desktopTargets[entry.role], critical, entry.role);
+          } else {
+            fellBack.push(`${entry.pack ?? "jp-v1"}/${entry.file}`);
+          }
+          return;
+        }
         // Rock and basalt roles share the same rock-face files. Cache
         // the decoded image per file so duplicates neither download
         // nor decode twice; each role still gets its own texture.
-        const imageElement = await loadDesktopImage(entry.file, entry.pack ?? "desktop");
+        const imageElement = await loadDesktopImage(entry.file, entry.pack ?? "jp-v1");
         if (imageElement) {
           for (const texture of desktopTargets[entry.role]) {
             texture.dispose();
-            const sourceKey = `${entry.pack ?? "desktop"}/${entry.file}`;
+            const sourceKey = `${entry.pack ?? "jp-v1"}/${entry.file}`;
             const sharedSource = desktopSourceCache.get(sourceKey);
             if (sharedSource) {
               texture.source = sharedSource;
@@ -1637,16 +1789,16 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
             texture.needsUpdate = true;
             if (!all.includes(texture)) all.push(texture);
           }
-          loaded.push(`${entry.pack ?? "desktop"}/${entry.file}`);
+          loaded.push(`${entry.pack ?? "jp-v1"}/${entry.file}`);
           queueUpload(desktopTargets[entry.role], critical, entry.role);
         } else {
-          fellBack.push(`${entry.pack ?? "desktop"}/${entry.file}`);
+          fellBack.push(`${entry.pack ?? "jp-v1"}/${entry.file}`);
         }
       });
     }
   };
 
-  // Ground photographic layers (desktop-v4/nature). Each texture starts on a
+  // Ground photographic layers (jp-v1/nature). Each texture starts on a
   // canvas or slice fallback image and swaps in place when its file
   // arrives, the same contract as the slice and desktop sets above,
   // so blend materials built at construction time never wait and a
@@ -1663,14 +1815,30 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     applyTextureSampling(texture, anisotropy);
     texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     texture.needsUpdate = true;
-    texture.name = `desktop-v4/nature/${file}`;
+    texture.name = `jp-v1/nature/${file}`;
     all.push(texture);
     // Ground blend layers are deferred detail: the critical
     // ground set already covers the garage read, and these
     // deferred layers swap in behind it in DEFERRED_TEXTURE_ORDER.
     addTask(`groundLayer:${file}`, false, () => new Promise<void>((resolve) => {
+      if (file.endsWith(".ktx2")) {
+        void loadKtx2(`${base}assets/jp-v1/nature/${file}`)
+          .then((compressed) => {
+            if (compressed) {
+              applyCompressedTexture(texture, compressed, {
+                srgb, repeat: true, anisotropy
+              });
+              loaded.push(`jp-v1/nature/${file}`);
+              queueUpload([texture], false, `groundLayer:${file}`);
+            } else {
+              fellBack.push(`jp-v1/nature/${file}`);
+            }
+            resolve();
+          });
+        return;
+      }
       loader.load(
-        `${base}assets/desktop-v4/nature/${file}`,
+        `${base}assets/jp-v1/nature/${file}`,
         (image) => {
           texture.dispose();
           texture.image = image.image as HTMLImageElement;
@@ -1679,13 +1847,13 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
           texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
           applyTextureSampling(texture, anisotropy);
           texture.needsUpdate = true;
-          loaded.push(`desktop-v4/nature/${file}`);
+          loaded.push(`jp-v1/nature/${file}`);
           queueUpload([texture], false, `groundLayer:${file}`);
           resolve();
         },
         undefined,
         () => {
-          fellBack.push(`desktop-v4/nature/${file}`);
+          fellBack.push(`jp-v1/nature/${file}`);
           resolve();
         }
       );
@@ -1693,17 +1861,17 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
     return texture;
   };
   const groundLayers: GroundLayers = {
-    grass: groundLayer("grass-color.webp", fallback.ground.map.image as HTMLCanvasElement, true),
-    forest: groundLayer("forest-color.webp", fallback.ground.map.image as HTMLCanvasElement, true),
-    dirt: groundLayer("dirt-color.webp", fallback.dirt.map.image as HTMLCanvasElement, true),
-    scree: groundLayer("scree-color.webp", fallback.gravel.map.image as HTMLCanvasElement, true),
-    cliff: groundLayer("cliff-color.webp", cliff.map.image as HTMLCanvasElement, true),
-    concrete: groundLayer("concrete-color.webp", fallback.concrete.map.image as HTMLCanvasElement, true),
+    grass: groundLayer("grass-color.ktx2", fallback.ground.map.image as HTMLCanvasElement, true),
+    forest: groundLayer("forest-color.ktx2", fallback.ground.map.image as HTMLCanvasElement, true),
+    dirt: groundLayer("dirt-color.ktx2", fallback.dirt.map.image as HTMLCanvasElement, true),
+    scree: groundLayer("scree-color.ktx2", fallback.gravel.map.image as HTMLCanvasElement, true),
+    cliff: groundLayer("cliff-color.ktx2", cliff.map.image as HTMLCanvasElement, true),
+    concrete: groundLayer("concrete-color.ktx2", fallback.concrete.map.image as HTMLCanvasElement, true),
     grassNormal: groundLayer("grass-normal.webp", fallback.ground.normalMap.image as HTMLCanvasElement, false),
     forestNormal: groundLayer("forest-normal.webp", fallback.ground.normalMap.image as HTMLCanvasElement, false),
     cliffNormal: groundLayer("cliff-normal.webp", cliff.normalMap.image as HTMLCanvasElement, false),
     gravelNormal: groundLayer("gravel-normal.webp", fallback.gravel.normalMap.image as HTMLCanvasElement, false),
-    sand: groundLayer("sand-color.webp", fallback.dirt.map.image as HTMLCanvasElement, true),
+    sand: groundLayer("sand-color.ktx2", fallback.dirt.map.image as HTMLCanvasElement, true),
     sandNormal: groundLayer("sand-normal.webp", fallback.gravel.normalMap.image as HTMLCanvasElement, false),
     all: []
   };
@@ -1788,7 +1956,7 @@ export function loadSliceTextures(anisotropy: number, fallback: WorldTextures): 
 // ---------------------------------------------------------------------------
 // Ground photographic blend (asset cycle v2).
 //
-// Six CC0 photographic layers from public/assets/desktop-v4/nature (grass,
+// Six CC0 photographic layers from public/assets/jp-v1/nature (grass,
 // forest floor, dirt, scree, cliff strata, concrete; height in the
 // color alpha channel) plus four detail normals, blended in one
 // MeshStandardMaterial shader injection. Weights come from geometry

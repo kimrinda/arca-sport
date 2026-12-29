@@ -8,7 +8,7 @@
 # Textures: photographic facade class. Plaster, brick, stone, timber,
 # siding, roof tile, metal roof, concrete, metal, paint and door use
 # CC0 Poly Haven captures graded by tools/generate_facade_textures.py
-# into public/assets/desktop-v3/buildings (color 2048, normal, packed
+# into public/assets/jp-v1/buildings (color 2048, normal, packed
 # ORM) and referenced from the GLBs by relative URI, so one shared
 # pack serves every building instead of an embedded copy per file.
 # Curtain, burlap, foliage and the alpha decals stay original
@@ -38,9 +38,9 @@ MODELS = os.path.join(ROOT, "public", "assets", "models")
 PREVIEW = os.environ.get("BK_PREVIEW") or os.path.abspath(os.path.join(
     ROOT, "..", "..", "your_files",
     "arca-sport-integration-fidelity-gate", "vegetation-buildings"))
-TEXDIR = os.path.join(ROOT, "public", "assets", "desktop", "final")
-FACADE = os.path.join(ROOT, "public", "assets", "desktop-v3", "buildings")
-FACADE_URI = "../desktop-v3/buildings/"
+TEXDIR = os.path.join(ROOT, "public", "assets", "jp-v1", "final")
+FACADE = os.path.join(ROOT, "public", "assets", "jp-v1", "buildings")
+FACADE_URI = "../buildings/"
 # Material image key -> facade pack key. Variant buildings swap the
 # color grade per variant while sharing normal and ORM maps, so the
 # B and C facades never repeat the base capture stamp.

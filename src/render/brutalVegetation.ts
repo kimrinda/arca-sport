@@ -11,6 +11,10 @@ import {
   applyWindSway,
   resolveWindField
 } from "./windField.js";
+import {
+  compressedTexturePlaceholder,
+  loadCompressedTextureInto
+} from "./textures.js";
 
 /** Structural subset of the textures.ts SurfaceSet, kept local so this
  * module never pulls the texture builders into its import graph. */
@@ -23,7 +27,7 @@ export interface BrutalBarkTextureSet {
 //
 // Foliage mass is oriented leaf cluster alpha cards with real sky
 // holes, never solid lobe shells. Shrub and coffee cards sample the
-// photographic CC0 leaf cluster atlas (desktop-v3 vegetation pack,
+// photographic CC0 leaf cluster atlas (jp-v1 vegetation pack,
 // provenance in its manifest.json); the painted canvas leaf atlas
 // they used before drew flat ellipse leaves that read as pixel
 // leaves at chase distance. Grass is bent blade ribbon clumps near
@@ -82,7 +86,7 @@ export interface BrutalVegetationTextures {
   shrub?: THREE.Texture;
   /** Existing canopy leaf texture, used as speckle on solid volumes. */
   canopy?: THREE.Texture;
-  /** Photographic leaf cluster atlas, desktop-v3 vegetation pack.
+  /** Photographic leaf cluster atlas, jp-v1 vegetation pack.
    * Pass the same texture instance branchVegetation loads so the
    * 2048 atlas uploads once. When absent this module loads it from
    * leafAtlasUrl, which is a second GPU copy until the caller shares. */
@@ -184,6 +188,10 @@ export interface BrutalVegetationStats {
   quality: string;
   density: number;
   seed: number;
+  /** Identity kinds suppressed for the Japan world, by kind. */
+  suppressedIdentity: Record<string, number>;
+  visibleDraws: number;
+  visibleTriangles: number;
 }
 
 export interface BrutalVegetationGroup extends THREE.Group {
@@ -193,6 +201,8 @@ export interface BrutalVegetationGroup extends THREE.Group {
   windUniform: { value: number };
   windField: WindField;
   updateWind: (elapsedSeconds: number) => void;
+  /** Distance gate per chunk mesh by kind. */
+  update: (focus: { x: number; z: number }) => void;
   /** Disposes geometry, materials and procedural textures owned here. */
   dispose: () => void;
 }
@@ -508,7 +518,7 @@ interface ClusterPalette {
   /** Berry octahedra on the lobe shell, UV pinned to the sentinel
    * texel the cluster shader paints from vertex colour. */
   berriesPerLobe?: number;
-  /** Photographic atlas tile indices, desktop-v3 vegetation atlas
+  /** Photographic atlas tile indices, jp-v1 vegetation atlas
    * 4 by 4 grid. Shrub tiles 5 and 14, coffee tiles 4 and 12. */
   tiles: [number, number];
 }
@@ -1623,9 +1633,16 @@ export function buildBrutalVegetation(
   // branchVegetation atlas instance in textures.atlas.
   let leafTex = tex.atlas ?? tex.canopy;
   if (!leafTex && typeof document !== "undefined") {
-    leafTex = new THREE.TextureLoader().load(
-      options.leafAtlasUrl ??
-        "assets/desktop-v3/vegetation/leaf-cluster-atlas.webp");
+    const leafAtlasUrl = options.leafAtlasUrl ??
+      "assets/jp-v1/vegetation/leaf-cluster-atlas.ktx2";
+    leafTex = leafAtlasUrl.endsWith(".ktx2")
+      ? compressedTexturePlaceholder(true, false, anisotropy)
+      : new THREE.TextureLoader().load(leafAtlasUrl);
+    if (leafAtlasUrl.endsWith(".ktx2")) {
+      void loadCompressedTextureInto(leafTex, leafAtlasUrl, {
+        srgb: true, repeat: false, anisotropy
+      });
+    }
     leafTex.colorSpace = THREE.SRGBColorSpace;
     leafTex.anisotropy = anisotropy;
     leafTex.wrapS = leafTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -1799,9 +1816,9 @@ export function buildBrutalVegetation(
   allMaterials.push(litterMaterial);
 
   // --- geometries -------------------------------------------------------------
-  const bladesPerClump = quality === "ultra" ? 28
-    : quality === "high" ? 21
-    : quality === "medium" ? 16 : 12;
+  const bladesPerClump = quality === "ultra" ? 20
+    : quality === "high" ? 13
+    : quality === "medium" ? 12 : 9;
   const grassGeo = grassClumpGeo(seed + 1313, bladesPerClump - 2);
   const grassGeoB = grassClumpGeo(seed + 1414, bladesPerClump + 2);
   const grassLitterGeo = litterGeo(seed + 1515);
@@ -1865,6 +1882,10 @@ export function buildBrutalVegetation(
   // large and sparse. Bounding spheres are computed from the actual
   // instance matrices, then expanded by the geometry radius so crown
   // overhang never clips at a cell edge.
+  const cullMeshes: Array<{
+    mesh: THREE.InstancedMesh; center: THREE.Vector3; radius: number;
+    triangles: number; range: number;
+  }> = [];
   const addKind = (
     name: string,
     geo: THREE.BufferGeometry,
@@ -1920,6 +1941,16 @@ export function buildBrutalVegetation(
       mesh.frustumCulled = true;
       group.add(mesh);
       draws++;
+      if (mesh.boundingSphere) {
+        const range = name.startsWith("Grass") ? 145
+          : name === "Shrub" || name === "Fern" ? 260
+          : name === "Canopy" || name === "Branch" ? 400 : 230;
+        cullMeshes.push({
+          mesh, center: mesh.boundingSphere.center.clone(),
+          radius: mesh.boundingSphere.radius,
+          triangles: geoTris * cell.length, range
+        });
+      }
     }
     const triangles = Math.round(geoTris * placements.length);
     byKind[name] = {
@@ -1934,16 +1965,16 @@ export function buildBrutalVegetation(
   // frame for variety no chase camera resolves. Instance count,
   // tint variation and density are unchanged.
   addKind("Grass", grassGeo, grassMaterial,
-    [...grass, ...grassB, ...grassFar], false, true, 128);
+    [...grass, ...grassB, ...grassFar], false, true, 72);
   addKind("GrassB", grassGeoB, grassMaterial, [], false, false, 128);
   // Far clumps ride the Grass kind above. The empty GrassFar kind
   // keeps the stats shape stable for existing readers.
   addKind("GrassFar", grassClumpGeo(seed + 1616, 1), grassMaterial, [], false, false, 160);
   addKind("GrassLitter", grassLitterGeo, litterMaterial, grassLitter, false, true, 160);
   addKind("Fern", fernGeo, fernMaterial, fern, false, false, 168);
-  addKind("Frond", frondGeometry, frondMaterial, frond, false, false, 134);
+  addKind("Frond", frondGeometry, frondMaterial, [], false, false, 134);
   addKind("Shrub", shrubGeo, shrubMaterial, shrub, false, false, 168);
-  addKind("Coffee", coffeeGeo, coffeeMaterial, coffee, false, false, 118);
+  addKind("Coffee", coffeeGeo, coffeeMaterial, [], false, false, 118);
   addKind("Canopy", canopyGeo, canopyMaterial, canopy, true, false, 168);
   addKind("Branch", branchGeometry, barkMaterial, branch, true, true, 168);
   addKind("Fringe", fringeGeo, fringeMaterial, fringe, false, false, 134);
@@ -1994,7 +2025,10 @@ export function buildBrutalVegetation(
     byKind,
     quality,
     density,
-    seed
+    seed,
+    suppressedIdentity: { coffee: coffee.length, frond: frond.length },
+    visibleDraws: draws,
+    visibleTriangles: totalTriangles
   };
   group.group = group;
   group.stats = stats;
@@ -2002,6 +2036,22 @@ export function buildBrutalVegetation(
   group.windField = windField;
   group.updateWind = (elapsedSeconds: number) => {
     windField.update(elapsedSeconds);
+  };
+  group.update = (focus: { x: number; z: number }) => {
+    let visibleDraws = 0;
+    let visibleTriangles = 0;
+    for (const entry of cullMeshes) {
+      const dist = Math.hypot(focus.x - entry.center.x,
+        focus.z - entry.center.z) - entry.radius;
+      const visible = dist < entry.range;
+      entry.mesh.visible = visible;
+      if (visible) {
+        visibleDraws++;
+        visibleTriangles += entry.triangles;
+      }
+    }
+    stats.visibleDraws = visibleDraws;
+    stats.visibleTriangles = Math.round(visibleTriangles);
   };
   group.userData.brutalVegetationStats = stats;
   group.dispose = () => {

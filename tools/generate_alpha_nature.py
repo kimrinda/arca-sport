@@ -21,7 +21,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-FINAL = ROOT / "public" / "assets" / "desktop" / "final"
+FINAL = ROOT / "public" / "assets" / "jp-v1" / "final"
 FILES = {
     "canopy-alpha.webp": 0.78,
     "pine-alpha.webp": 0.84,
