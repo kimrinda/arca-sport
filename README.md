@@ -1,11 +1,11 @@
 # Arca Sport
 
-Original browser drift time attack with four hero cars on a coastal
-volcanic circuit, built with TypeScript and Three.js.
+Original browser drift time attack with four hero cars on a modern rural Japan
+touge circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.15.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.16.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
 hardware and touch devices. The full game download is about 86
@@ -13,15 +13,16 @@ MB. First open is a light menu over a scene image. Pressing Drive shows
 a real loading bar that stays until the circuit is truly ready, so a
 fast connection helps on first load.
 
-Pick a car in the garage, then attack **Karang Selatan**, a 2.4 km closed
-circuit that starts at a small harbor, crosses a tied arch estuary bridge,
-then climbs a steep mountain pass through basalt switchbacks, coffee
-ledges, and pine highland to a 118 m crest and lighthouse hairpin. One
-side is a high fractured rock wall close to the shoulder, the other
-falls into a deep ravine toward valley and sea, before the road drops
-steeply back to the rocky coast.
+Pick a car in the garage, then attack **Hakone Valley**, a 2.4 km closed
+circuit that starts in a modern rural village with a brand free
+convenience store and rice paddies, then climbs a steep cedar and
+cypress touge mountain pass to a 118 m crest overlook. One side is a
+high fractured rock wall close to the shoulder, the other falls into a
+deep ravine, before the road drops steeply back to the valley. Curve
+mirrors, guardrail reflectors, chevron boards, a torii, stone lanterns,
+utility poles, and a snow peak backdrop dress the route.
 
-![Kaze GT in the coffee highland sector](docs/images/coffee.jpg)
+![Kaze GT on the mountain pass](docs/images/coffee.jpg)
 
 Staging capture with software rendering from an earlier alpha build.
 Device performance is measured separately with the in game performance
@@ -31,16 +32,18 @@ overlay.
 
 All four cars are original designs with no real world badges. Each one has
 its own geometry, paint colors, engine sound, gearing, and handling tune.
-The Kaze GT carries the authored model budget in this release; the other
-three cars use the earlier procedural construction with the same material
-and lighting treatment.
+All four cars load authored multi LOD GLB models with a shared node
+contract for paint, glass, wheels, rotors, calipers, lamps, and exhaust
+tips. Procedural construction remains only as a load failure fallback.
+Legacy garage and record saves migrate: Alpen RS records move to the
+Mistral W16 and Vulcano V10 records move to the Toro V12.
 
 | Car | Class | Engine | Drive | Power | Character |
 | --- | --- | --- | --- | --- | --- |
 | Kaze GT | Japanese AWD twin turbo GT coupe | 3.8L twin turbo V6 | Rear biased AWD | 565 hp | Heavy, planted, high grip, hard to unsettle |
-| Alpen RS | German RWD performance coupe | 3.0L twin turbo inline six | Rear wheel drive | 510 hp | Balanced and sharp, controlled slides |
-| Sakura RZ | Japanese FR turbo drift coupe | 3.0L turbo inline six | Front engine RWD | 400 hp | Long hood, loose tail, built to live sideways |
-| Vulcano V10 | Italian mid engine V10 wedge | 5.2L naturally aspirated V10 | Mid engine RWD | 640 hp | Fastest here, strongest brakes, least forgiving |
+| Sakura RZ | FR turbo drift coupe | 3.0L turbo inline six | Front engine RWD | 400 hp | Long hood, loose tail, built to live sideways |
+| Toro V12 | Mid engine V12 wedge | 6.5L naturally aspirated V12 | Mid engine RWD | 780 hp | Sharp, loud, unforgiving |
+| Mistral W16 | AWD hyper GT | 8.0L quad turbo W16 | All wheel drive | 1180 hp | Heavy artillery, fastest here |
 
 ## Modes
 
@@ -50,7 +53,7 @@ and lighting treatment.
   linked direction changes that raise the combo multiplier. Barrier
   contact breaks the combo.
 - **Free Run:** no results screen, just drive the circuit.
-- **Practice:** start at the harbor, mountain pass, or crest descent sector.
+- **Practice:** start at the village, mountain pass, or crest descent sector.
 - Results after every timed lap: lap and sector times, drift score, top
   speed, offroad time, contacts, and your local records for that car.
 - Input recording is stored with your best lap in a compact run length
@@ -65,6 +68,8 @@ and lighting treatment.
 | Steer | A D or Left Right | Left stick | Left and right buttons |
 | Handbrake | Space | Bottom or right face button | DRIFT |
 | Boost | Shift | Right bumper | BOOST |
+| Horn | H |  |  |
+| Free rev | G |  |  |
 | Mouse look | Mouse, R recenter | Right stick | Drag |
 | Recover | Backspace | Left face button | Pause menu |
 | Restart run | Shift + R |  | Pause menu |
@@ -99,7 +104,13 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.15.0 is the playtest pass on top of the contact and GPU
+Version 0.16.0 is the master overhaul pass: one road height formula
+for physics, ribbon, relief, skid marks, and contact shadow, spatial
+hash collision for guardrails and registered props, leaner post and
+shadow budgets, crossed plane exhaust flames with one pooled light,
+dual tone horn and free rev, the Hakone Valley Japan dressing layer,
+FogExp2 with morning, golden hour, and dusk presets, and four authored
+multi LOD cars. It builds on the 0.15.0 playtest pass on top of the contact and GPU
 budget release: spline height interpolation removes the staircase
 judder on grades, edge banks no longer swallow the nose, puddles sit
 in the ruts with wet halos, volume sliders cover master, engine,
@@ -142,9 +153,9 @@ It builds on the 0.12.0 light menu and honest loading pass. First open loads onl
 Every car now stores exhaust energy under load and spends it as pops,
 bangs, and flames on lift off, downshift, loaded upshift cut, limiter,
 launch wheelspin, and overrun crackle, with a different tune per engine:
-the Vulcano V10 bangs hardest and flames longest, Sakura RZ crackles
-densest and smokes hardest, Kaze GT pops through its turbos, and Alpen
-RS stays sharp and short. Flames are three nested tongues per exhaust
+the Toro V12 bangs hardest and flames longest, Sakura RZ crackles
+densest and smokes hardest, Kaze GT pops through its turbos, and the
+Mistral W16 rumbles deepest. Flames are three nested tongues per exhaust
 tip with sparks and a bounded local light flash, synced to layered
 synth afterfire. Asphalt drifting builds a thick two layer smoke cloud
 from both rear tires, fronts joining at deep slip, while dirt and gravel
@@ -246,7 +257,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.15.0 is a desktop alpha, not a clean alpha. Known limits: the
+Version 0.16.0 is a desktop alpha, not a clean alpha. Known limits: the
 download is large for a browser game, first load streams tens of megabytes
 of textures and models, texture residency is still high without GPU
 compressed textures, the authored presentation covers the harbor, coffee,
@@ -256,7 +267,7 @@ handling feel are still being playtested.
 
 ## Credits
 
-Arca Sport, Karang Selatan, Kaze GT, Alpen RS, Sakura RZ, and Vulcano V10
+Arca Sport, Hakone Valley, Kaze GT, Sakura RZ, Toro V12, and Mistral W16
 are original, with no real world badges, logos, or copied body designs.
 Authored models, signs, and audio synthesis were made for this project.
 Photographic surface textures and the sky HDRI are CC0 1.0 from Poly

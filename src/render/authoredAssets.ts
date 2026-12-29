@@ -141,7 +141,7 @@ export interface AuthoredPlacement {
 export function authoredAssetUrl(file: string): string {
   const configured = import.meta.env?.BASE_URL ?? "/arca-sport/";
   const base = configured.endsWith("/") ? configured : `${configured}/`;
-  return `${base}assets/models/${file}`;
+  return file.startsWith("assets/") ? `${base}${file}` : `${base}assets/models/${file}`;
 }
 
 // Canonical shared textures. THREE.Cache shares the decoded image

@@ -262,7 +262,7 @@
   },
   {
    "role": "skyHdri",
-   "file": "sky-coastal-afternoon-2k.hdr",
+   "file": "sky-coastal-afternoon-1k.hdr",
    "srgb": false,
    "repeat": false
   }

@@ -6,6 +6,7 @@ import {
   heightOnTrack,
   type TrackSample
 } from "../sim/track.js";
+import { roadProfileDelta } from "../sim/surfaceHeight.js";
 import type { QualityName } from "../sim/quality.js";
 
 // Road relief mesh with baked AO for the authored gate corridors.
@@ -316,7 +317,13 @@ class Spline {
 // the profile delta adds crown, ruts and the shoulder fall, all inside
 // a few centimetres on the driven surface.
 function profileDelta(abs: number, s: number, curvature: number): number {
-  if (abs <= ROAD_HALF_WIDTH) {
+  if (abs <= ROAD_HALF_WIDTH + 0.6) {
+    // Drivable surface delta is zero relative to sampleRoadHeight.
+    // Crown and ruts live in the single source formula; shading and
+    // texture carry settlement read without sinking tyres.
+    return 0;
+  }
+  if (false) {
     // Amplitude budget: the physics height is the spline plus
     // 0.04 m and the tyre bottom sits near spline plus 0.06 m, so
     // the whole driven profile must stay inside about plus or
@@ -394,9 +401,10 @@ class RoadReliefBuilder {
       curvature: frame.curvature, bank: frame.bank, slope: 0,
       corridorHalf: frame.corridorHalf, surface: "asphalt"
     };
+    const drivable = abs <= ROAD_HALF_WIDTH + 0.6;
     let y = heightOnTrack(baseSample, clamp(offset, -7.4, 7.4))
-      + profileDelta(abs, frame.s, frame.curvature) * feather
-      + this.lift + extraLift;
+      + (drivable ? 0 : (profileDelta(abs, frame.s, frame.curvature) - roadProfileDelta(offset)) * feather)
+      + (drivable ? 0 : this.lift) + extraLift;
     const x = frame.x + frame.nx * offset;
     const z = frame.z + frame.nz * offset;
     if (this.options.heightAt && abs > 8.6) {

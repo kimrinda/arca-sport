@@ -7,8 +7,13 @@ import {
   TRACK_LENGTH,
   type SurfaceKind
 } from "./track.js";
+import { createCollisionResult, setCarCapsuleBody, type CarCapsuleBody } from "./collision.js";
+import { ensureGuardrailColliders, worldCollision } from "./worldColliders.js";
 
 export type { CarId, CarSpec } from "./cars.js";
+
+const collisionBody: CarCapsuleBody = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0, halfWheelbase: 1.35, radius: 0.9 };
+const collisionResult = createCollisionResult();
 
 export interface CarInput {
   steer: number;
@@ -1282,6 +1287,23 @@ export function stepCar(
       state.vz -= afterQuery.sample.nz * wallSign * push;
     }
     scrapeYaw(2 + 7 * band);
+  }
+  // Spatial hash colliders: guardrail capsules plus registered
+  // building OBBs, poles, torii and mirrors. Corridor clamp above
+  // is the scrape backstop; this resolve is zero penetration.
+  ensureGuardrailColliders();
+  setCarCapsuleBody(collisionBody, state.x, state.z, state.vx, state.vz,
+    state.yaw, spec.wheelbase, spec.width);
+  worldCollision.resolveCar(collisionBody, collisionResult);
+  if (collisionResult.hit) {
+    state.x = collisionBody.x;
+    state.z = collisionBody.z;
+    state.vx = collisionBody.vx;
+    state.vz = collisionBody.vz;
+    state.contact = true;
+    state.contactSpeed = Math.max(state.contactSpeed, collisionResult.impactSpeed);
+    const resolvedQuery = queryTrack(state.x, state.z, afterQuery.index);
+    lateral = resolvedQuery.lateral;
   }
   state.station = afterQuery.station;
   state.stationIndex = afterQuery.index;

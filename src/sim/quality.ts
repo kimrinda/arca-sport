@@ -13,20 +13,21 @@ export interface QualityProfile {
   drawDistance: number;
   reflectionTier: 0 | 1 | 2 | 3;
   postTier: 0 | 1 | 2 | 3;
+  maxDpr: number;
 }
 
 export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
   low: {
-    name: "low", targetWidth: 1280, minWidth: 768, shadowMap: 1024,
-    shadowDistance: 90, vegetationScale: 0.42, particleScale: 0.45,
-    anisotropy: 4, grassScale: 0.32, drawDistance: 300,
-    reflectionTier: 0, postTier: 0
+    name: "low", targetWidth: 1280, minWidth: 768, shadowMap: 512,
+    shadowDistance: 72, vegetationScale: 0.40, particleScale: 0.45,
+    anisotropy: 4, grassScale: 0.32, drawDistance: 280,
+    reflectionTier: 0, postTier: 0, maxDpr: 1.25
   },
   medium: {
     name: "medium", targetWidth: 1600, minWidth: 960, shadowMap: 1024,
-    shadowDistance: 96, vegetationScale: 0.72, particleScale: 0.62,
-    anisotropy: 4, grassScale: 0.64, drawDistance: 430,
-    reflectionTier: 1, postTier: 1
+    shadowDistance: 84, vegetationScale: 0.65, particleScale: 0.62,
+    anisotropy: 4, grassScale: 0.64, drawDistance: 380,
+    reflectionTier: 1, postTier: 1, maxDpr: 1.5
   },
   // High is the default desktop tier, so it is budgeted for a smooth
   // frame first: 2048 shadow map over a tighter distance, unit
@@ -39,22 +40,22 @@ export const QUALITY_PROFILES: Record<QualityName, QualityProfile> = {
   // little sooner and the 2048 map covers a tighter span, which
   // sharpens contact shadows instead of thinning the frame.
   high: {
-    name: "high", targetWidth: 1920, minWidth: 1152, shadowMap: 1280,
-    shadowDistance: 105, vegetationScale: 0.80, particleScale: 0.65,
-    anisotropy: 4, grassScale: 0.75, drawDistance: 440,
-    reflectionTier: 1, postTier: 2
+    name: "high", targetWidth: 1920, minWidth: 1152, shadowMap: 1024,
+    shadowDistance: 92, vegetationScale: 0.85, particleScale: 0.65,
+    anisotropy: 4, grassScale: 0.75, drawDistance: 460,
+    reflectionTier: 1, postTier: 2, maxDpr: 1.5
   },
   ultra: {
     name: "ultra", targetWidth: 2560, minWidth: 1536, shadowMap: 2048,
-    shadowDistance: 180, vegetationScale: 1.15, particleScale: 1.0,
-    anisotropy: 8, grassScale: 1.2, drawDistance: 700,
-    reflectionTier: 2, postTier: 3
+    shadowDistance: 150, vegetationScale: 1.1, particleScale: 1.0,
+    anisotropy: 8, grassScale: 1.2, drawDistance: 650,
+    reflectionTier: 2, postTier: 3, maxDpr: 2.0
   }
 };
 
 export function renderScaleForWidth(cssWidth: number, devicePixelRatio: number, profile: QualityProfile, governor = 1): number {
   const safeCss = Math.max(320, cssWidth);
-  const nativeWidth = safeCss * Math.max(1, Math.min(3, devicePixelRatio || 1));
+  const nativeWidth = safeCss * Math.max(1, Math.min(profile.maxDpr ?? 1.5, devicePixelRatio || 1));
   const desiredWidth = Math.min(nativeWidth, profile.targetWidth * governor);
   const guardedWidth = Math.max(Math.min(profile.minWidth, nativeWidth), desiredWidth);
   return Math.max(0.35, Math.min(3, guardedWidth / safeCss));

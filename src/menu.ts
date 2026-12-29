@@ -54,7 +54,7 @@ function refreshShellGarage(): void {
     `${spec.engineLabel} · ${spec.drivetrainLabel} · ${spec.weightKg.toLocaleString("en-US")} kg`;
   $("car-cards").innerHTML = CAR_SPECS.map((entry) =>
     `<button type="button" class="car-card${entry.id === spec.id ? " active" : ""}" data-car="${entry.id}" role="tab" aria-selected="${entry.id === spec.id}">` +
-    `<b>${entry.name}</b><span>${entry.id === "kaze-gt" ? "AWD" : entry.id === "vulcano-v10" ? "MID RWD" : "RWD"} · ${entry.powerHp} hp</span></button>`
+    `<b>${entry.name}</b><span>${entry.id === "kaze-gt" || entry.id === "mistral-w16" ? "AWD" : entry.id === "toro-v12" ? "MID RWD" : "RWD"} · ${entry.powerHp} hp</span></button>`
   ).join("");
   for (const button of $("car-cards").querySelectorAll<HTMLButtonElement>("[data-car]")) {
     button.addEventListener("click", () => {

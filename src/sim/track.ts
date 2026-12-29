@@ -1,3 +1,4 @@
+import { sampleRoadHeight, sampleRoadHeightInterpolated } from "./surfaceHeight.js";
 export type SurfaceKind = "asphalt" | "concrete" | "gravel" | "dirt" | "grass";
 
 export interface TrackSample {
@@ -29,9 +30,8 @@ export interface TrackQuery {
 
 interface ControlPoint { x: number; y: number; z: number }
 
-// Original closed circuit: harbor, estuary bridge, then a steep
-// mountain pass through basalt switchbacks, coffee and pine highland,
-// and the lighthouse hairpin, then a steep rocky coast descent. The
+// Original closed circuit: village and rice paddy valley, then a steep
+// cedar touge mountain pass, crest overlook, and rocky descent. The
 // pass crest sits near 118 m so climb and descent grades, slope force,
 // braking zones, cliff, and ravine all read as one mountain road.
 const CONTROL: ControlPoint[] = [
@@ -214,7 +214,7 @@ function buildSamples(): { samples: TrackSample[]; length: number } {
 const built = buildSamples();
 export const TRACK_SAMPLES = built.samples;
 export const TRACK_LENGTH = built.length;
-export const TRACK_NAME = "Karang Selatan";
+export const TRACK_NAME = "Hakone Valley";
 export const ROAD_HALF_WIDTH = 5.55;
 
 export function sampleAtDistance(distance: number): TrackSample {
@@ -229,8 +229,7 @@ export function sampleIndexAtDistance(distance: number): number {
 }
 
 export function heightOnTrack(sample: TrackSample, lateral: number): number {
-  const shoulderDrop = Math.max(0, Math.abs(lateral) - ROAD_HALF_WIDTH) * 0.035;
-  return sample.y - sample.bank * lateral + 0.04 - shoulderDrop;
+  return sampleRoadHeight(sample, lateral);
 }
 
 export function queryTrack(x: number, z: number, hintIndex = 0): TrackQuery {
@@ -282,15 +281,13 @@ export function queryTrack(x: number, z: number, hintIndex = 0): TrackQuery {
   const neighbour = TRACK_SAMPLES[wrapIndex(
     bestIndex + (along >= 0 ? 1 : -1), count)];
   const blend = Math.min(1, Math.abs(along) / spacing);
-  const interpY = sample.y + (neighbour.y - sample.y) * blend;
-  const interpBank = sample.bank + (neighbour.bank - sample.bank) * blend;
-  const shoulderDrop = Math.max(0, Math.abs(lateral) - ROAD_HALF_WIDTH) * 0.035;
+  const interpHeight = sampleRoadHeightInterpolated(sample, neighbour, blend, lateral);
   return {
     sample,
     index: bestIndex,
     station,
     lateral,
-    height: interpY - interpBank * lateral + 0.04 - shoulderDrop,
+    height: interpHeight,
     surface: surfaceAtFraction(fraction, lateral),
     distance: Math.sqrt(bestDistanceSq)
   };

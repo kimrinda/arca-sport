@@ -7,6 +7,7 @@ import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import "./style.css";
 import { SynthAudio } from "./audio.js";
+import { ExhaustFxSystem } from "./render/exhaustFx.js";
 import { bindVolumeSliders } from "./volumes.js";
 import { CAR_SPECS, getCarSpec, type CarId, type CarSpec } from "./sim/cars.js";
 import {
@@ -46,7 +47,7 @@ import { setAuthoredStartupRenderer } from "./render/authoredAssets.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 import { LoadingGate } from "./loadingState.js";
 
-const VERSION = "0.15.0";
+const VERSION = "0.16.0";
 const params = new URLSearchParams(window.location.search);
 const driveIntent = (window as unknown as {
   __arcaIntent?: { car: string; color: number; mode: string; sector: number; quality: string };
@@ -120,7 +121,26 @@ type RecordsBook = Partial<Record<CarId, CarRecords>>;
 function loadRecords(): RecordsBook {
   try {
     const raw = localStorage.getItem("arca-sport-alpha-records");
-    if (raw) return JSON.parse(raw) as RecordsBook;
+    if (raw) {
+      const book = JSON.parse(raw) as Record<string, CarRecords>;
+      // Phase 6 roster migration: legacy records move to replacements.
+      const legacy: Array<[string, CarId]> = [["alpen-rs", "mistral-w16"], ["vulcano-v10", "toro-v12"]];
+      for (const [oldId, newId] of legacy) {
+        const old = book[oldId];
+        if (!old) continue;
+        const current = book[newId];
+        if (!current) book[newId] = old;
+        else {
+          if (old.bestLap && (!current.bestLap || old.bestLap < current.bestLap)) {
+            current.bestLap = old.bestLap; current.ghost = old.ghost;
+          }
+          current.bestDrift = Math.max(current.bestDrift, old.bestDrift);
+          current.records = [...current.records, ...old.records];
+        }
+        delete book[oldId];
+      }
+      return book as RecordsBook;
+    }
   } catch { /* fresh book below */ }
   const book: RecordsBook = {};
   const oldBest = Number(localStorage.getItem("arca-sport-best-lap"));
@@ -175,6 +195,8 @@ renderer.shadowMap.enabled = true;
 // PCFSoft was removed from Three; PCF plus shadow radius is the soft
 // path that exists in this version, set on the sun in world.ts.
 renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 setAuthoredStartupRenderer(renderer);
 startupScheduler.setBudgetMs(10);
 
@@ -186,7 +208,7 @@ const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 3200);
 const worldStart = performance.now();
 const world = new World(QUALITY_PROFILES[quality]);
 if (params.get("timing") === "1") console.info(`[arca-timing] world total ${Math.round(performance.now() - worldStart)}ms`);
-scene.fog = world.fog ?? (world.group.userData.fog as THREE.Fog);
+scene.fog = world.fog ?? (world.group.userData.fog as THREE.FogExp2);
 if (world.environmentTexture) {
   scene.environment = world.environmentTexture;
   // IBL supports the directional sun, it does not compete with it.
@@ -276,7 +298,8 @@ function updateReflectionProbe(nowSeconds: number): void {
   // Never spend a scene render on the probe while frames are already
   // long: that was part of the drive away hang spiral.
   if (renderMs > 14 || lastFrameMs > 17.4 || governor.scale < 1) return;
-  if (effects.smokeActive > 240) return;
+  if (effects.smokeActive > 80) return;
+  if (Math.hypot(renderCar.forwardSpeed, renderCar.sideSpeed) > 20) return;
   // One cube face every second frame. A full scene render per
   // frame for six frames, repeating every 16 m, was a second
   // scene submission hiding inside the drift frame.
@@ -289,7 +312,7 @@ function updateReflectionProbe(nowSeconds: number): void {
     // 16 m or 2.8 s: at the old 35 m and 5 s the paint reflection
     // lagged a whole sector behind in a drift. Still one face per
     // frame, so the refresh cost per frame is unchanged.
-    if (moved < 44 && nowSeconds - reflectionCycleStart < 6.5) return;
+    if (moved < 180 && nowSeconds - reflectionCycleStart < 20) return;
     reflectionFace = 0;
   }
   const wantedSize = tier >= 3 ? 256 : 192;
@@ -345,7 +368,7 @@ const renderTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.inner
 });
 const composer = new EffectComposer(renderer, renderTarget);
 composer.addPass(new RenderPass(scene, camera));
-const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.12, 0.45, 0.88);
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(Math.max(1, window.innerWidth >> 1), Math.max(1, window.innerHeight >> 1)), 0.18, 0.35, 1.15);
 composer.addPass(bloomPass);
 const gradePass = new ShaderPass({
   uniforms: {
@@ -358,38 +381,14 @@ const gradePass = new ShaderPass({
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uResolution; uniform float uStrength;
     varying vec2 vUv;
-    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
-    void main(){
-      vec2 uv = vUv;
-      vec2 centered = uv - 0.5;
-      float dist = length(centered);
-      vec2 ca = centered * dist * 0.0005 * uStrength;
-      vec3 color;
-      color.r = texture2D(tDiffuse, uv + ca).r;
-      color.g = texture2D(tDiffuse, uv).g;
-      color.b = texture2D(tDiffuse, uv - ca).b;
-      vec2 px = 1.0 / uResolution;
-      vec3 blur = texture2D(tDiffuse, uv + vec2(px.x,0.0)).rgb
-        + texture2D(tDiffuse, uv - vec2(px.x,0.0)).rgb
-        + texture2D(tDiffuse, uv + vec2(0.0,px.y)).rgb
-        + texture2D(tDiffuse, uv - vec2(0.0,px.y)).rgb;
-      color += (color - blur * 0.25) * 0.07 * uStrength;
+      vec3 color = texture2D(tDiffuse, uv).rgb;
       float luma = dot(color, vec3(0.2126,0.7152,0.0722));
-      // Saturation a touch over neutral now that fog carries the
-      // aerial desaturation with distance: near paint and foliage
-      // keep their color, far hills cool into haze. The old under
-      // neutral grade plus no in frame fog flattened both alike.
-      // Contrast stays gentle and shadows get a small cool lift so
-      // the dark side of a corridor keeps detail instead of
-      // crushing to black against a bright opposite wall.
       color = mix(vec3(luma), color, mix(1.0, 1.07, uStrength));
       color = (color - 0.5) * mix(1.0, 1.07, uStrength) + 0.5;
       color += vec3(0.010,0.013,0.016) * (1.0 - smoothstep(0.0,0.5,luma)) * uStrength;
       color += vec3(0.016,0.006,-0.010) * smoothstep(0.45,1.0,luma) * uStrength;
-      color += vec3(-0.003,0.002,0.007) * (1.0 - smoothstep(0.0,0.45,luma)) * uStrength;
       float vignette = smoothstep(0.92,0.38,dist);
       color *= mix(0.92,1.0,vignette);
-      color += (hash(uv*uResolution + fract(uTime)*371.0)-0.5) * 0.004 * uStrength;
       gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
     }`
 });
@@ -421,9 +420,9 @@ function configurePost(): void {
   bloomPass.enabled = tier >= 3;
   // Threshold up and strength down: DRL blades, projector lenses and
   // bright sky were blooming into targets in daylight frames.
-  bloomPass.strength = tier >= 3 ? 0.10 : 0.08;
-  bloomPass.threshold = 0.91;
-  bloomPass.radius = 0.40;
+  bloomPass.strength = 0.18;
+  bloomPass.threshold = 1.15;
+  bloomPass.radius = 0.35;
   gradePass.enabled = tier >= 1;
   gradePass.uniforms.uStrength.value = tier >= 3 ? 0.95 : tier === 2 ? 0.85 : 0.5;
   // SMAA where the composer target has 2 samples (Medium and High).
@@ -567,6 +566,19 @@ scene.add(carView.group, carView.blobShadow, ghostView.group, ghostView.blobShad
 const effects = new Effects();
 scene.add(effects.group);
 const tireFx = new TireEffectsSystem(scene, quality);
+let exhaustFx = new ExhaustFxSystem(carView.group, {
+  tips: selectedSpec.exhaustNodes.map((node) => ({ y: node.position[1], z: node.position[2] })),
+  tune: selectedSpec.exhaustFlame
+});
+exhaustFx.group.position.x = selectedSpec.exhaustNodes[0].position[0];
+function rebuildExhaustFx(): void {
+  exhaustFx.dispose();
+  exhaustFx = new ExhaustFxSystem(carView.group, {
+    tips: selectedSpec.exhaustNodes.map((node) => ({ y: node.position[1], z: node.position[2] })),
+    tune: selectedSpec.exhaustFlame
+  });
+  exhaustFx.group.position.x = selectedSpec.exhaustNodes[0].position[0];
+}
 const wheelSamples = createWheelSamples();
 let splatterTimer = 0;
 const paintBase = new Map<string, { color: THREE.Color; roughness: number }>();
@@ -740,7 +752,7 @@ function refreshGarage(): void {
   $("car-engine").textContent = `${spec.engineLabel} · ${spec.drivetrainLabel} · ${spec.weightKg.toLocaleString("en-US")} kg`;
   carCards.innerHTML = CAR_SPECS.map((entry) =>
     `<button type="button" class="car-card${entry.id === spec.id ? " active" : ""}" data-car="${entry.id}" role="tab" aria-selected="${entry.id === spec.id}">` +
-    `<b>${entry.name}</b><span>${entry.id === "kaze-gt" ? "AWD" : entry.id === "vulcano-v10" ? "MID RWD" : "RWD"} · ${entry.powerHp} hp</span></button>`
+    `<b>${entry.name}</b><span>${entry.id === "kaze-gt" || entry.id === "mistral-w16" ? "AWD" : entry.id === "toro-v12" ? "MID RWD" : "RWD"} · ${entry.powerHp} hp</span></button>`
   ).join("");
   for (const button of carCards.querySelectorAll<HTMLButtonElement>("[data-car]")) {
     button.addEventListener("click", () => selectCar(button.dataset.car as CarId));
@@ -781,6 +793,7 @@ function selectCar(id: CarId): void {
   colorIndex = Math.max(0, Math.min(selectedSpec.colors.length - 1,
     Number(localStorage.getItem(`arca-sport-color-${id}`) ?? 0) || 0));
   carView.setCar(selectedSpec, selectedSpec.colors[colorIndex].hex);
+  rebuildExhaustFx();
   ghostView.setCar(selectedSpec, 0x9fd8e8);
   audio.setCar(selectedSpec);
   resetCarAtStart();
@@ -1017,6 +1030,8 @@ window.addEventListener("keydown", (event) => {
     if (event.code === "KeyE") selectColor((colorIndex + 1) % selectedSpec.colors.length);
     const modeKeys: Record<string, RunMode> = { Digit1: "time", Digit2: "drift", Digit3: "free", Digit4: "practice" };
     if (modeKeys[event.code]) { runMode = modeKeys[event.code]; refreshGarage(); }
+    if (event.code === "KeyH" && !event.repeat) { void audio.start(); audio.hornStart(); }
+    if (event.code === "KeyG" && !event.repeat) { void audio.start(); audio.freeRev(true, 1); }
     return;
   }
   if (event.code === "Escape" || event.code === "KeyP") {
@@ -1033,13 +1048,19 @@ window.addEventListener("keydown", (event) => {
     localStorage.setItem("arca-sport-muted", audio.muted ? "1" : "0");
     showToast(audio.muted ? "Audio muted" : "Audio on", 1.2);
   }
+  if (event.code === "KeyH" && !event.repeat) { void audio.start(); audio.hornStart(); }
+  if (event.code === "KeyG" && !event.repeat) { void audio.start(); audio.freeRev(true, 1); }
   if (event.code === "KeyO" || event.code === "F3") {
     overlay = !overlay;
     perfPanel.classList.toggle("hidden", !overlay);
   }
 });
-window.addEventListener("keyup", (event) => keys.delete(event.code));
-window.addEventListener("blur", () => keys.clear());
+window.addEventListener("keyup", (event) => {
+  keys.delete(event.code);
+  if (event.code === "KeyH") audio.hornStop();
+  if (event.code === "KeyG") audio.freeRev(false);
+});
+window.addEventListener("blur", () => { keys.clear(); audio.hornStop(); audio.freeRev(false); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && mode === "playing") pauseGame();
 });
@@ -1075,6 +1096,18 @@ $("overlay-button").addEventListener("click", () => {
   perfPanel.classList.toggle("hidden", !overlay);
   showToast(overlay ? "Performance overlay on" : "Performance overlay off", 1.4);
 });
+const timeSelect = document.getElementById("time-select") as HTMLSelectElement | null;
+if (timeSelect) {
+  const savedTime = localStorage.getItem("arca-sport-time");
+  if (savedTime === "golden" || savedTime === "dusk" || savedTime === "morning") timeSelect.value = savedTime;
+  const applyTime = () => {
+    const value = timeSelect.value as "morning" | "golden" | "dusk";
+    localStorage.setItem("arca-sport-time", value);
+    world.setTimeOfDay(value);
+  };
+  timeSelect.addEventListener("change", applyTime);
+  applyTime();
+}
 qualitySelect.addEventListener("change", () => applyQuality(qualitySelect.value as QualityName));
 pauseQualitySelect.addEventListener("change", () => applyQuality(pauseQualitySelect.value as QualityName));
 postSelect.addEventListener("change", () => {
@@ -1297,8 +1330,8 @@ function updateCamera(dt: number): void {
     // a rearward eye would otherwise reveal is hidden by the cockpit
     // roof material split in carView.
     const cockpitEye: Record<string, [number, number]> = {
-      "kaze-gt": [-0.50, 1.12], "alpen-rs": [-0.50, 1.13],
-      "sakura-rz": [-0.64, 1.05], "vulcano-v10": [-0.06, 1.01]
+      "kaze-gt": [-0.50, 1.12], "mistral-w16": [-0.50, 1.13],
+      "sakura-rz": [-0.64, 1.05], "toro-v12": [-0.06, 1.01]
     };
     const eye = cockpitEye[selectedSpec.id] ?? [-0.45, 1.10];
     const localX = cameraMode === 2 ? selectedSpec.frontAxle - 0.55
@@ -1333,7 +1366,7 @@ function updateCamera(dt: number): void {
     // not swim.
     const targetFov = cameraMode === 3
       ? 65 + Math.min(6, speed * 0.12) + (renderCar.nitroActive ? 2 : 0)
-      : 68 + Math.min(9, speed * 0.17) + (renderCar.nitroActive ? 3 : 0);
+      : 68 + Math.min(9, speed * 0.17) + (renderCar.nitroActive ? 6 : 0);
     camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 4));
   } else {
     // Anchored chase rig: smooth the follow angle and the distance and
@@ -1763,6 +1796,12 @@ function frame(now: number): void {
     // dip live in the sim state, so sound load follows physics load
     // instead of stepping the frame the key lands.
     audio.update(renderCar, renderCar.engineLoad, mode === "playing", rawDt);
+    const speedLines = document.getElementById("speed-lines");
+    if (speedLines) {
+      const pace = Math.hypot(renderCar.vx, renderCar.vz);
+      speedLines.style.opacity = String(renderCar.nitroActive
+        ? Math.min(0.85, 0.35 + pace / 90) : Math.max(0, (pace - 62) / 90));
+    }
     if (governor.update(frameMs, rawDt)) resize();
   } else {
     renderCar = cloneCarState(car);
@@ -1774,6 +1813,7 @@ function frame(now: number): void {
   }
 
   carView.update(renderCar, input.brake, true, rawDt);
+  exhaustFx.update(rawDt, renderCar);
   const ghostSamples = recordsFor(selectedSpec.id).ghost;
   const ghostSample = mode === "playing" && runMode !== "free"
     ? sampleGhost(ghostSamples, lapTracker.state.lapTime) : null;
@@ -1811,6 +1851,10 @@ function frame(now: number): void {
   renderer.info.autoReset = false;
   renderer.info.reset();
   updateReflectionProbe(elapsed);
+  // Shadow budget: static scenery dominates casters, car contact is
+  // carried by blob shadow, so alternate-frame shadow refresh halves
+  // shadow submission with no readable lag at 60 FPS.
+  renderer.shadowMap.needsUpdate = frameCount % 2 === 0 || mode !== "playing";
   if (postEnabled) composer.render();
   else renderer.render(scene, camera);
   renderer.info.autoReset = true;

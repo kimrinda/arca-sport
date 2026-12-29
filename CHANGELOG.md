@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.16.0] - 2026-12-29
+
+Master overhaul release, desktop alpha. Not a clean alpha claim: GPU
+percentage, startup time, and frame rate on the target desktop still
+need playtest measurement with the performance overlay.
+
+- Zero sinking pass: `src/sim/surfaceHeight.ts` is the single road
+  height formula (crown, ruts, shoulder) for physics, road ribbon,
+  relief, skid marks, and contact shadow. Terrain is clamped below
+  the road inside the corridor plus margin. Spatial hash collision
+  registers guardrail capsules and Japan world prop colliders with
+  zero penetration resolve, restitution, and tangential scrub.
+- Performance pass: grade shader is one texture fetch with no
+  chromatic aberration, sharpen taps, or animated grain. Bloom is
+  half resolution and selective. Frame cap defaults to 60 FPS, DPR is
+  clamped per quality, shadow map refreshes on alternate frames while
+  driving, reflection probe skips under smoke and speed, gate terrain
+  and roadside scatter cull per sector and spatial bin, and the sky
+  HDRI drops from 6.4 MB to a 1.65 MB 1K downscale.
+- VFX pass: legacy exhaust flame cones retired. Crossed additive
+  flame planes per tip with one pooled point light, nitro shock
+  diamond jet, FOV kick, and speed lines. Tire smoke and skid marks
+  read the single road height.
+- Audio pass: dual tone horn on H, free rev on G with limiter
+  stutter, three layer engine voices per car, turbo flutter and blow
+  off, nitro sound, and backfire slapback. Volume sliders unchanged.
+- World pass: the circuit is now Hakone Valley, a modern rural Japan
+  touge with village convenience store, vending machines, rice
+  paddies, cedar and cypress forest, curve mirrors, guardrail
+  reflectors, chevrons, torii, stone lanterns, utility poles, red
+  braking strips, and a snow peak. FogExp2 with morning, golden hour,
+  and dusk presets in pause settings. Mountain pass cliff and ravine
+  stay.
+- Cars pass: four authored multi LOD GLB cars with a shared node
+  contract. Toro V12 replaces Vulcano V10 and Mistral W16 replaces
+  Alpen RS, with garage, color, ghost, and record save migration.
+  GLB auto grounding snaps tyre contact to the road plane.
+
 All notable changes to Arca Sport are documented here.
 
 ## [0.15.0] - 2026-12-29

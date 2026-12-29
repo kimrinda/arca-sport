@@ -2951,54 +2951,24 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     stats.sectors[sectorName] = sectorStats;
     stats.triangles += sectorStats.triangles;
   }
-  for (const kind of Object.keys(materials) as BuilderKind[]) {
-    const parts = Object.values(sectorGeometries)
-      .map((entry) => entry[kind])
-      .filter((entry): entry is THREE.BufferGeometry => Boolean(entry));
-    if (parts.length === 0) continue;
-    let geometry = parts[0];
-    if (parts.length > 1) {
-      const positions: number[] = [];
-      const colors: number[] = [];
-      const uvs: number[] = [];
-      const grounds: number[] = [];
-      const splats: number[] = [];
-      const indices: number[] = [];
-      for (const part of parts) {
-        const base = positions.length / 3;
-        const pos = part.attributes.position as THREE.BufferAttribute;
-        const col = part.attributes.color as THREE.BufferAttribute;
-        const uv = part.attributes.uv as THREE.BufferAttribute;
-        const gnd = part.attributes.aGround as THREE.BufferAttribute;
-        const spl = part.attributes.aSplat as THREE.BufferAttribute;
-        for (let i = 0; i < pos.count; i++) {
-          positions.push(pos.getX(i), pos.getY(i), pos.getZ(i));
-          colors.push(col.getX(i), col.getY(i), col.getZ(i));
-          uvs.push(uv.getX(i), uv.getY(i));
-          grounds.push(gnd.getX(i), gnd.getY(i), gnd.getZ(i), gnd.getW(i));
-          splats.push(spl.getX(i), spl.getY(i), spl.getZ(i), spl.getW(i));
-        }
-        const index = part.index as THREE.BufferAttribute;
-        for (let i = 0; i < index.count; i++) indices.push(base + index.getX(i));
-        part.dispose();
-      }
-      geometry = new THREE.BufferGeometry();
-      geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
-      geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(colors), 3));
-      geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uvs), 2));
-      geometry.setAttribute("aGround", new THREE.BufferAttribute(new Float32Array(grounds), 4));
-      geometry.setAttribute("aSplat", new THREE.BufferAttribute(new Float32Array(splats), 4));
-      geometry.setIndex(indices);
-      geometry.computeVertexNormals();
+  // Per sector meshes: merged kinds drew only five calls but their
+  // bounding spheres spanned the whole circuit, so frustum culling
+  // submitted every sector triangle every frame. Sector meshes cost
+  // a few extra draws and let the far sectors cull for real.
+  for (const [sectorName, entry] of Object.entries(sectorGeometries)) {
+    for (const kind of Object.keys(entry) as BuilderKind[]) {
+      const geometry = entry[kind];
+      if (!geometry) continue;
       geometry.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geometry, materials[kind].material);
+      mesh.name = `GateTerrain:${sectorName}:${kind}`;
+      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      mesh.renderOrder = renderOrder[kind];
+      mesh.frustumCulled = true;
+      group.add(mesh);
+      stats.meshes += 1;
     }
-    const mesh = new THREE.Mesh(geometry, materials[kind].material);
-    mesh.name = `GateTerrain:${kind}`;
-    mesh.receiveShadow = true;
-    mesh.castShadow = false;
-    mesh.renderOrder = renderOrder[kind];
-    group.add(mesh);
-    stats.meshes += 1;
   }
 
   const addInstanced = (
@@ -3009,6 +2979,19 @@ export function buildGateTerrainOverlay(deps: GateTerrainDeps): GateTerrainOverl
     castShadow: boolean
   ): void => {
     if (specs.length === 0) return;
+    // Spatial bins so one circuit-wide instanced mesh does not submit
+    // every rock and tuft in every frame.
+    const bins = new Map<string, InstanceSpec[]>();
+    for (const spec of specs) {
+      const key = `${Math.floor(spec.x / 240)},${Math.floor(spec.z / 240)}`;
+      const bin = bins.get(key) ?? [];
+      bin.push(spec);
+      bins.set(key, bin);
+    }
+    if (bins.size > 1) {
+      for (const bin of bins.values()) addInstanced(name, geometry, material, bin, castShadow);
+      return;
+    }
     const mesh = new THREE.InstancedMesh(geometry, material, specs.length);
     mesh.name = name;
     const matrix = new THREE.Matrix4();

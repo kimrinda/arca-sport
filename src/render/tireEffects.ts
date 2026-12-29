@@ -55,10 +55,13 @@
 //   // Debug dataset, throttled by the caller: tireFx.writeDataset();
 //   // Teardown: tireFx.dispose(); removes its group from the scene.
 //
-// The old Effects skid planes and loose dust in carView.ts overlap this
-// module. Parent integration should retire the skid instanced mesh and
-// the loose surface dust emitter there, keeping tire smoke, nitro, and
-// exhaust pop, or marks and dust will double up.
+// Phase 3: this module is now the single authority for tire marks,
+// loose spray, white tire smoke (4x4 flipbook, lit, pooled), and brake
+// smoke. The old Effects smoke, skid planes, and loose dust in
+// carView.ts overlap it. Parent integration MUST retire the carView
+// smoke emitter (or call tireFx.setSmokeEnabled(false)) and the skid
+// instanced mesh, or smoke and marks will double up. Exhaust flame and
+// nitro jets live in render/exhaustFx.ts, not here.
 
 import * as THREE from "three";
 import type { QualityName } from "../sim/quality.js";
@@ -204,6 +207,10 @@ export interface TireCarStateLike {
   wheelSlip: number;
   surface: SurfaceKind;
   throttlePedal?: number;
+  /** Per wheel brake disc heat 0 to 1, front left first. Optional. */
+  brakeHeat?: readonly number[];
+  /** Per car smoke density scale from the spec. Optional, default 1. */
+  smokeScale?: number;
   brakePedal?: number;
   handbrakeLock?: number;
   loadTransfer?: number;
@@ -306,6 +313,7 @@ function wheelSlipAmount(state: TireCarStateLike, wheel: TireWheelSample): numbe
 interface QualityBudget {
   markSegments: number;
   sprayParticles: number;
+  smokeParticles: number;
   /** Metres of travel between ribbon joints. Smaller is smoother and
    *  burns the pool faster, so low tiers space joints wider. */
   markSpacing: number;
@@ -313,10 +321,10 @@ interface QualityBudget {
 }
 
 const BUDGETS: Record<QualityName, QualityBudget> = {
-  low: { markSegments: 900, sprayParticles: 500, markSpacing: 0.8, sprayScale: 0.45 },
-  medium: { markSegments: 1900, sprayParticles: 900, markSpacing: 0.58, sprayScale: 0.75 },
-  high: { markSegments: 3300, sprayParticles: 1050, markSpacing: 0.44, sprayScale: 0.82 },
-  ultra: { markSegments: 4800, sprayParticles: 1500, markSpacing: 0.38, sprayScale: 1.05 }
+  low: { markSegments: 900, sprayParticles: 500, smokeParticles: 120, markSpacing: 0.8, sprayScale: 0.45 },
+  medium: { markSegments: 1900, sprayParticles: 900, smokeParticles: 200, markSpacing: 0.58, sprayScale: 0.75 },
+  high: { markSegments: 3300, sprayParticles: 1050, smokeParticles: 320, markSpacing: 0.44, sprayScale: 0.82 },
+  ultra: { markSegments: 4800, sprayParticles: 1500, smokeParticles: 450, markSpacing: 0.38, sprayScale: 1.05 }
 };
 
 function budgetFor(quality: QualityName | { name: QualityName }): QualityBudget {
@@ -324,16 +332,75 @@ function budgetFor(quality: QualityName | { name: QualityName }): QualityBudget 
   return BUDGETS[name] ?? BUDGETS.high;
 }
 
+/** Flipbook frame 0 to 15 for a smoke particle at age01 of its life.
+ *  Seed offsets the start frame so a wall of puffs never pulses in
+ *  sync. Pure, exported for tests. */
+export function smokeFlipbookFrame(age01: number, seed: number): number {
+  const t = clamp01(age01);
+  const start = Math.floor(Math.abs(seed) * 4) % 4;
+  return Math.min(15, start + Math.floor(t * (16 - start)));
+}
+
+/** Smoke puff scale in metres: 0.35 at birth billowing to 2.8. */
+export function smokeScaleAt(age01: number, peak = 2.8): number {
+  const t = clamp01(age01);
+  return 0.35 + (peak - 0.35) * (1 - Math.pow(1 - t, 2.2));
+}
+
+/** Soft smoke alpha envelope: fast in, long out, never a hard pop. */
+export function smokeAlphaAt(age01: number, peak: number): number {
+  const t = clamp01(age01);
+  return peak * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.12)), 0.7) * (1 - t * 0.55);
+}
+
+/** One heat step for a tire: builds under slip and load, cools with
+ *  airflow and time. Sustained full drift reaches about 0.85 in 1 s. */
+export function skidHeatStep(heat: number, slip: number, load: number, dt: number): number {
+  const build = clamp01(slip) * clamp(load, 0.4, 1.6) * 1.55;
+  const cool = 0.5 + heat * 0.85;
+  return clamp01(heat + (build - cool * heat) * clamp(dt, 0, 0.1));
+}
+
+/** Heat mapped mark colour and scales, written into out as
+ *  [r, g, b, alphaScale, widthScale]. Cold scrub is light grey and
+ *  narrow, hot rubber is the dark grammar colour, wide and opaque.
+ *  Loose surfaces keep their surface tint at every heat. */
+export function heatMappedMarkInto(
+  out: Float64Array | number[],
+  grammar: SurfaceGrammar,
+  heat: number
+): void {
+  const h = clamp01(heat);
+  const coldR = grammar.loose ? grammar.mark.r * 1.7 + 0.05 : 0.17;
+  const coldG = grammar.loose ? grammar.mark.g * 1.7 + 0.045 : 0.17;
+  const coldB = grammar.loose ? grammar.mark.b * 1.7 + 0.04 : 0.175;
+  const mix = Math.pow(h, 0.75);
+  out[0] = coldR + (grammar.mark.r - coldR) * mix;
+  out[1] = coldG + (grammar.mark.g - coldG) * mix;
+  out[2] = coldB + (grammar.mark.b - coldB) * mix;
+  out[3] = 0.42 + 0.58 * h;
+  out[4] = 0.82 + 0.34 * h;
+}
+
+/** Optional per frame hooks. heightAt resolves true road height at a
+ *  world x, z (sampleRoadHeight when surfaceHeight lands, otherwise a
+ *  heightOnTrack wrapper). Marks sit at heightAt plus 0.008 m. */
+export interface TireEffectsOptions {
+  heightAt?: (x: number, z: number) => number;
+}
+
 export interface TireEffectsStats {
   markSegments: number;
   markCapacity: number;
   sprayParticles: number;
   sprayCapacity: number;
+  smokeParticles: number;
+  smokeCapacity: number;
   splatter: number;
   /** Smoothed 0 to 1 thrown material intensity, for audio patter. */
   sprayIntensity: number;
   surface: SurfaceKind;
-  /** Always 2 while alive: one mark mesh, one spray points cloud. */
+  /** 3 while alive: mark mesh, spray points, smoke points. 2 if smoke off. */
   drawCalls: number;
 }
 
@@ -402,6 +469,14 @@ export class TireMarkSystem {
   private readonly prevZ = new Float64Array(4);
   private readonly ribbonLive = new Uint8Array(4);
   private readonly ribbonGrace = new Float32Array(4);
+  // Previous joint side vector per wheel. Reusing it as the next
+  // segment start edge makes the ribbon a truly connected strip with
+  // no wedge gaps on turn in, instead of independent quads.
+  private readonly prevSideX = new Float64Array(4);
+  private readonly prevSideZ = new Float64Array(4);
+  /** Per wheel tire heat 0 to 1, drives mark colour, width, alpha. */
+  readonly heat = new Float32Array(4);
+  private readonly markScratch = new Float64Array(5);
 
   constructor(scene: THREE.Object3D | null, quality: QualityName | { name: QualityName }) {
     const budget = budgetFor(quality);
@@ -458,6 +533,7 @@ export class TireMarkSystem {
     this.colors.fill(0);
     this.ribbonLive.fill(0);
     this.ribbonGrace.fill(0);
+    this.heat.fill(0);
     this.activeSegments = 0;
     this.colorAttr.needsUpdate = true;
   }
@@ -466,11 +542,13 @@ export class TireMarkSystem {
     dt: number,
     state: TireCarStateLike,
     wheels: TireWheelSample[],
-    surfaceAt?: SurfaceAtCallback
+    surfaceAt?: SurfaceAtCallback,
+    options?: TireEffectsOptions
   ): void {
     if (this.disposed) return;
     const step = clamp(dt, 0, 0.1);
     this.ageSegments(step);
+    const heightAt = options?.heightAt;
     const speed = Math.hypot(state.forwardSpeed, state.sideSpeed);
     const count = Math.min(4, wheels.length);
     for (let w = 0; w < count; w++) {
@@ -478,6 +556,8 @@ export class TireMarkSystem {
       const kind = surfaceAt ? surfaceAt(wheel.x, wheel.z) : state.surface;
       const grammar = surfaceGrammar(kind);
       const slip = wheelSlipAmount(state, wheel);
+      this.heat[w] = skidHeatStep(this.heat[w], slip, wheel.load, step);
+      const groundY = heightAt ? heightAt(wheel.x, wheel.z) : wheel.y;
       const slipTerm = clamp01((slip - grammar.mark.minSkid) / Math.max(0.05, 1 - grammar.mark.minSkid));
       const rutTerm = grammar.mark.rut * clamp01((speed - 3.5) / 14);
       // Launch wheelspin, handbrake lock, and hard braking lay rubber
@@ -500,8 +580,10 @@ export class TireMarkSystem {
       this.ribbonGrace[w] = 0.22;
       if (!this.ribbonLive[w]) {
         this.prevX[w] = wheel.x;
-        this.prevY[w] = wheel.y;
+        this.prevY[w] = groundY;
         this.prevZ[w] = wheel.z;
+        this.prevSideX[w] = 0;
+        this.prevSideZ[w] = 0;
         this.ribbonLive[w] = 1;
         continue;
       }
@@ -512,32 +594,48 @@ export class TireMarkSystem {
         // Teleport, reset, or replay jump: restart the ribbon here
         // instead of painting a stripe across the island.
         this.prevX[w] = wheel.x;
-        this.prevY[w] = wheel.y;
+        this.prevY[w] = groundY;
         this.prevZ[w] = wheel.z;
+        this.prevSideX[w] = 0;
+        this.prevSideZ[w] = 0;
         continue;
       }
       if (dist < this.spacing) continue;
       const loadTerm = clamp(0.58 + wheel.load * 0.44, 0.52, 1.28);
+      heatMappedMarkInto(this.markScratch, grammar, this.heat[w]);
       const alpha = Math.min(0.92,
-        grammar.mark.opacity * Math.pow(intensity, 0.72) * loadTerm);
+        grammar.mark.opacity * Math.pow(intensity, 0.72) * loadTerm *
+        this.markScratch[3]);
       const width = wheel.width * grammar.mark.widthScale *
-        (0.9 + wheel.load * 0.14) * (1 + slipTerm * 0.14);
+        (0.9 + wheel.load * 0.14) * (1 + slipTerm * 0.14) *
+        this.markScratch[4];
+      const sideX = -(dz / dist) * width * 0.5;
+      const sideZ = (dx / dist) * width * 0.5;
+      const startSideX = this.prevSideX[w] !== 0 || this.prevSideZ[w] !== 0
+        ? this.prevSideX[w] : sideX;
+      const startSideZ = this.prevSideX[w] !== 0 || this.prevSideZ[w] !== 0
+        ? this.prevSideZ[w] : sideZ;
       this.emitSegment(
         this.prevX[w], this.prevY[w], this.prevZ[w],
-        wheel.x, wheel.y, wheel.z,
-        dx / dist, dz / dist, width, alpha, grammar
+        wheel.x, groundY, wheel.z,
+        startSideX, startSideZ, sideX, sideZ, alpha,
+        this.markScratch[0], this.markScratch[1], this.markScratch[2],
+        grammar
       );
       this.prevX[w] = wheel.x;
-      this.prevY[w] = wheel.y;
+      this.prevY[w] = groundY;
       this.prevZ[w] = wheel.z;
+      this.prevSideX[w] = sideX;
+      this.prevSideZ[w] = sideZ;
     }
   }
 
   private emitSegment(
     x0: number, y0: number, z0: number,
     x1: number, y1: number, z1: number,
-    dirX: number, dirZ: number,
-    width: number, alpha: number,
+    startSideX: number, startSideZ: number,
+    endSideX: number, endSideZ: number,
+    alpha: number, r: number, g: number, b: number,
     grammar: SurfaceGrammar
   ): void {
     const i = this.cursor;
@@ -546,24 +644,23 @@ export class TireMarkSystem {
     this.age[i] = 0;
     this.life[i] = grammar.mark.lifetime;
     this.baseAlpha[i] = alpha;
-    // Side vector perpendicular to travel. The tiny lift cycle keeps
-    // overlapping joints from z fighting each other on flat ground;
-    // polygonOffset handles the fight against the road itself.
-    const sideX = -dirZ * width * 0.5;
-    const sideZ = dirX * width * 0.5;
-    const lift = 0.022 + (i % 8) * 0.0016;
+    // Road height plus 0.008 m, polygonOffset minus 2 against the
+    // road. The sub millimetre cycle only separates overlapping
+    // joints from each other. Start edge reuses the previous joint
+    // side vector, so the strip is connected with zero wedge gaps.
+    const lift = 0.008 + (i % 4) * 0.0006;
     const v = i * 4;
     const p = this.positions;
-    p[v * 3] = x0 - sideX;     p[v * 3 + 1] = y0 + lift; p[v * 3 + 2] = z0 - sideZ;
-    p[v * 3 + 3] = x0 + sideX; p[v * 3 + 4] = y0 + lift; p[v * 3 + 5] = z0 + sideZ;
-    p[v * 3 + 6] = x1 - sideX; p[v * 3 + 7] = y1 + lift; p[v * 3 + 8] = z1 - sideZ;
-    p[v * 3 + 9] = x1 + sideX; p[v * 3 + 10] = y1 + lift; p[v * 3 + 11] = z1 + sideZ;
+    p[v * 3] = x0 - startSideX;     p[v * 3 + 1] = y0 + lift; p[v * 3 + 2] = z0 - startSideZ;
+    p[v * 3 + 3] = x0 + startSideX; p[v * 3 + 4] = y0 + lift; p[v * 3 + 5] = z0 + startSideZ;
+    p[v * 3 + 6] = x1 - endSideX;   p[v * 3 + 7] = y1 + lift; p[v * 3 + 8] = z1 - endSideZ;
+    p[v * 3 + 9] = x1 + endSideX;   p[v * 3 + 10] = y1 + lift; p[v * 3 + 11] = z1 + endSideZ;
     const c = this.colors;
     for (let k = 0; k < 4; k++) {
       const o = (v + k) * 4;
-      c[o] = grammar.mark.r;
-      c[o + 1] = grammar.mark.g;
-      c[o + 2] = grammar.mark.b;
+      c[o] = r;
+      c[o + 1] = g;
+      c[o + 2] = b;
       c[o + 3] = alpha;
     }
     this.posAttr.addUpdateRange(v * 3, 12);
@@ -1197,7 +1294,529 @@ export function makeSplatterDecalTexture(): THREE.Texture {
 }
 
 // ---------------------------------------------------------------------
-// Facade: marks plus spray plus splatter behind one update call.
+// Tire smoke: pooled flipbook billboards, one draw call.
+//
+// A procedural 512x512 canvas holds a 4x4 billowing flipbook: each
+// frame the blob cluster drifts outward, grows, and thins, so a puff
+// visibly boils as it ages instead of scaling one static sprite.
+// Particles are a preallocated ring buffer in one Points cloud.
+// Per particle attributes carry size, rotation, flipbook frame, seed,
+// and shade. The fragment shader lights the puff: texture luminance
+// mixes a cool slate shadow tint into a warm sun tint, and a view
+// dependent backlight term warms puffs between camera and sun.
+// Emission mirrors the retired carView smoke regimes (drift wall,
+// launch burnout, brake cook) so retiring that emitter loses nothing.
+// ---------------------------------------------------------------------
+
+/** Procedural 4x4 smoke flipbook, 512x512. Canvas in the browser,
+ *  deterministic DataTexture fallback for non DOM hosts. Caller owns
+ *  disposal when calling this directly. */
+export function makeSmokeFlipbookTexture(): THREE.Texture {
+  const size = 512;
+  const tile = size / 4;
+  // Blob layout shared by all frames: centre, radius, strength, drift.
+  const blobs: Array<[number, number, number, number, number, number]> = [];
+  let seed = 246813579;
+  const rand = (): number => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+  for (let i = 0; i < 22; i++) {
+    const angle = rand() * Math.PI * 2;
+    const dist = Math.pow(rand(), 0.65) * 0.24;
+    blobs.push([
+      0.5 + Math.cos(angle) * dist,
+      0.5 + Math.sin(angle) * dist,
+      0.13 + rand() * 0.17,
+      0.4 + rand() * 0.6,
+      Math.cos(angle) * (0.04 + rand() * 0.1),
+      Math.sin(angle) * (0.04 + rand() * 0.1) - 0.05
+    ]);
+  }
+  const frameBlob = (
+    blob: [number, number, number, number, number, number],
+    frame: number
+  ): [number, number, number, number] => {
+    const t = frame / 15;
+    return [
+      blob[0] + blob[4] * t,
+      blob[1] + blob[5] * t,
+      blob[2] * (0.72 + t * 0.75),
+      blob[3] * (1 - t * 0.45)
+    ];
+  };
+
+  if (typeof document !== "undefined") {
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      for (let frame = 0; frame < 16; frame++) {
+        const ox = (frame % 4) * tile;
+        const oy = Math.floor(frame / 4) * tile;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(ox, oy, tile, tile);
+        ctx.clip();
+        for (const blob of blobs) {
+          const [cx, cy, radius, strength] = frameBlob(blob, frame);
+          const px = ox + cx * tile;
+          const py = oy + cy * tile;
+          const pr = radius * tile;
+          const grad = ctx.createRadialGradient(px, py, 0, px, py, pr);
+          grad.addColorStop(0, "rgba(255,255,255," + (strength * 0.85).toFixed(3) + ")");
+          grad.addColorStop(0.55, "rgba(232,232,236," + (strength * 0.42).toFixed(3) + ")");
+          grad.addColorStop(1, "rgba(220,222,228,0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(px, py, pr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.flipY = false;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      texture.generateMipmaps = true;
+      return texture;
+    }
+  }
+
+  const data = new Uint8Array(size * size * 4);
+  for (let frame = 0; frame < 16; frame++) {
+    const ox = (frame % 4) * tile;
+    const oy = Math.floor(frame / 4) * tile;
+    const resolved = blobs.map((blob) => frameBlob(blob, frame));
+    for (let y = 0; y < tile; y++) {
+      for (let x = 0; x < tile; x++) {
+        const u = x / tile;
+        const v = y / tile;
+        let alpha = 0;
+        for (const [cx, cy, radius, strength] of resolved) {
+          const d = Math.hypot(u - cx, v - cy) / radius;
+          if (d >= 1) continue;
+          const fall = (1 - d) * (1 - d) * strength;
+          alpha = Math.max(alpha, fall);
+        }
+        const o = ((oy + y) * size + ox + x) * 4;
+        data[o] = 245;
+        data[o + 1] = 245;
+        data[o + 2] = 248;
+        data[o + 3] = Math.round(clamp01(alpha) * 255);
+      }
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.flipY = false;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const SMOKE_VERTEX = [
+  "attribute vec4 aColor;",
+  "attribute float aSize;",
+  "attribute float aRot;",
+  "attribute float aFrame;",
+  "uniform float uPixelScale;",
+  "uniform float uMaxPointSize;",
+  "varying vec4 vColor;",
+  "varying float vRot;",
+  "varying float vFrame;",
+  "varying vec3 vWorldPos;",
+  "void main() {",
+  "  vColor = aColor;",
+  "  vRot = aRot;",
+  "  vFrame = aFrame;",
+  "  vec4 world = modelMatrix * vec4(position, 1.0);",
+  "  vWorldPos = world.xyz;",
+  "  vec4 mv = viewMatrix * world;",
+  "  float size = aSize * uPixelScale / max(0.6, -mv.z);",
+  "  gl_PointSize = clamp(size, 0.0, uMaxPointSize);",
+  "  gl_Position = projectionMatrix * mv;",
+  "}"
+].join("\n");
+
+const SMOKE_FRAGMENT = [
+  "uniform sampler2D uMap;",
+  "uniform vec3 uSunDir;",
+  "uniform vec3 uSunTint;",
+  "uniform vec3 uShadowTint;",
+  "varying vec4 vColor;",
+  "varying float vRot;",
+  "varying float vFrame;",
+  "varying vec3 vWorldPos;",
+  "void main() {",
+  "  vec2 pc = gl_PointCoord - vec2(0.5);",
+  "  float c = cos(vRot);",
+  "  float s = sin(vRot);",
+  "  vec2 rotated = vec2(pc.x * c - pc.y * s, pc.x * s + pc.y * c) + vec2(0.5);",
+  "  if (rotated.x < 0.0 || rotated.x > 1.0 || rotated.y < 0.0 || rotated.y > 1.0) discard;",
+  "  vec2 cell = vec2(mod(vFrame, 4.0), floor(vFrame / 4.0));",
+  "  vec2 uv = (cell + rotated) * 0.25;",
+  "  vec4 tex = texture2D(uMap, uv);",
+  "  float a = tex.a * vColor.a;",
+  "  if (a < 0.004) discard;",
+  // Lit volume: dense core reads cool and shaded, thin edges catch
+  // warm sun. Backlight warms the whole puff when it sits between
+  // the camera and the sun, the classic drift photo look.
+  "  float lum = tex.a;",
+  "  vec3 lit = mix(uShadowTint, uSunTint, 0.25 + 0.75 * lum);",
+  "  vec3 viewDir = normalize(vWorldPos - cameraPosition);",
+  "  float back = pow(max(dot(viewDir, normalize(uSunDir)), 0.0), 3.0);",
+  "  lit += uSunTint * back * 0.35;",
+  "  gl_FragColor = vec4(vColor.rgb * lit, a);",
+  "}"
+].join("\n");
+
+export class TireSmokeSystem {
+  readonly group = new THREE.Group();
+  readonly capacity: number;
+  activeParticles = 0;
+  /** Master switch. Facade exposes setSmokeEnabled for the handover
+   *  while carView legacy smoke is being retired. */
+  enabled = true;
+
+  private readonly scene: THREE.Object3D | null;
+  private readonly points: THREE.Points;
+  private readonly geometry: THREE.BufferGeometry;
+  private readonly material: THREE.ShaderMaterial;
+  private readonly texture: THREE.Texture;
+  private readonly positions: Float32Array;
+  private readonly velocities: Float32Array;
+  private readonly colors: Float32Array;
+  private readonly sizes: Float32Array;
+  private readonly rotations: Float32Array;
+  private readonly rotVel: Float32Array;
+  private readonly frames: Float32Array;
+  private readonly seeds: Float32Array;
+  private readonly peakScale: Float32Array;
+  private readonly baseAlpha: Float32Array;
+  private readonly life: Float32Array;
+  private readonly maxLife: Float32Array;
+  private readonly posAttr: THREE.BufferAttribute;
+  private readonly colorAttr: THREE.BufferAttribute;
+  private readonly sizeAttr: THREE.BufferAttribute;
+  private readonly rotAttr: THREE.BufferAttribute;
+  private readonly frameAttr: THREE.BufferAttribute;
+  private readonly emitAcc = new Float64Array(4);
+  private brakeAcc = 0;
+  private cursor = 0;
+  private disposed = false;
+  private windX = 0;
+  private windZ = 0;
+
+  constructor(scene: THREE.Object3D | null, quality: QualityName | { name: QualityName }) {
+    const budget = budgetFor(quality);
+    this.capacity = budget.smokeParticles;
+    this.scene = scene;
+    const cap = this.capacity;
+    this.positions = new Float32Array(cap * 3);
+    this.velocities = new Float32Array(cap * 3);
+    this.colors = new Float32Array(cap * 4);
+    this.sizes = new Float32Array(cap);
+    this.rotations = new Float32Array(cap);
+    this.rotVel = new Float32Array(cap);
+    this.frames = new Float32Array(cap);
+    this.seeds = new Float32Array(cap);
+    this.peakScale = new Float32Array(cap).fill(2.8);
+    this.baseAlpha = new Float32Array(cap);
+    this.life = new Float32Array(cap);
+    this.maxLife = new Float32Array(cap).fill(1);
+    for (let i = 0; i < cap; i++) this.positions[i * 3 + 1] = -999;
+    this.geometry = new THREE.BufferGeometry();
+    this.posAttr = new THREE.BufferAttribute(this.positions, 3);
+    this.posAttr.setUsage(THREE.DynamicDrawUsage);
+    this.colorAttr = new THREE.BufferAttribute(this.colors, 4);
+    this.colorAttr.setUsage(THREE.DynamicDrawUsage);
+    this.sizeAttr = new THREE.BufferAttribute(this.sizes, 1);
+    this.sizeAttr.setUsage(THREE.DynamicDrawUsage);
+    this.rotAttr = new THREE.BufferAttribute(this.rotations, 1);
+    this.rotAttr.setUsage(THREE.DynamicDrawUsage);
+    this.frameAttr = new THREE.BufferAttribute(this.frames, 1);
+    this.frameAttr.setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute("position", this.posAttr);
+    this.geometry.setAttribute("aColor", this.colorAttr);
+    this.geometry.setAttribute("aSize", this.sizeAttr);
+    this.geometry.setAttribute("aRot", this.rotAttr);
+    this.geometry.setAttribute("aFrame", this.frameAttr);
+    this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+    this.texture = makeSmokeFlipbookTexture();
+    this.material = new THREE.ShaderMaterial({
+      vertexShader: SMOKE_VERTEX,
+      fragmentShader: SMOKE_FRAGMENT,
+      uniforms: {
+        uMap: { value: this.texture },
+        uPixelScale: { value: 560 },
+        uMaxPointSize: { value: 420 },
+        // Direction toward the sun, warm sun tint, cool shadow tint.
+        // Coordinator may retune with setSun when the sky changes.
+        uSunDir: { value: new THREE.Vector3(-0.45, 0.72, -0.35) },
+        uSunTint: { value: new THREE.Vector3(1.06, 1.0, 0.92) },
+        uShadowTint: { value: new THREE.Vector3(0.62, 0.68, 0.78) }
+      },
+      transparent: true,
+      depthWrite: false,
+      depthTest: true
+    });
+    this.points = new THREE.Points(this.geometry, this.material);
+    this.points.frustumCulled = false;
+    // Above marks and spray, below UI. Same band the old smoke used.
+    this.points.renderOrder = 10;
+    this.group.add(this.points);
+    if (scene) scene.add(this.group);
+  }
+
+  setViewport(heightPx: number, fovDeg: number): void {
+    const half = Math.tan(clamp(fovDeg, 20, 120) * Math.PI / 360);
+    this.material.uniforms.uPixelScale.value =
+      clamp(heightPx, 120, 4320) * 0.5 / Math.max(0.1, half);
+  }
+
+  /** Sun direction toward the sun plus optional tints, display space. */
+  setSun(dirX: number, dirY: number, dirZ: number): void {
+    const v = this.material.uniforms.uSunDir.value as THREE.Vector3;
+    v.set(dirX, dirY, dirZ);
+  }
+
+  /** Ambient wind drift in m/s applied to airborne puffs. */
+  setWind(x: number, z: number): void {
+    this.windX = x;
+    this.windZ = z;
+  }
+
+  clear(): void {
+    this.life.fill(0);
+    this.colors.fill(0);
+    this.sizes.fill(0);
+    this.emitAcc.fill(0);
+    this.brakeAcc = 0;
+    this.activeParticles = 0;
+    this.colorAttr.needsUpdate = true;
+    this.sizeAttr.needsUpdate = true;
+  }
+
+  update(
+    dt: number,
+    state: TireCarStateLike,
+    wheels: TireWheelSample[],
+    surfaceAt?: SurfaceAtCallback
+  ): void {
+    if (this.disposed) return;
+    const step = clamp(dt, 0, 0.05);
+    if (step <= 0) return;
+    if (this.enabled) this.emit(step, state, wheels, surfaceAt);
+    this.stepParticles(step);
+  }
+
+  private emit(
+    step: number,
+    state: TireCarStateLike,
+    wheels: TireWheelSample[],
+    surfaceAt?: SurfaceAtCallback
+  ): void {
+    const speed = Math.hypot(state.forwardSpeed, state.sideSpeed);
+    const fx = Math.cos(state.yaw);
+    const fz = Math.sin(state.yaw);
+    const rx = -fz;
+    const rz = fx;
+    const smokeScale = clamp(state.smokeScale ?? 1, 0.2, 2);
+    const slipDeg = Math.abs(state.slipAngle) * 57.2958;
+    const driftAmount = clamp(
+      Math.max(
+        (state.feedbackSkid - 0.08) / 0.92,
+        clamp((slipDeg - 4) / 22, 0, 1) * clamp(speed / 14, 0, 1),
+        state.wheelSlip * clamp(1 - speed / 30, 0.25, 1),
+        (state.handbrakeLock ?? 0) * clamp(speed / 12, 0, 1)
+      ),
+      0, 1
+    );
+    const count = Math.min(4, wheels.length);
+    for (let w = 0; w < count; w++) {
+      const wheel = wheels[w];
+      const kind = surfaceAt ? surfaceAt(wheel.x, wheel.z) : state.surface;
+      // White smoke is a hard surface read. Loose ground throws mud
+      // through the spray system instead, so cut smoke hard there.
+      const hard = kind === "asphalt" ? 1 : kind === "concrete" ? 0.82 : 0.14;
+      const axle = wheel.front ? (driftAmount > 0.45 ? 0.34 : 0.05) : 1;
+      let rate = 0;
+      if (speed > 2.2 && driftAmount > 0.04) {
+        rate = (14 + Math.pow(driftAmount, 1.35) * 150) * hard *
+          smokeScale * clamp(speed / 16, 0.35, 1.15) * axle;
+      }
+      if (wheel.driven && state.wheelSlip > 0.22 && speed < 14) {
+        rate = Math.max(rate,
+          78 * state.wheelSlip * hard * smokeScale * (wheel.front ? 0.4 : 1));
+      }
+      rate *= clamp(0.65 + wheel.load * 0.4, 0.55, 1.25);
+      this.emitAcc[w] += rate * step;
+      let guard = 0;
+      while (this.emitAcc[w] >= 1 && guard < 24) {
+        this.emitAcc[w] -= 1;
+        guard++;
+        this.spawn(state, wheel, driftAmount, fx, fz, rx, rz, false);
+        // Layered billow once the drift is real, larger and softer.
+        if (driftAmount > 0.22 && Math.random() < 0.46) {
+          this.spawn(state, wheel, driftAmount, fx, fz, rx, rz, true);
+        }
+      }
+      if (this.emitAcc[w] > 4) this.emitAcc[w] = 4;
+    }
+    // Brake cook smoke: hot discs vent through the arch, keeps going
+    // after the car stops. Per wheel heat picks the emitter.
+    const brakeHeat = state.brakeHeat;
+    if (brakeHeat && count > 0) {
+      let brakeRate = 0;
+      for (let i = 0; i < Math.min(4, brakeHeat.length); i++) {
+        brakeRate += clamp((brakeHeat[i] - 0.55) / 0.45, 0, 1) * 22;
+      }
+      this.brakeAcc += brakeRate * step;
+      let guard = 0;
+      while (this.brakeAcc >= 1 && guard < 8) {
+        this.brakeAcc -= 1;
+        guard++;
+        let pick = Math.random() * Math.max(0.0001, brakeRate);
+        let wheelIndex = 0;
+        for (let i = 0; i < Math.min(4, brakeHeat.length, count); i++) {
+          pick -= clamp((brakeHeat[i] - 0.55) / 0.45, 0, 1) * 22;
+          wheelIndex = i;
+          if (pick <= 0) break;
+        }
+        this.spawnBrake(state, wheels[wheelIndex], fx, fz, rx, rz);
+      }
+      if (this.brakeAcc > 4) this.brakeAcc = 4;
+    }
+  }
+
+  private spawn(
+    state: TireCarStateLike,
+    wheel: TireWheelSample,
+    driftAmount: number,
+    fx: number, fz: number, rx: number, rz: number,
+    billow: boolean
+  ): void {
+    const i = this.cursor;
+    this.cursor = (this.cursor + 1) % this.capacity;
+    const jitter = (Math.random() - 0.5) * wheel.width * 0.7;
+    const p = i * 3;
+    this.positions[p] = wheel.x + rx * jitter - fx * (billow ? 0.3 : 0.12);
+    this.positions[p + 1] = wheel.y + (billow ? 0.3 : 0.14) + Math.random() * 0.12;
+    this.positions[p + 2] = wheel.z + rz * jitter - fz * (billow ? 0.3 : 0.12);
+    // Outward tire kick plus a quarter of car velocity, buoyancy and
+    // wind take over as drag bleeds the kick off.
+    const kick = (billow ? 0.8 : 0.5) + driftAmount * 1.1;
+    const out = wheel.side * (0.5 + Math.random() * 1.1 + driftAmount * 0.8);
+    this.velocities[p] = state.vx * 0.25 - fx * kick + rx * out;
+    this.velocities[p + 1] = billow ? 0.75 + Math.random() * 0.9 : 0.35 + Math.random() * 0.55;
+    this.velocities[p + 2] = state.vz * 0.25 - fz * kick + rz * out;
+    const shade = (billow ? 0.62 : 0.52) + Math.random() * 0.3 - driftAmount * 0.08;
+    const c = i * 4;
+    this.colors[c] = shade;
+    this.colors[c + 1] = shade * 0.995;
+    this.colors[c + 2] = shade * 0.985;
+    this.colors[c + 3] = 0;
+    this.seeds[i] = Math.random();
+    this.frames[i] = smokeFlipbookFrame(0, this.seeds[i]);
+    this.rotations[i] = Math.random() * Math.PI * 2;
+    this.rotVel[i] = (Math.random() - 0.5) * 1.5;
+    this.peakScale[i] = billow ? 2.8 : 1.9 + driftAmount * 0.7;
+    this.sizes[i] = smokeScaleAt(0, this.peakScale[i]);
+    this.baseAlpha[i] = billow
+      ? 0.17 + driftAmount * 0.16
+      : 0.26 + driftAmount * 0.21;
+    this.maxLife[i] = billow
+      ? 1.05 + Math.random() * 0.8 + driftAmount * 0.5
+      : 0.8 + Math.random() * 0.65 + driftAmount * 0.45;
+    this.life[i] = this.maxLife[i];
+  }
+
+  private spawnBrake(
+    state: TireCarStateLike,
+    wheel: TireWheelSample,
+    fx: number, fz: number, rx: number, rz: number
+  ): void {
+    const i = this.cursor;
+    this.cursor = (this.cursor + 1) % this.capacity;
+    const p = i * 3;
+    this.positions[p] = wheel.x + rx * wheel.side * 0.08;
+    this.positions[p + 1] = wheel.y + 0.36 + Math.random() * 0.16;
+    this.positions[p + 2] = wheel.z + rz * wheel.side * 0.08;
+    this.velocities[p] = -state.vx * 0.1 + rx * wheel.side * (0.25 + Math.random() * 0.4);
+    this.velocities[p + 1] = 0.85 + Math.random() * 0.75;
+    this.velocities[p + 2] = -state.vz * 0.1 + rz * wheel.side * (0.25 + Math.random() * 0.4);
+    void fx; void fz;
+    const shade = 0.62 + Math.random() * 0.22;
+    const c = i * 4;
+    this.colors[c] = shade;
+    this.colors[c + 1] = shade * 0.99;
+    this.colors[c + 2] = shade * 0.98;
+    this.colors[c + 3] = 0;
+    this.seeds[i] = Math.random();
+    this.frames[i] = smokeFlipbookFrame(0, this.seeds[i]);
+    this.rotations[i] = Math.random() * Math.PI * 2;
+    this.rotVel[i] = (Math.random() - 0.5) * 1.1;
+    this.peakScale[i] = 1.5;
+    this.sizes[i] = smokeScaleAt(0, this.peakScale[i]);
+    this.baseAlpha[i] = 0.3;
+    this.maxLife[i] = 0.9 + Math.random() * 0.8;
+    this.life[i] = this.maxLife[i];
+  }
+
+  private stepParticles(dt: number): void {
+    let alive = 0;
+    for (let i = 0; i < this.capacity; i++) {
+      if (this.life[i] <= 0) continue;
+      this.life[i] -= dt;
+      const p = i * 3;
+      if (this.life[i] <= 0) {
+        this.positions[p + 1] = -999;
+        this.colors[i * 4 + 3] = 0;
+        this.sizes[i] = 0;
+        continue;
+      }
+      alive++;
+      const age01 = 1 - this.life[i] / this.maxLife[i];
+      const dragFactor = Math.exp(-dt * 1.35);
+      this.velocities[p] = this.velocities[p] * dragFactor +
+        this.windX * dt * 0.6;
+      this.velocities[p + 2] = this.velocities[p + 2] * dragFactor +
+        this.windZ * dt * 0.6;
+      // Buoyancy grows as the puff expands and heats the air in it.
+      this.velocities[p + 1] = this.velocities[p + 1] * Math.exp(-dt * 0.9) +
+        (0.35 + age01 * 0.55) * dt;
+      this.positions[p] += this.velocities[p] * dt;
+      this.positions[p + 1] += this.velocities[p + 1] * dt;
+      this.positions[p + 2] += this.velocities[p + 2] * dt;
+      this.sizes[i] = smokeScaleAt(age01, this.peakScale[i]);
+      this.rotations[i] += this.rotVel[i] * dt;
+      this.frames[i] = smokeFlipbookFrame(age01, this.seeds[i]);
+      this.colors[i * 4 + 3] = smokeAlphaAt(age01, this.baseAlpha[i]);
+    }
+    this.activeParticles = alive;
+    this.posAttr.needsUpdate = true;
+    this.colorAttr.needsUpdate = true;
+    this.sizeAttr.needsUpdate = true;
+    this.rotAttr.needsUpdate = true;
+    this.frameAttr.needsUpdate = true;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    if (this.scene) this.scene.remove(this.group);
+    this.geometry.dispose();
+    this.material.dispose();
+    this.texture.dispose();
+  }
+}
+
+// ---------------------------------------------------------------------
+// Facade: marks plus spray plus smoke plus splatter, one update call.
 // ---------------------------------------------------------------------
 
 export class TireEffectsSystem {
@@ -1207,15 +1826,18 @@ export class TireEffectsSystem {
     markCapacity: 0,
     sprayParticles: 0,
     sprayCapacity: 0,
+    smokeParticles: 0,
+    smokeCapacity: 0,
     splatter: 0,
     sprayIntensity: 0,
     surface: "asphalt",
-    drawCalls: 2
+    drawCalls: 3
   };
 
   private readonly scene: THREE.Object3D | null;
   private marks: TireMarkSystem;
   private spray: MudSpraySystem;
+  private smoke: TireSmokeSystem;
   private readonly splatter = new BodySplatter();
   private quality: QualityName;
   private disposed = false;
@@ -1226,7 +1848,8 @@ export class TireEffectsSystem {
     this.quality = typeof quality === "string" ? quality : quality.name;
     this.marks = new TireMarkSystem(null, this.quality);
     this.spray = new MudSpraySystem(null, this.quality);
-    this.group.add(this.marks.group, this.spray.group);
+    this.smoke = new TireSmokeSystem(null, this.quality);
+    this.group.add(this.marks.group, this.spray.group, this.smoke.group);
     if (scene) scene.add(this.group);
     this.syncStats("asphalt");
   }
@@ -1247,8 +1870,29 @@ export class TireEffectsSystem {
     return this.spray;
   }
 
+  get smokeSystem(): TireSmokeSystem {
+    return this.smoke;
+  }
+
+  /** Handover switch while carView legacy smoke still exists. Leave
+   *  enabled once that emitter is retired, disable only to avoid
+   *  double smoke during the transition. */
+  setSmokeEnabled(enabled: boolean): void {
+    this.smoke.enabled = enabled;
+    if (!enabled) this.smoke.clear();
+  }
+
+  setSmokeSun(dirX: number, dirY: number, dirZ: number): void {
+    this.smoke.setSun(dirX, dirY, dirZ);
+  }
+
+  setSmokeWind(x: number, z: number): void {
+    this.smoke.setWind(x, z);
+  }
+
   setViewport(heightPx: number, fovDeg: number): void {
     this.spray.setViewport(heightPx, fovDeg);
+    this.smoke.setViewport(heightPx, fovDeg);
   }
 
   /** Rebuild pools at a new quality. Marks and airborne spray clear,
@@ -1259,18 +1903,23 @@ export class TireEffectsSystem {
     const name = typeof quality === "string" ? quality : quality.name;
     if (name === this.quality) return;
     this.quality = name;
-    this.group.remove(this.marks.group, this.spray.group);
+    const smokeEnabled = this.smoke.enabled;
+    this.group.remove(this.marks.group, this.spray.group, this.smoke.group);
     this.marks.dispose();
     this.spray.dispose();
+    this.smoke.dispose();
     this.marks = new TireMarkSystem(null, name);
     this.spray = new MudSpraySystem(null, name);
-    this.group.add(this.marks.group, this.spray.group);
+    this.smoke = new TireSmokeSystem(null, name);
+    this.smoke.enabled = smokeEnabled;
+    this.group.add(this.marks.group, this.spray.group, this.smoke.group);
     this.syncStats(this.stats.surface);
   }
 
   clear(): void {
     this.marks.clear();
     this.spray.clear();
+    this.smoke.clear();
   }
 
   resetSplatter(amount = 0): void {
@@ -1281,11 +1930,13 @@ export class TireEffectsSystem {
     dt: number,
     state: TireCarStateLike,
     wheels: TireWheelSample[],
-    surfaceAt?: SurfaceAtCallback
+    surfaceAt?: SurfaceAtCallback,
+    options?: TireEffectsOptions
   ): void {
     if (this.disposed) return;
-    this.marks.update(dt, state, wheels, surfaceAt);
+    this.marks.update(dt, state, wheels, surfaceAt, options);
     this.spray.update(dt, state, wheels, surfaceAt);
+    this.smoke.update(dt, state, wheels, surfaceAt);
     // Splatter follows the loosest wheel surface and the material the
     // spray system actually threw, not a second guess at intensity.
     let grammar = surfaceGrammar(state.surface);
@@ -1334,6 +1985,8 @@ export class TireEffectsSystem {
     el.dataset.arcaTireSprayCapacity = String(s.sprayCapacity);
     el.dataset.arcaTireSplatter = s.splatter.toFixed(3);
     el.dataset.arcaTireSprayIntensity = s.sprayIntensity.toFixed(3);
+    el.dataset.arcaTireSmokeParticles = String(s.smokeParticles);
+    el.dataset.arcaTireSmokeCapacity = String(s.smokeCapacity);
     el.dataset.arcaTireSurface = s.surface;
     el.dataset.arcaTireDrawCalls = String(s.drawCalls);
   }
@@ -1344,10 +1997,12 @@ export class TireEffectsSystem {
     s.markCapacity = this.marks.capacity;
     s.sprayParticles = this.spray.activeParticles;
     s.sprayCapacity = this.spray.capacity;
+    s.smokeParticles = this.smoke.activeParticles;
+    s.smokeCapacity = this.smoke.capacity;
     s.splatter = this.splatter.amount;
     s.sprayIntensity = this.spray.intensity;
     s.surface = surface;
-    s.drawCalls = this.disposed ? 0 : 2;
+    s.drawCalls = this.disposed ? 0 : this.smoke.enabled ? 3 : 2;
   }
 
   dispose(): void {
@@ -1356,6 +2011,7 @@ export class TireEffectsSystem {
     if (this.scene) this.scene.remove(this.group);
     this.marks.dispose();
     this.spray.dispose();
+    this.smoke.dispose();
     this.syncStats(this.stats.surface);
   }
 }

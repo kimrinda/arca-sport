@@ -132,7 +132,7 @@ test("mountain pass climbs steep, crests high, and descends steep", () => {
 test("car roster has four distinct plausible specs", () => {
   assert.deepEqual(
     CAR_SPECS.map((spec) => spec.id),
-    ["kaze-gt", "alpen-rs", "sakura-rz", "vulcano-v10"]
+    ["kaze-gt", "sakura-rz", "toro-v12", "mistral-w16"]
   );
   assert.equal(DEFAULT_CAR_ID, "kaze-gt");
   const distinct = (values: number[]) => new Set(values).size === values.length;
@@ -145,8 +145,8 @@ test("car roster has four distinct plausible specs", () => {
   for (const spec of CAR_SPECS) {
     assert.ok(spec.colors.length >= 6, `${spec.id} colors`);
     assert.equal(new Set(spec.colors.map((color) => color.hex)).size, spec.colors.length);
-    assert.ok(spec.powerHp >= 350 && spec.powerHp <= 700, `${spec.id} power`);
-    assert.ok(spec.weightKg >= 1200 && spec.weightKg <= 1900, `${spec.id} weight`);
+    assert.ok(spec.powerHp >= 350 && spec.powerHp <= 1250, `${spec.id} power`);
+    assert.ok(spec.weightKg >= 1200 && spec.weightKg <= 2050, `${spec.id} weight`);
     assert.equal(spec.massKg, spec.weightKg);
     assert.ok(Math.abs(spec.frontAxle + spec.rearAxle - spec.wheelbase) < 0.01);
     assert.ok(Math.abs(spec.rearAxle / spec.wheelbase - spec.frontWeight) < 0.01);
@@ -159,19 +159,20 @@ test("car roster has four distinct plausible specs", () => {
     assert.ok(spec.torqueCurve.length >= 5);
     assert.ok(spec.redline > spec.idleRpm);
   }
-  const [kaze, alpen, sakura, vulcano] = CAR_SPECS;
+  const [kaze, sakura, toro, mistral] = CAR_SPECS;
   assert.ok(kaze.driveFrontShare > 0.25, "Kaze is all-wheel drive");
-  assert.equal(alpen.driveFrontShare, 0);
+  assert.ok(mistral.driveFrontShare > 0.25, "Mistral is all-wheel drive");
   assert.equal(sakura.driveFrontShare, 0);
-  assert.equal(vulcano.driveFrontShare, 0);
-  assert.ok(kaze.weightKg > alpen.weightKg && kaze.gripScale >= alpen.gripScale);
-  assert.ok(sakura.drift > alpen.drift && sakura.rearGripScale < alpen.rearGripScale);
+  assert.equal(toro.driveFrontShare, 0);
+  assert.ok(mistral.weightKg > kaze.weightKg && mistral.powerHp > toro.powerHp);
+  assert.ok(sakura.drift > mistral.drift && sakura.rearGripScale < mistral.rearGripScale);
   assert.ok(sakura.steerLockScale > kaze.steerLockScale);
-  assert.equal(vulcano.cylinders, 10);
-  assert.equal(vulcano.turbo, false);
-  assert.ok(vulcano.powerHp > kaze.powerHp && vulcano.topSpeedKmh > kaze.topSpeedKmh);
-  assert.ok(vulcano.brakeScale > sakura.brakeScale);
-  assert.ok(vulcano.frontWeight < 0.45, "Vulcano weight sits behind the seats");
+  assert.equal(toro.cylinders, 12);
+  assert.equal(mistral.cylinders, 16);
+  assert.equal(toro.turbo, false);
+  assert.ok(toro.powerHp > kaze.powerHp && toro.topSpeedKmh > kaze.topSpeedKmh);
+  assert.ok(toro.brakeScale > sakura.brakeScale);
+  assert.ok(toro.frontWeight < 0.45, "Toro weight sits behind the seats");
 });
 
 test("getCarSpec resolves ids and falls back to the default car", () => {
@@ -179,7 +180,7 @@ test("getCarSpec resolves ids and falls back to the default car", () => {
   assert.equal(getCarSpec(null).id, "kaze-gt");
   assert.equal(getCarSpec("sakura-rz").name, "Sakura RZ");
   assert.equal(getCarSpec("not-a-car").id, "kaze-gt");
-  assert.equal(getCarSpec(CAR_SPECS[3]).id, "vulcano-v10");
+  assert.equal(getCarSpec(CAR_SPECS[3]).id, "mistral-w16");
 });
 
 test("car state creation, clone, and reset honour the selected car", () => {
@@ -191,11 +192,11 @@ test("car state creation, clone, and reset honour the selected car", () => {
   const clone = cloneCarState(sakura);
   clone.suspension[0] = 0.5;
   assert.notEqual(sakura.suspension[0], 0.5);
-  resetCarState(sakura, "vulcano-v10");
-  assert.equal(sakura.carId, "vulcano-v10");
+  resetCarState(sakura, "toro-v12");
+  assert.equal(sakura.carId, "toro-v12");
   assert.equal(sakura.forwardSpeed, 0);
-  resetCarToStation(sakura, TRACK_LENGTH * 0.3, "alpen-rs");
-  assert.equal(sakura.carId, "alpen-rs");
+  resetCarToStation(sakura, TRACK_LENGTH * 0.3, "mistral-w16");
+  assert.equal(sakura.carId, "mistral-w16");
   assert.ok(Math.abs(sakura.lateral) < 0.25);
   // Stepping with an explicit spec switches the car in place.
   stepCar(sakura, { ...idle, throttle: 1 }, 1 / 120, "kaze-gt");
@@ -370,9 +371,9 @@ test("dyno top speed ordering matches the spec sheet", () => {
     assert.equal(car.gear, spec.gearSpeeds.length);
     assert.ok(car.rpm <= spec.redline && car.rpm > spec.redline * 0.8, `${spec.id} rpm ${car.rpm}`);
   }
-  assert.ok((tops.get("vulcano-v10") as number) > (tops.get("kaze-gt") as number));
-  assert.ok((tops.get("kaze-gt") as number) > (tops.get("alpen-rs") as number));
-  assert.ok((tops.get("alpen-rs") as number) > (tops.get("sakura-rz") as number));
+  assert.ok((tops.get("mistral-w16") as number) > (tops.get("toro-v12") as number));
+  assert.ok((tops.get("toro-v12") as number) > (tops.get("kaze-gt") as number));
+  assert.ok((tops.get("kaze-gt") as number) > (tops.get("sakura-rz") as number));
 });
 
 test("braking distance ordering rewards the strong brakes", () => {
@@ -390,12 +391,12 @@ test("braking distance ordering rewards the strong brakes", () => {
     );
     distances.set(spec.id, distance);
   }
-  const vulcano = distances.get("vulcano-v10") as number;
-  const alpen = distances.get("alpen-rs") as number;
+  const toro = distances.get("toro-v12") as number;
+  const mistral = distances.get("mistral-w16") as number;
   const kaze = distances.get("kaze-gt") as number;
   const sakura = distances.get("sakura-rz") as number;
-  assert.ok(vulcano < alpen && alpen < kaze && kaze < sakura, JSON.stringify([...distances]));
-  assert.ok(sakura - vulcano > 8, `spread ${sakura - vulcano}`);
+  assert.ok(mistral < toro && toro < kaze && kaze < sakura, JSON.stringify([...distances]));
+  assert.ok(sakura - mistral > 8, `spread ${sakura - toro}`);
 });
 
 test("all-wheel drive launches clean while rear drive spins up", () => {
@@ -412,9 +413,9 @@ test("all-wheel drive launches clean while rear drive spins up", () => {
   };
   const kaze = launch("kaze-gt");
   assert.ok(kaze.car.frontDriveShare > 0.25, `front share ${kaze.car.frontDriveShare}`);
-  const vulcano = launch("vulcano-v10");
-  assert.equal(vulcano.car.frontDriveShare, 0);
-  assert.ok(vulcano.peakSlip > kaze.peakSlip, `slip ${vulcano.peakSlip} vs ${kaze.peakSlip}`);
+  const toro = launch("toro-v12");
+  assert.equal(toro.car.frontDriveShare, 0);
+  assert.ok(toro.peakSlip > kaze.peakSlip, `slip ${toro.peakSlip} vs ${kaze.peakSlip}`);
   for (const spec of CAR_SPECS) {
     if (spec.driveFrontShare === 0) {
       const car = createCarState(spec.id);
@@ -430,7 +431,7 @@ test("all-wheel drive launches clean while rear drive spins up", () => {
 test("gear changes cut thrust briefly and lift-off pops the exhaust", () => {
   let sawShift = false;
   let maxGear = 1;
-  const car = dyno("alpen-rs", 6, (_t, state) => {
+  const car = dyno("mistral-w16", 6, (_t, state) => {
     if (state.shiftTimer > 0) sawShift = true;
     maxGear = Math.max(maxGear, state.gear);
     return { ...idle, throttle: 1 };
@@ -440,7 +441,7 @@ test("gear changes cut thrust briefly and lift-off pops the exhaust", () => {
   assert.ok(car.forwardSpeed > 35);
   // Lift off after a loaded pull: stored exhaust energy pops.
   let peakPop = 0;
-  dyno("alpen-rs", 7.2, (t, state) => {
+  dyno("mistral-w16", 7.2, (t, state) => {
     if (t >= 6) peakPop = Math.max(peakPop, state.exhaustPop);
     return { ...idle, throttle: t >= 6 ? 0 : 1 };
   });
@@ -467,7 +468,7 @@ test("AI drives a full clean lap in every car", () => {
     assert.ok(result.topSpeedKmh > 190, `${result.carId} top ${result.topSpeedKmh}`);
   }
   const byId = new Map(benchmarks.map((result) => [result.carId, result]));
-  assert.ok((byId.get("vulcano-v10")?.time as number) < (byId.get("sakura-rz")?.time as number));
+  assert.ok((byId.get("toro-v12")?.time as number) < (byId.get("sakura-rz")?.time as number));
   assert.ok((byId.get("kaze-gt")?.time as number) < (byId.get("sakura-rz")?.time as number));
   // Same car, same lap, bit for bit.
   const repeat = benchmarkLap("kaze-gt");
@@ -605,7 +606,7 @@ test("shift cut is a shallow envelope and dips engine load", () => {
   let loadBeforeShift = 0;
   let minLoadDuringShift = 1;
   let previousGear = 1;
-  dyno("alpen-rs", 6, (_t, state) => {
+  dyno("mistral-w16", 6, (_t, state) => {
     if (state.gear !== previousGear) {
       sawDirection = state.shiftDirection;
       loadBeforeShift = Math.max(loadBeforeShift, state.engineLoad);
@@ -703,9 +704,9 @@ test("desktop quality profiles carry grass, draw distance, and tier fields", () 
   assert.ok(low.shadowDistance < medium.shadowDistance && medium.shadowDistance < high.shadowDistance && high.shadowDistance < ultra.shadowDistance);
   assert.equal(ultra.shadowMap, 2048);
   // High is the default desktop tier and is budgeted under the
-  // reference frame cost, so it carries a 1280 shadow map over a
+  // reference frame cost, so it carries a 1024 shadow map over a
   // tight distance and anisotropy 4.
-  assert.equal(high.shadowMap, 1280);
+  assert.equal(high.shadowMap, 1024);
   assert.equal(high.anisotropy, 4);
 });
 
@@ -774,7 +775,7 @@ test("slice texture manifest stays inside the download budget and licence ledger
 });
 
 test("four desktop hero cars fit the Ultra triangle and draw budget", () => {
-  const inventory = carViewInventory(["kaze-gt", "alpen-rs", "sakura-rz", "vulcano-v10"]);
+  const inventory = carViewInventory(["kaze-gt", "sakura-rz", "toro-v12", "mistral-w16"]);
   for (const [id, car] of Object.entries(inventory)) {
     assert.ok(car.ultra.triangles >= 135_000 && car.ultra.triangles <= 235_000,
       `${id} Ultra triangles ${car.ultra.triangles}`);
@@ -1025,7 +1026,7 @@ test("handbrake drift sustains, catches, and leaves the wall in every car", () =
   // so sustain floors sit a little below the old flatter sector while
   // catch, wall ride, oscillation, and exit speed stay strict.
   assert.ok((results.get("kaze-gt")?.sustainMeanSlipDeg as number) > 5.5, JSON.stringify([...results]));
-  assert.ok((results.get("vulcano-v10")?.sustainMeanSlipDeg as number) > 7.2, JSON.stringify([...results]));
+  assert.ok((results.get("toro-v12")?.sustainMeanSlipDeg as number) > 7.2, JSON.stringify([...results]));
   assert.ok((results.get("sakura-rz")?.sustainMeanSlipDeg as number) > 12.5, JSON.stringify([...results]));
   for (const [id, result] of results) {
     assert.ok(result.catchTime < 0.36, `${id} catch ${result.catchTime}`);
@@ -1137,8 +1138,8 @@ test("modified exhaust bangs on lift, shift, and overrun in every car", () => {
 
 test("exhaust character differs per car and stays quiet at idle", () => {
   const byId = new Map(CAR_SPECS.map((spec) => [String(spec.id), spec]));
-  assert.ok(byId.get("vulcano-v10")!.exhaustBang > byId.get("kaze-gt")!.exhaustBang);
-  assert.ok(byId.get("vulcano-v10")!.exhaustFlame > byId.get("alpen-rs")!.exhaustFlame);
+  assert.ok(byId.get("toro-v12")!.exhaustBang > byId.get("kaze-gt")!.exhaustBang);
+  assert.ok(byId.get("toro-v12")!.exhaustFlame > byId.get("mistral-w16")!.exhaustFlame);
   assert.ok(byId.get("sakura-rz")!.exhaustCrackle > byId.get("kaze-gt")!.exhaustCrackle);
   assert.ok(byId.get("sakura-rz")!.smokeScale > byId.get("kaze-gt")!.smokeScale);
   for (const spec of CAR_SPECS) {

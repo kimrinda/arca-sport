@@ -7,6 +7,7 @@ import {
   sampleAtDistance,
   type TrackSample
 } from "../sim/track.js";
+import { sampleRoadHeight, roadTerrainCeiling } from "../sim/surfaceHeight.js";
 import type { QualityProfile } from "../sim/quality.js";
 import {
   ENV_SUN_DIRECTION,
@@ -45,6 +46,8 @@ import {
   type BranchVegetationGroup
 } from "./branchVegetation.js";
 import { createRoadRelief, inRoadReliefCorridor, type RoadRelief } from "./roadRelief.js";
+import { buildJapanWorld, type JapanWorldHandle } from "./japanWorld.js";
+import { registerWorldColliders } from "../sim/worldColliders.js";
 import {
   GeoBatch,
   barrelGeo,
@@ -452,6 +455,12 @@ export function terrainHeight(x: number, z: number): number {
     // The lighthouse pad wins over the falling bank profile.
     height = lerp(height, LIGHTHOUSE_POS.y, smoothstep(34, 15, lhDist) * 0.9);
   }
+  // Terrain trench: inside road half width plus 2.5 m terrain can
+  // never poke through asphalt. Hermitic shoulder is handled by the
+  // relief strip; this hard ceiling is the zero sink guarantee.
+  if (nearest.distance < ROAD_HALF_WIDTH + 2.5) {
+    height = Math.min(height, roadTerrainCeiling(nearest.sample, nearest.lateral, 0.14));
+  }
   return height;
 }
 
@@ -503,7 +512,7 @@ export class World {
   readonly group = new THREE.Group();
   readonly sun: THREE.DirectionalLight;
   readonly environmentTexture: THREE.Texture;
-  readonly fog: THREE.Fog;
+  readonly fog: THREE.FogExp2;
 
   private textures: WorldTextures;
   private sliceTextures: SliceTextures;
@@ -519,6 +528,8 @@ export class World {
   private brutalVegetationGroup: THREE.Group | null = null;
   private leafAtlasTexture: THREE.Texture | null = null;
   private roadRelief: RoadRelief | null = null;
+  private japanWorld: JapanWorldHandle | null = null;
+  private timeOfDay: "morning" | "golden" | "dusk" = "morning";
   private seaUniforms: Record<string, THREE.IUniform>;
   private sky: THREE.Mesh;
   private cloudGroup = new THREE.Group();
@@ -596,7 +607,7 @@ export class World {
     this.sliceTextures = loadSliceTextures(quality.anisotropy, this.textures);
     this.group.userData.sliceTextureReady = this.sliceTextures.ready;
     this.environmentTexture = buildEnvironmentTexture();
-    this.fog = new THREE.Fog(FOG_COLOR.getHex(), 300, 1350);
+    this.fog = new THREE.FogExp2(FOG_COLOR.getHex(), 0.00115);
     this.group.userData.fog = this.fog;
 
     this.vegMaterial = this.windMaterial(0.055, 6.5, { roughness: 0.96, side: THREE.DoubleSide });
@@ -919,6 +930,21 @@ export class World {
     });
     this.authoredGateGroup.name = "AuthoredAssetGate";
     this.group.add(this.authoredGateGroup);
+    phaseDeferred("japanWorld", () => {
+      if (typeof location !== "undefined" && location.search.includes("japan=0")) return;
+      const japan = buildJapanWorld({
+        quality: profile.name,
+        terrainHeight,
+        roadHeightAt: (sample, offset) => this.roadHeightAt(sample as TrackSample, offset)
+      });
+      this.japanWorld = japan;
+      this.group.add(japan.group);
+      registerWorldColliders(japan.colliders);
+      this.group.userData.japanWorldStats = japan.stats;
+      if (typeof document !== "undefined") {
+        document.body.dataset.arcaJapanWorld = JSON.stringify(japan.stats);
+      }
+    });
     phaseDeferred("authoredWaves", () => { void this.loadAuthoredGateAssets(); });
     phaseDeferred("backdrop", () => this.buildBackdrop(profile.name));
     if (deferredPhases.length > 0) {
@@ -1473,21 +1499,11 @@ export class World {
   }
 
   private roadHeightAt(sample: TrackSample, offset: number): number {
-    const abs = Math.abs(offset);
-    let y = heightOnTrack(sample, clamp(offset, -7.4, 7.4));
-    if (abs < ROAD_HALF_WIDTH) {
-      // Crown plus shallow wheel ruts. Kept within a few centimeters of the
-      // physics height so tires never visibly sink or float.
-      y += 0.045 * (1 - (offset / ROAD_HALF_WIDTH) ** 2);
-      y -= 0.018 * Math.exp(-(((abs - 1.7) / 0.55) ** 2));
-    } else {
-      y -= (abs - ROAD_HALF_WIDTH) * 0.055;
-    }
-    return y;
+    return sampleRoadHeight(sample, clamp(offset, -7.4, 7.4));
   }
 
   private buildRoad(): void {
-    const offsets = [-8.6, -7.4, -6.4, -5.9, -5.55, -4.6, -3.4, -2.35, -1.7, -0.85, 0, 0.85, 1.7, 2.35, 3.4, 4.6, 5.55, 5.9, 6.4, 7.4, 8.6];
+    const offsets = [-8.6, -7.4, -6.4, -5.9, -5.55, -4.6, -3.6, -3.4, -2.35, -1.95, -1.7, -0.85, 0, 0.85, 1.7, 1.95, 2.35, 3.4, 3.6, 4.6, 5.55, 5.9, 6.4, 7.4, 8.6];
     const segments: Array<{
       a: number; b: number; set: SurfaceSet; normal: number; tile: number;
     }> = [
@@ -1536,7 +1552,7 @@ export class World {
           const offset = offsets[cIdx];
           const i = r * cols + cIdx;
           positions[i * 3] = sample.x + sample.nx * offset;
-          positions[i * 3 + 1] = this.roadHeightAt(sample, offset) - 0.01;
+          positions[i * 3 + 1] = this.roadHeightAt(sample, offset);
           positions[i * 3 + 2] = sample.z + sample.nz * offset;
           // Physical tile UV. The retired strip texture mirrored a
           // photograph every 3.7 m across the ribbon and ruled
@@ -7145,10 +7161,25 @@ export class World {
     // 1500 m. Backdrop silhouettes carry baked haze with fog off,
     // and sea fog runs longer so the water horizon keeps a gradient
     // under the islands instead of ending at the land fog wall.
-    this.fog.near = this.drawDistance * 0.20;
-    this.fog.far = clamp(this.drawDistance * 1.55, 760, 1500);
-    this.seaUniforms.uFogNear.value = this.fog.near * 1.6;
-    this.seaUniforms.uFogFar.value = this.fog.far * 1.45;
+    // FogExp2: density tuned so the draw horizon hazes out without a
+    // linear fog wall. Sea shader keeps its own near/far gradient.
+    this.fog.density = clamp(0.62 / this.drawDistance, 0.00075, 0.0019);
+    this.seaUniforms.uFogNear.value = this.drawDistance * 0.32;
+    this.seaUniforms.uFogFar.value = clamp(this.drawDistance * 2.2, 1100, 2100);
+  }
+
+  setTimeOfDay(preset: "morning" | "golden" | "dusk"): void {
+    this.timeOfDay = preset;
+    const table = {
+      morning: { sun: 0xffe9c4, intensity: 4.6, fog: 0x9fc0d4, density: 1.0 },
+      golden: { sun: 0xffb36b, intensity: 4.2, fog: 0xc7a98a, density: 1.12 },
+      dusk: { sun: 0xff8a5c, intensity: 2.7, fog: 0x5d6f8f, density: 1.35 }
+    }[preset];
+    this.sun.color.set(table.sun);
+    this.sun.intensity = table.intensity;
+    this.fog.color.set(table.fog);
+    this.fog.density = clamp(0.62 / this.drawDistance, 0.00075, 0.0019) * table.density;
+    if (typeof document !== "undefined") document.body.dataset.arcaTimeOfDay = preset;
   }
 
   update(elapsed: number, focus: THREE.Vector3, camera?: THREE.Camera): void {
@@ -7160,6 +7191,7 @@ export class World {
       this.branchVegetation.update(elapsed, camPos);
     }
     if (this.roadRelief) this.roadRelief.update(1 / 60);
+    if (this.japanWorld) this.japanWorld.update(elapsed, camera ? camera.position : focus);
     // Authored LOD cells: hero LOD0 only inside the near ring, mid
     // trees cap at LOD1, backdrop rows are impostors, buildings hold
     // LOD1 to the draw horizon, ground layer radii shrink on Low.

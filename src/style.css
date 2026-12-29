@@ -464,3 +464,8 @@ body.shell-menu.playing #game { visibility: visible; }
 #loading { background: linear-gradient(180deg, rgba(5,14,20,0.18), rgba(5,14,20,0.72)),
   url("/arca-sport/menu-bg.webp") center / cover no-repeat; }
 #loading .primary { margin-top: 18px; }
+
+#speed-lines { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 3;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, transparent 0deg 7deg, rgba(190,230,255,0.16) 7.4deg 7.8deg, transparent 8.2deg 15deg);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 46%, black 82%);
+  mask-image: radial-gradient(circle at 50% 50%, transparent 46%, black 82%); }

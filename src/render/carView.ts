@@ -165,7 +165,7 @@ const PROFILES: Record<string, Profile> = {
   },
   // German RWD performance coupe: clean surfacing, long hood, short deck,
   // slim lights, subtle ducktail, thin split spoke wheels, cognac cabin.
-  "alpen-rs": {
+  "mistral-w16": {
     belt: 0.89, noseTop: 0.66, hoodTop: 0.78, cowlTop: 0.87, deckTop: 0.91,
     tailTop: 0.87, roofTop: 1.31, cabinFront: 0.17, cabinRear: -0.31,
     roofFront: 0.03, roofRear: -0.19, cabinHalf: 0.80, haunch: 0.030,
@@ -195,7 +195,7 @@ const PROFILES: Record<string, Profile> = {
   },
   // Italian mid engine V10: low wide wedge, cab forward, huge side intake,
   // vented engine deck with visible plenums, center exhaust, active blade.
-  "vulcano-v10": {
+  "toro-v12": {
     belt: 0.85, noseTop: 0.56, hoodTop: 0.64, cowlTop: 0.77, deckTop: 0.89,
     tailTop: 0.85, roofTop: 1.16, cabinFront: 0.23, cabinRear: -0.09,
     roofFront: 0.10, roofRear: -0.06, cabinHalf: 0.78, haunch: 0.070,
@@ -213,9 +213,9 @@ const PROFILES: Record<string, Profile> = {
 function profileFor(id: string): Profile {
   const key = id.toLowerCase();
   if (PROFILES[key]) return PROFILES[key];
-  if (key.includes("alpen")) return PROFILES["alpen-rs"];
+  if (key.includes("mistral")) return PROFILES["mistral-w16"];
   if (key.includes("sakura")) return PROFILES["sakura-rz"];
-  if (key.includes("vulcano") || key.includes("volcano")) return PROFILES["vulcano-v10"];
+  if (key.includes("toro")) return PROFILES["toro-v12"];
   return PROFILES["kaze-gt"];
 }
 
@@ -4905,10 +4905,22 @@ function buildAuthoredKaze(
   // front weight. Shift the whole authored car back 0.12 m so
   // visual wheels, smoke, skid marks, blob shadow and camera all
   // agree with the physics axles.
-  model.position.x = -0.12;
+  // GLB auto grounding: new contract GLBs (Body_Paint node) sit on
+  // y=0 midway between axles, so shift to the physics CG and snap
+  // the tyre contact bbox to zero. Legacy detailed Kaze keeps its
+  // measured axle registration.
+  const contractGlb = Boolean(findAuthoredNode(model, ["Body_Paint"]));
+  if (contractGlb) {
+    model.position.x = (spec.frontAxle - spec.rearAxle) / 2;
+    model.updateMatrixWorld(true);
+    const bbox = new THREE.Box3().setFromObject(model);
+    if (Number.isFinite(bbox.min.y)) model.position.y -= bbox.min.y;
+  } else {
+    model.position.x = -0.12;
+  }
   reassignKazeFascia(model);
   const bodyRoot = new THREE.Group();
-  bodyRoot.name = "Kaze GT authored";
+  bodyRoot.name = `${spec.name} authored`;
   bodyRoot.userData.authored = true;
   const chassis = new THREE.Group();
   chassis.name = "AuthoredChassis";
@@ -4967,7 +4979,7 @@ function buildAuthoredKaze(
   paint.specularIntensity = 0.85;
   paint.envMapIntensity = AUTHORED_ENV.Paint;
 
-  const tail = authoredMaterial(model, ["TailLens", "BrakeLight", "TailLight"]) ?? fallbackMaterials.tail;
+  const tail = authoredMaterial(model, ["TailLens", "BrakeLight", "TailLight", "Taillight"]) ?? fallbackMaterials.tail;
   const reverse = authoredMaterial(model, ["ReverseLens", "ReverseLight"]) ?? fallbackMaterials.reverse;
   const drl = authoredMaterial(model, ["DRL", "DaytimeRunningLight"]) ?? fallbackMaterials.drl;
   const head = authoredMaterial(model, ["HeadLens", "HeadlightLens", "ProjectorLens"]) ?? fallbackMaterials.head;
@@ -5341,10 +5353,10 @@ function buildAuthoredKaze(
   for (const material of cockpitRoofMaterials) allMaterials.add(material);
 
   const wheelDefs = [
-    { names: ["WheelFL_Steer", "WheelFL", "FrontLeftWheel"], spinNames: ["WheelFL_Spin"], front: true, side: -1 },
-    { names: ["WheelFR_Steer", "WheelFR", "FrontRightWheel"], spinNames: ["WheelFR_Spin"], front: true, side: 1 },
-    { names: ["WheelRL_Steer", "WheelRL", "RearLeftWheel"], spinNames: ["WheelRL_Spin"], front: false, side: -1 },
-    { names: ["WheelRR_Steer", "WheelRR", "RearRightWheel"], spinNames: ["WheelRR_Spin"], front: false, side: 1 }
+    { names: ["WheelFL_Steer", "Wheel_FL", "WheelFL", "FrontLeftWheel"], spinNames: ["WheelFL_Spin"], front: true, side: -1 },
+    { names: ["WheelFR_Steer", "Wheel_FR", "WheelFR", "FrontRightWheel"], spinNames: ["WheelFR_Spin"], front: true, side: 1 },
+    { names: ["WheelRL_Steer", "Wheel_RL", "WheelRL", "RearLeftWheel"], spinNames: ["WheelRL_Spin"], front: false, side: -1 },
+    { names: ["WheelRR_Steer", "Wheel_RR", "WheelRR", "RearRightWheel"], spinNames: ["WheelRR_Spin"], front: false, side: 1 }
   ] as const;
   const wheels: WheelRig[] = [];
   for (const def of wheelDefs) {
@@ -5553,7 +5565,7 @@ export class CarView {
     this.group.add(this.built.bodyRoot);
     this.refreshBlob();
     this.applyViewMode();
-    this.loadAuthoredKaze();
+    this.loadAuthoredCar();
   }
 
   setCar(specOrId: CarSpec | CarId | string, colorHex?: number): void {
@@ -5624,10 +5636,10 @@ export class CarView {
     this.built = buildCar(this.spec, this.colorHex, this.ghost, this.detailLevel);
     this.group.add(this.built.bodyRoot);
     this.applyViewMode();
-    this.loadAuthoredKaze();
+    this.loadAuthoredCar();
   }
 
-  private loadAuthoredKaze(): void {
+  private loadAuthoredCar(): void {
     const generation = ++this.authoredGeneration;
     // Publish hero readiness for the loading gate. Procedural cars are
     // built synchronously and ready now; the Kaze GT is ready when its
@@ -5640,23 +5652,22 @@ export class CarView {
       document.body.dataset.arcaHeroCarId = String(this.spec.id);
     };
     if (typeof window === "undefined") return;
-    if (String(this.spec.id) !== "kaze-gt") {
-      publishHero(true);
-      return;
-    }
     publishHero(false);
-    const lodFile = this.ghost || this.detailLevel === 2
-      ? "kaze-gt-lod2.glb"
-      : this.detailLevel === 1
-        ? "kaze-gt-lod1.glb"
-        : "kaze-gt-lod0.glb";
+    const lodIndex = this.ghost || this.detailLevel === 2 ? 2
+      : this.detailLevel === 1 ? 1 : 0;
+    // Kaze keeps the detailed hero GLB set; the other three cars use
+    // the Phase 6 authored contract GLBs. Procedural remains only as
+    // load failure fallback for every car.
+    const lodFile = String(this.spec.id) === "kaze-gt"
+      ? `kaze-gt-lod${lodIndex}.glb`
+      : this.spec.modelLods[lodIndex];
     const spec = this.spec;
     const colorHex = this.colorHex;
     const ghost = this.ghost;
     const detailLevel = this.detailLevel;
     void loadAuthoredModel(lodFile).then((template) => {
       if (generation !== this.authoredGeneration) return;
-      if (String(this.spec.id) !== "kaze-gt" || this.ghost !== ghost ||
+      if (String(this.spec.id) !== String(spec.id) || this.ghost !== ghost ||
           this.detailLevel !== detailLevel) return;
       const old = this.built;
       const authored = buildAuthoredKaze(template, spec, this.colorHex, ghost, detailLevel);
@@ -5681,7 +5692,7 @@ export class CarView {
       // instead of leaving loading waiting on a model that failed.
       publishHero(true);
       if (typeof console !== "undefined") {
-        console.warn("Authored Kaze GT failed to load, procedural fallback remains.", error);
+        console.warn("Authored car failed to load, procedural fallback remains.", error);
       }
     });
   }
@@ -5906,7 +5917,7 @@ export class CarView {
       built.flameCore.color.set(blue ? 0xe8f6ff : 0xfff3c4);
       built.flameLight.color.set(blue ? 0x4f9dff : 0xff8a3a);
     }
-    built.flameGroup.visible = shown > 0.025 && this.viewMode !== "bumper" && !this.ghost;
+    built.flameGroup.visible = false; // retired: ExhaustFxSystem owns flames
     if (built.flameGroup.visible) {
       const flicker = 0.88 + 0.2 * Math.sin(this.time * 97) + 0.09 * Math.sin(this.time * 151);
       const tune = this.spec.exhaustFlame;
@@ -6039,7 +6050,7 @@ export function carViewStats(view?: CarView): CarViewStats | CarViewInventory {
  * not for per frame use.
  */
 export function carViewInventory(
-  carIds: string[] = ["kaze-gt", "alpen-rs", "sakura-rz", "vulcano-v10"]
+  carIds: string[] = ["kaze-gt", "sakura-rz", "toro-v12", "mistral-w16"]
 ): CarViewInventory {
   const inventory: CarViewInventory = {};
   for (const carId of carIds) {

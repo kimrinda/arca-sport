@@ -2,7 +2,7 @@
   "dependencies": {
     "three": "^0.188.0"
   },
-  "description": "Original browser drift time attack with four hero cars on a coastal volcanic circuit, built with TypeScript and Three.js.",
+  "description": "Original browser drift time attack with four hero cars on a modern rural Japan touge circuit, built with TypeScript and Three.js.",
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
@@ -16,8 +16,8 @@
     "build": "tsc -p tsconfig.json && vite build",
     "dev": "vite",
     "preview": "vite preview",
-    "test": "tsc -p tsconfig.test.json && node --test .test-dist/tests/sim.test.js"
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/tests/sim.test.js .test-dist/tests/phase1.test.js .test-dist/tests/phase6.test.js .test-dist/tests/phase34.test.js"
   },
   "type": "module",
-  "version": "0.15.0"
+  "version": "0.16.0"
 }

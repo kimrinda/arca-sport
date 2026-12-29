@@ -772,7 +772,8 @@ function makeInstanced(
   mesh.receiveShadow = receiveShadow;
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.frustumCulled = false;
+  mesh.frustumCulled = true;
+  mesh.computeBoundingSphere();
   return mesh;
 }
 
@@ -1847,24 +1848,9 @@ export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
           }
         }
       }
-      if (random() < 0.20 * density) {
-        const offset = (random() < 0.5 ? -1 : 1) * (1.8 + random() * 3.9);
-        const x = sample.x + sample.nx * offset;
-        const z = sample.z + sample.nz * offset;
-        const scale = 0.7 + random() * 1.7;
-        puddles.push({
-          x,
-          y: options.roadHeightAt(sample, offset) + 0.020,
-          z,
-          yaw: sample.heading + (random() - 0.5) * 0.7,
-          tiltX: -Math.PI / 2,
-          tiltZ: 0,
-          sx: scale * (1.4 + random()),
-          sy: scale,
-          sz: 1,
-          color: new THREE.Color(0x8fb6c6).multiplyScalar(0.75 + random() * 0.35)
-        });
-      }
+      // Roadside puddle scatter retired: it stacked a third pale disc
+      // system over relief and world puddles and read as floating
+      // half circles. Relief rut puddles own the wet road read.
       // Timber fence behind the ditch on the coffee and spawn sides.
       const wrapped = ((fraction % 1) + 1) % 1;
       const fenceSector = (wrapped > 0.375 && wrapped < 0.4805) || wrapped > 0.955 || wrapped < 0.10;
@@ -1922,14 +1908,29 @@ export function buildBrutalRoadside(options: BrutalRoadsideOptions): {
 
   const litterGeometry = new THREE.CircleGeometry(0.62, 10);
   litterGeometry.rotateX(-Math.PI / 2);
+  // Spatial bins: circuit-wide scatter meshes submitted every rock,
+  // puddle and fence in every frame. Bins cull by frustum for real.
+  const binned = (
+    geometry: THREE.BufferGeometry, material: THREE.Material,
+    placements: Placement[], cast: boolean, receive: boolean
+  ): THREE.InstancedMesh[] => {
+    const bins = new Map<string, Placement[]>();
+    for (const item of placements) {
+      const key = `${Math.floor(item.x / 240)},${Math.floor(item.z / 240)}`;
+      const bin = bins.get(key) ?? [];
+      bin.push(item);
+      bins.set(key, bin);
+    }
+    return [...bins.values()].map((bin) => makeInstanced(geometry, material, bin, cast, receive));
+  };
   const scatterMeshes = [
-    makeInstanced(new THREE.DodecahedronGeometry(0.62, 0), rockMaterial, rocks, true, true),
-    makeInstanced(new THREE.TetrahedronGeometry(0.55, 0), rockMaterial, gravel, false, true),
-    makeInstanced(litterGeometry, litterMaterial, litter, false, true),
-    makeInstanced(new THREE.CircleGeometry(0.72, 18), puddleMaterial, puddles, false, false),
-    makeInstanced(new THREE.IcosahedronGeometry(0.62, 0), flowerMaterial, flowers, false, false),
-    makeInstanced(new THREE.BoxGeometry(1, 1, 1), woodMaterial, fencePosts, true, true),
-    makeInstanced(new THREE.BoxGeometry(1, 1, 1), woodMaterial, fenceRails, true, true)
+    ...binned(new THREE.DodecahedronGeometry(0.62, 0), rockMaterial, rocks, true, true),
+    ...binned(new THREE.TetrahedronGeometry(0.55, 0), rockMaterial, gravel, false, true),
+    ...binned(litterGeometry, litterMaterial, litter, false, true),
+    ...binned(new THREE.CircleGeometry(0.72, 18), puddleMaterial, puddles, false, false),
+    ...binned(new THREE.IcosahedronGeometry(0.62, 0), flowerMaterial, flowers, false, false),
+    ...binned(new THREE.BoxGeometry(1, 1, 1), woodMaterial, fencePosts, true, true),
+    ...binned(new THREE.BoxGeometry(1, 1, 1), woodMaterial, fenceRails, true, true)
   ];
   for (const mesh of scatterMeshes) group.add(mesh);
   const scatterInstances = rocks.length + gravel.length + litter.length + puddles.length
