@@ -9,7 +9,7 @@ import "./style.css";
 import { SynthAudio } from "./audio.js";
 import { ExhaustFxSystem } from "./render/exhaustFx.js";
 import { bindVolumeSliders } from "./volumes.js";
-import { CAR_SPECS, getCarSpec, type CarId, type CarSpec } from "./sim/cars.js";
+import { AVAILABLE_CAR_SPECS, CAR_SPECS, getCarSpec, isFrozenCarId, migrateCarId, type CarId, type CarSpec } from "./sim/cars.js";
 import {
   SIM_STEP,
   cloneCarState,
@@ -48,7 +48,7 @@ import { setTextureStartupRenderer } from "./render/textures.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 import { LoadingGate } from "./loadingState.js";
 
-const VERSION = "0.18.1";
+const VERSION = "0.19.0";
 const params = new URLSearchParams(window.location.search);
 const driveIntent = (window as unknown as {
   __arcaIntent?: { car: string; color: number; mode: string; sector: number; quality: string };
@@ -590,7 +590,7 @@ const authoredFinalTimer = window.setInterval(() => {
   }
 }, 500);
 
-let selectedSpec: CarSpec = getCarSpec(driveIntent?.car ?? params.get("car") ?? localStorage.getItem("arca-sport-car") ?? "kaze-gt");
+let selectedSpec: CarSpec = getCarSpec(migrateCarId(driveIntent?.car ?? params.get("car") ?? localStorage.getItem("arca-sport-car")));
 const storedColor = localStorage.getItem(`arca-sport-color-${selectedSpec.id}`);
 let colorIndex = Math.max(0, Math.min(selectedSpec.colors.length - 1,
   Number(driveIntent?.color ?? params.get("color") ?? storedColor ?? (selectedSpec.id === "kaze-gt" ? 2 : 0)) || 0));
@@ -787,9 +787,11 @@ function refreshGarage(): void {
   $("car-class").textContent = spec.classLabel;
   $("car-name").textContent = spec.name;
   $("car-engine").textContent = `${spec.engineLabel} · ${spec.drivetrainLabel} · ${spec.weightKg.toLocaleString("en-US")} kg`;
-  carCards.innerHTML = CAR_SPECS.map((entry) =>
-    `<button type="button" class="car-card${entry.id === spec.id ? " active" : ""}" data-car="${entry.id}" role="tab" aria-selected="${entry.id === spec.id}">` +
-    `<b>${entry.name}</b><span>${entry.id === "kaze-gt" || entry.id === "mistral-w16" ? "AWD" : entry.id === "toro-v12" ? "MID RWD" : "RWD"} · ${entry.powerHp} hp</span></button>`
+  carCards.innerHTML = CAR_SPECS.map((entry) => isFrozenCarId(entry.id)
+    ? `<button type="button" class="car-card frozen" disabled aria-disabled="true">` +
+      `<b>${entry.name}</b><span>Coming later</span></button>`
+    : `<button type="button" class="car-card${entry.id === spec.id ? " active" : ""}" data-car="${entry.id}" role="tab" aria-selected="${entry.id === spec.id}">` +
+      `<b>${entry.name}</b><span>AWD · ${entry.powerHp} hp</span></button>`
   ).join("");
   for (const button of carCards.querySelectorAll<HTMLButtonElement>("[data-car]")) {
     button.addEventListener("click", () => selectCar(button.dataset.car as CarId));
@@ -825,6 +827,7 @@ function refreshGarage(): void {
 }
 
 function selectCar(id: CarId): void {
+  id = migrateCarId(id);
   selectedSpec = getCarSpec(id);
   localStorage.setItem("arca-sport-car", id);
   colorIndex = Math.max(0, Math.min(selectedSpec.colors.length - 1,
@@ -844,8 +847,9 @@ function selectColor(index: number): void {
   refreshGarage();
 }
 function cycleCar(step: number): void {
-  const index = CAR_SPECS.findIndex((entry) => entry.id === selectedSpec.id);
-  selectCar(CAR_SPECS[(index + step + CAR_SPECS.length) % CAR_SPECS.length].id);
+  const index = AVAILABLE_CAR_SPECS.findIndex((entry) => entry.id === selectedSpec.id);
+  selectCar(AVAILABLE_CAR_SPECS[
+    (index + step + AVAILABLE_CAR_SPECS.length) % AVAILABLE_CAR_SPECS.length].id);
 }
 
 $("car-prev").addEventListener("click", () => cycleCar(-1));

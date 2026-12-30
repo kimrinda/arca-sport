@@ -104,6 +104,23 @@ export interface CarSpec {
 
 export const DEFAULT_CAR_ID: CarId = "kaze-gt";
 
+/**
+ * Hero focus: the Kaze GT is the single selectable car while its hero
+ * build is proven. The other three specs, records, and GLBs stay in
+ * the project frozen; they are not selectable and their assets are
+ * never loaded. A save that selected a frozen car migrates to the
+ * Kaze and keeps its records under the old id.
+ */
+export const HERO_CAR_ID: CarId = "kaze-gt";
+export const FROZEN_CAR_IDS: ReadonlySet<CarId> = new Set([
+  "sakura-rz", "toro-v12", "mistral-w16"
+]);
+
+export function isFrozenCarId(value: string | null | undefined): boolean {
+  return value !== null && value !== undefined &&
+    FROZEN_CAR_IDS.has(value as CarId);
+}
+
 export const CAR_SPECS: CarSpec[] = [
   {
     id: "kaze-gt",
@@ -393,14 +410,19 @@ export const CAR_SPECS: CarSpec[] = [
 
 const SPEC_BY_ID = new Map<string, CarSpec>(CAR_SPECS.map((spec) => [spec.id, spec]));
 
+/** Cars the garage may select right now: the hero only. */
+export const AVAILABLE_CAR_SPECS: CarSpec[] = CAR_SPECS.filter(
+  (spec) => !FROZEN_CAR_IDS.has(spec.id));
+
 /**
  * Migrate a saved or menu car id to a current roster id. Legacy ids map to
  * their Phase 6 replacements; unknown or missing ids fall back to the
  * default car so old saves never crash the sim.
  */
 export function migrateCarId(value: string | null | undefined): CarId {
-  if (value && SPEC_BY_ID.has(value)) return value as CarId;
-  if (value && value in LEGACY_CAR_ID_ALIASES) return LEGACY_CAR_ID_ALIASES[value];
+  if (value === HERO_CAR_ID) return HERO_CAR_ID;
+  // Frozen and legacy selections migrate to the hero car. Their
+  // records stay stored under the old ids and return with the cars.
   return DEFAULT_CAR_ID;
 }
 
@@ -417,7 +439,16 @@ export function getCarSpec(idOrSpec?: string | CarSpec | null): CarSpec {
     // is authoritative, so it is returned unchanged.
     return idOrSpec;
   }
-  return SPEC_BY_ID.get(migrateCarId(idOrSpec)) as CarSpec;
+  // Spec resolution stays exact for the sim, audio, and tests: a
+  // frozen car spec still resolves. Selection migration to the hero
+  // happens only at the garage boundary through migrateCarId.
+  if (idOrSpec && SPEC_BY_ID.has(idOrSpec)) {
+    return SPEC_BY_ID.get(idOrSpec) as CarSpec;
+  }
+  if (idOrSpec && idOrSpec in LEGACY_CAR_ID_ALIASES) {
+    return SPEC_BY_ID.get(LEGACY_CAR_ID_ALIASES[idOrSpec]) as CarSpec;
+  }
+  return SPEC_BY_ID.get(DEFAULT_CAR_ID) as CarSpec;
 }
 
 /** True only for current roster ids, not legacy aliases. */

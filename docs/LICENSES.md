@@ -1,6 +1,6 @@
 # Asset and licence ledger
 
-Arca Sport 0.18.0 ships original code, authored models, original signs
+Arca Sport 0.19.0 ships original code, authored models, original signs
 and audio synthesis, plus photographic surface textures and one sky
 HDRI under CC0 1.0 Universal. No attribution is required for CC0
 material; sources are recorded here and in the pack manifests so
@@ -23,6 +23,7 @@ color or roughness maps stay WebP where KTX2 measured larger.
 | --- | --- | --- |
 | Game code | Original TypeScript written for this project | Project repository terms |
 | Authored models | Original Blender and generator scripts in `tools/` | Project repository terms, with CC0 bark and leaf derivatives in vegetation textures |
+| Hero car finish textures | Original procedural generation in `tools/generate_car_glbs.py`, embedded in the Kaze GT GLBs | Project repository terms |
 | Photographic textures and sky HDRI | Poly Haven and ambientCG CC0 sources, composited and graded by project tools | CC0 1.0 Universal |
 | Signs, menu background, social preview | Original project painting and captures | Project repository terms |
 | Audio | Original WebAudio synthesis in `src/audio.ts`, no audio files | Project repository terms |

@@ -1,16 +1,16 @@
 # Arca Sport
 
-Original browser drift time attack with four hero cars on a modern rural Japan
+Original browser drift time attack with one hero GT coupe on a modern rural Japan
 touge circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.18.1 is a desktop alpha. A desktop browser with a discrete or
+Version 0.19.0 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
-hardware and touch devices. The production dist is 24,063,514 bytes. First load critical cold
-transfer is measured at 4,599,129 bytes and transfer to the ready
-button floor at 6,969,313 bytes by `tools/audit_dist.py --budget`. First open is a light menu over a scene image. Pressing Drive shows
+hardware and touch devices. The production dist is 27,639,910 bytes. First load critical cold
+transfer is measured at 6,810,917 bytes and transfer to the ready
+button floor at 9,181,101 bytes by `tools/audit_dist.py --budget`. First open is a light menu over a scene image. Pressing Drive shows
 a real loading bar that stays until the circuit is truly ready, so a
 fast connection helps on first load.
 
@@ -31,13 +31,17 @@ overlay.
 
 ## The cars
 
-All four cars are original designs with no real world badges. Each one has
-its own geometry, paint colors, engine sound, gearing, and handling tune.
-All four cars load authored multi LOD GLB models with a shared node
-contract for paint, glass, wheels, rotors, calipers, lamps, and exhaust
-tips. Procedural construction remains only as a load failure fallback.
-Legacy garage and record saves migrate: Alpen RS records move to the
-Mistral W16 and Vulcano V10 records move to the Toro V12.
+One good car beats four thin ones. The Kaze GT is the single selectable
+hero car while its dense build is proven: 236,580 LOD0 triangles, a
+modelled interior and driver, baked vertex colour AO on every
+primitive, and embedded original finish textures for paint flake and
+orange peel, carbon twill, tyre sidewall and tread, lamp optics, glass
+frit, and brake wear. Sakura RZ, Toro V12, and Mistral W16 are frozen
+in the garage as coming later; their specs, records, and models stay in
+the project and their assets are not loaded. A save that selected a
+frozen or legacy car migrates to the Kaze and keeps its records under
+the old id. All designs are original with no real world badges, and
+procedural construction remains only as a load failure fallback.
 
 | Car | Class | Engine | Drive | Power | Character |
 | --- | --- | --- | --- | --- | --- |
@@ -105,7 +109,7 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.18.1 fixes authored wheel binding: contract GLB wheel groups were attached to a detached spin group, doubling every hub offset and floating all four wheels off the body. The spin group now sits at the hub before attach, so tyres, rotors, and calipers stay in the arches on all four cars. It builds on the 0.18.0 anomaly purge pass: cone and blob trees are
+Version 0.19.0 is the hero car release: one dense Kaze GT instead of four thin cars, with the other three frozen as coming later. It builds on 0.18.1, which fixes authored wheel binding: contract GLB wheel groups were attached to a detached spin group, doubling every hub offset and floating all four wheels off the body. The spin group now sits at the hub before attach, so tyres, rotors, and calipers stay in the arches on all four cars. It builds on the 0.18.0 anomaly purge pass: cone and blob trees are
 removed from every vegetation source, placement rejects water and
 steep cliff faces, the rainbow puddle fan is fixed at its RGBA merge
 source, road markings conform to grade and banking per vertex, the
@@ -230,10 +234,12 @@ width, High 1920 px, Medium 1600 px, Low 1280 px. An adaptive governor
 steps render scale through 1, 0.85, 0.7, and 0.6 under sustained frame
 pressure and recovers when there is headroom. Touch devices start on Low.
 
-The 0.18.1 anomaly purge keeps the jp-v1 pack: dist is 24,063,514
-bytes, first load critical cold transfer is 4,599,129 bytes, transfer
-to ready floor is 6,969,313 bytes, deferred stream is 12,944,412
-bytes, and texture residency ceiling is 138,096,785 bytes. Headless sector proxy draw
+The 0.19.0 hero car keeps the jp-v1 pack: dist is 27,639,910
+bytes, first load critical cold transfer is 6,810,917 bytes, transfer
+to ready floor is 9,181,101 bytes, deferred stream is 12,944,412
+bytes, and the environment texture residency ceiling is 138,096,785
+bytes, with the hero car finish textures adding about 36 MB if fully
+resident. Headless sector proxy draw
 calls still miss the 140 target in most sectors and cedar pass proxy
 triangles remain above 650k, so draw, triangle, submit, startup, GPU
 percentage, and frame rate are not claimed here. Those are budget
@@ -254,7 +260,7 @@ npm run dev
 npm run build
 ```
 
-One hundred eight tests cover car spec separation, AI full laps for all four cars,
+One hundred nine tests cover car spec separation, AI full laps for all four cars,
 drift initiation and catch, braking and top speed ordering, rear wheel
 drive versus all wheel drive behavior, gear shifts, exhaust bang triggers and per car character, mountain pass elevation and grade, track
 query, lap sectors, drift scoring, ghost sampling, input recording round
@@ -271,7 +277,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.18.1 is a desktop alpha, not a clean alpha. Known limits:
+Version 0.19.0 is a desktop alpha, not a clean alpha. Known limits:
 headless proxy draw calls miss the 140 target in most sectors, cedar
 pass proxy triangles remain above 650k, startup time and GPU
 percentage still need measurement on the target desktop, Japan tree

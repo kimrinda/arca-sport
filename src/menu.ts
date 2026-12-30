@@ -4,7 +4,7 @@
 // and only dynamic imports the game chunk when Drive is pressed. The
 // loading bar then stays up until the game reports truly ready.
 import "./style.css";
-import { CAR_SPECS, getCarSpec, type CarId } from "./sim/cars.js";
+import { AVAILABLE_CAR_SPECS, CAR_SPECS, getCarSpec, isFrozenCarId, migrateCarId, type CarId } from "./sim/cars.js";
 import { bindVolumeSliders } from "./volumes.js";
 
 export interface DriveIntent {
@@ -32,7 +32,7 @@ document.body.dataset.arcaMenuInteractiveMs = String(Math.round(performance.now(
 // directly, so capture routes keep working exactly as before.
 const staging = params.get("view") || params.get("autostart") === "1" || params.get("shot") === "1";
 
-let selected = getCarSpec(params.get("car") ?? localStorage.getItem("arca-sport-car") ?? "kaze-gt");
+let selected = getCarSpec(migrateCarId(params.get("car") ?? localStorage.getItem("arca-sport-car")));
 let colorIndex = Math.max(0, Math.min(selected.colors.length - 1,
   Number(params.get("color") ?? localStorage.getItem(`arca-sport-color-${selected.id}`) ??
     (selected.id === "kaze-gt" ? 2 : 0)) || 0));
@@ -52,9 +52,11 @@ function refreshShellGarage(): void {
   $("car-name").textContent = spec.name;
   $("car-engine").textContent =
     `${spec.engineLabel} · ${spec.drivetrainLabel} · ${spec.weightKg.toLocaleString("en-US")} kg`;
-  $("car-cards").innerHTML = CAR_SPECS.map((entry) =>
-    `<button type="button" class="car-card${entry.id === spec.id ? " active" : ""}" data-car="${entry.id}" role="tab" aria-selected="${entry.id === spec.id}">` +
-    `<b>${entry.name}</b><span>${entry.id === "kaze-gt" || entry.id === "mistral-w16" ? "AWD" : entry.id === "toro-v12" ? "MID RWD" : "RWD"} · ${entry.powerHp} hp</span></button>`
+  $("car-cards").innerHTML = CAR_SPECS.map((entry) => isFrozenCarId(entry.id)
+    ? `<button type="button" class="car-card frozen" disabled aria-disabled="true">` +
+      `<b>${entry.name}</b><span>Coming later</span></button>`
+    : `<button type="button" class="car-card${entry.id === spec.id ? " active" : ""}" data-car="${entry.id}" role="tab" aria-selected="${entry.id === spec.id}">` +
+      `<b>${entry.name}</b><span>AWD · ${entry.powerHp} hp</span></button>`
   ).join("");
   for (const button of $("car-cards").querySelectorAll<HTMLButtonElement>("[data-car]")) {
     button.addEventListener("click", () => {
@@ -134,8 +136,9 @@ if (!staging) {
   bindVolumeSliders();
   const cycle = (step: number) => {
     if (window.__arcaGameBooted) return;
-    const index = CAR_SPECS.findIndex((entry) => entry.id === selected.id);
-    selected = CAR_SPECS[(index + step + CAR_SPECS.length) % CAR_SPECS.length];
+    const index = AVAILABLE_CAR_SPECS.findIndex((entry) => entry.id === selected.id);
+    selected = AVAILABLE_CAR_SPECS[
+      (index + step + AVAILABLE_CAR_SPECS.length) % AVAILABLE_CAR_SPECS.length];
     localStorage.setItem("arca-sport-car", selected.id);
     colorIndex = Math.max(0, Math.min(selected.colors.length - 1,
       Number(localStorage.getItem(`arca-sport-color-${selected.id}`) ?? 0) || 0));

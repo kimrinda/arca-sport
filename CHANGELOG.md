@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.19.0] - 2026-12-30
+
+Hero car release, desktop alpha. One good car beats four thin ones:
+the Kaze GT is now the single selectable car, built dense, and
+Sakura RZ, Toro V12, and Mistral W16 are frozen in the garage as
+coming later. Their specs, records, and models stay in the project,
+their assets are not loaded, and a save that selected a frozen or
+legacy car migrates to the Kaze with records kept under the old id.
+
+- Kaze GT LOD0 is 236,580 triangles and 2,757,524 bytes, up from
+  55,184 triangles and 546,024 bytes. LOD1 is 73,226 triangles,
+  LOD2 is 24,096, same silhouette, arch, and grounding contract.
+  Dimensions stay at the researched class package: 4.71 by 1.90 by
+  1.36 m, 2.78 m wheelbase, 1.60 m track. Original design, no badge,
+  logo, model name, CAD, outline, or copied trade dress.
+- Dense body loft with sculpted registers, panel shut lines, grille
+  mesh, lamp internals with prism and reflector detail, mirrors,
+  handles, wipers, antenna, pedestal wing, diffuser, and rolled
+  exhaust tips. Wheel, tyre, and brake corners carry tread blocks,
+  sidewall rings, forged spokes, vented drilled rotors, and arc
+  calipers at about 16,700 triangles per corner.
+- Modelled interior and a seated driver whose head turns toward the
+  drift exit. The driver hides in cockpit view.
+- Embedded original finish textures, 6.96 megapixels at LOD0: paint
+  metallic flake, orange peel normal, roughness and grime gradient,
+  carbon twill, tyre sidewall and tread, lamp optics, glass frit and
+  heater lines, brake wear, interior weave, and plate face. Baked
+  vertex colour AO and contact shading ride on every primitive.
+- Draw discipline: 60 main pass primitives, 22 materials, and a
+  shadow whitelist of eight silhouette draws. Rotor geometry folds
+  into the wheel mesh under the contract Rotor marker node.
+- Tests: 109 of 109 pass, including AI full laps, loading gate,
+  contact and collision, zero speed steering, licence ledger, hero
+  triangle contract, and freeze migration. First load critical cold
+  transfer is 6,810,917 bytes, within the 14 MB budget. GPU
+  percentage and frame rate still need playtest measurement on the
+  target desktop; the hero target is a realistic 7.5 to 8.0 class
+  slice, not a claim of reference parity.
+
 ## [0.18.1] - 2026-12-29
 
 Wheel binding fix release, desktop alpha. The 0.18.0 after capture

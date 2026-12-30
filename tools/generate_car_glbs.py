@@ -22,13 +22,17 @@ Node contract (present in every LOD file):
   Exhaust_L/R node translations are the exhaust tip centres and match
   `exhaustNodes` in src/sim/cars.ts.
 
-Sculpt pass: lofted body and glasshouse with sculpted cross-section
-registers (hood crown, fender peak, shoulder crease, door valley, lower
-crest, rocker tuck), haunch and waist width modulation along the flank,
-panel shut lines, grille and intake slats, lamp internals, a modelled
-interior, lathe-profile tyres with tread blocks, forged spoke rims,
-vented drilled rotors, arc calipers, rolled exhaust tips and airfoil
-aero. LOD0 targets 45k to 65k triangles, LOD1 about 15k, LOD2 about 4k.
+Hero pass (0.19.0): the Kaze GT is the single hero car. Its LOD0 is a
+dense loft (180k to 240k triangles submitted) with sculpted registers,
+panel shut lines, grille mesh, lamp internals, a modelled interior and
+driver, lathe tyres with tread blocks, forged rims, vented rotors, arc
+calipers, rolled exhaust tips, airfoil aero, baked vertex-colour AO on
+every primitive and embedded original finish textures (paint flake and
+orange peel, carbon twill, tyre sidewall and tread, lamp optics, glass
+frit and heater, brake wear, interior weave). LOD1 targets 60k to 80k
+triangles and LOD2 18k to 25k with the same silhouette and arch. The
+other three cars stay at the sculpt-pass density and are frozen out of
+the garage until the hero passes.
 
 Encoding: interleaved float32 positions, int8 normals and uint16 UVs
 (stride 20), indexed triangles, EXT_meshopt_compression on every buffer
@@ -415,6 +419,14 @@ class Mesh:
         normals = [norm(tuple(n)) for n in normal_sums]
         return positions, normals, out
 
+    def merge(self, other):
+        """Fold another mesh (same local space) into this one."""
+        offset = len(self.positions)
+        self.positions.extend(other.positions)
+        for material, indices in other.primitives.items():
+            self.primitives.setdefault(material, []).extend(
+                i + offset for i in indices)
+
     def triangle_count(self):
         return sum(len(v) // 3 for v in self.primitives.values())
 
@@ -429,11 +441,11 @@ MATERIALS = {
                          clearcoat=1.0, clearcoat_roughness=0.05, double=True),
     "Glass":        dict(color=(0.04, 0.07, 0.10, 0.82), metallic=0.0, roughness=0.03,
                          clearcoat=1.0, clearcoat_roughness=0.04, alpha_blend=True),
-    "Carbon":       dict(color=(0.012, 0.012, 0.014, 1.0), metallic=0.10, roughness=0.44,
+    "Carbon":       dict(color=(0.16, 0.16, 0.18, 1.0), metallic=0.10, roughness=0.44,
                          clearcoat=0.55, clearcoat_roughness=0.20, double=True),
     "Trim":         dict(color=(0.016, 0.017, 0.019, 1.0), metallic=0.05, roughness=0.72,
                          double=True),
-    "Tire":         dict(color=(0.012, 0.012, 0.013, 1.0), metallic=0.0, roughness=0.92),
+    "Tire":         dict(color=(0.85, 0.85, 0.86, 1.0), metallic=0.0, roughness=0.92),
     "Rim":          dict(color=(0.16, 0.17, 0.19, 1.0), metallic=0.85, roughness=0.32,
                          clearcoat=0.4, clearcoat_roughness=0.25),
     "BrakeDisc":    dict(color=(0.42, 0.43, 0.45, 1.0), metallic=0.90, roughness=0.36),
@@ -468,6 +480,8 @@ MATERIALS = {
     "MirrorGlass":  dict(color=(0.06, 0.08, 0.10, 1.0), metallic=0.90, roughness=0.05,
                          clearcoat=1.0, clearcoat_roughness=0.05),
     "Plate":        dict(color=(0.72, 0.73, 0.74, 1.0), metallic=0.0, roughness=0.38),
+    "DriverSuit":   dict(color=(0.05, 0.06, 0.09, 1.0), metallic=0.0, roughness=0.88),
+    "DriverSkin":   dict(color=(0.42, 0.28, 0.20, 1.0), metallic=0.0, roughness=0.62),
 }
 
 
@@ -568,6 +582,26 @@ LOD_DETAIL = [
          tread=0, arch_seg=10, arch_tube=4, detail=0, scale=0.18),
 ]
 
+# Hero Kaze density. The body loft carries the triangle budget: dense
+# stations and ring registers give smooth surfacing highlights instead
+# of faceted planes, which is the single largest fidelity gap against
+# the reference hero car. Detail counts scale up with it so shut lines,
+# grille mesh, lamp internals and interior furniture stay in proportion.
+KAZE_LOD_DETAIL = [
+    dict(subdiv=52, ring=49, glass_rows=97, glass_ring=25, wheel_seg=144,
+         tread=80, arch_seg=96, arch_tube=12, detail=2, scale=2.6),
+    dict(subdiv=20, ring=27, glass_rows=41, glass_ring=15, wheel_seg=80,
+         tread=48, arch_seg=56, arch_tube=9, detail=1, scale=1.1),
+    dict(subdiv=9, ring=19, glass_rows=19, glass_ring=11, wheel_seg=48,
+         tread=24, arch_seg=32, arch_tube=7, detail=0, scale=0.5),
+]
+
+
+def lod_for(car, lod_index):
+    if car["id"] == "kaze-gt":
+        return KAZE_LOD_DETAIL[lod_index]
+    return LOD_DETAIL[lod_index]
+
 
 def count(lod, base, minimum=0):
     """Detail element count scaled per LOD."""
@@ -599,8 +633,13 @@ def interpolated_stations(car, subdiv):
 
 
 def resample(points, target):
-    """Linear resample of a point list to target entries, ends kept."""
-    if target >= len(points):
+    """Linear resample of a point list to target entries, ends kept.
+
+    Upsampling matters for the hero loft: the sculpted half profile
+    has 17 registers, and the hero ring asks for 49 points so the
+    highlight rolls smoothly between registers instead of faceting.
+    """
+    if target == len(points):
         return list(points)
     out = []
     for i in range(target):
@@ -684,7 +723,7 @@ def body_ring(car, station, lod):
     points = []
     kaze = car["id"] == "kaze-gt"
     for i, (z, y) in enumerate(half):
-        weight = math.sin(math.pi * i / max(1, len(half) - 1)) ** 0.7
+        weight = max(0.0, math.sin(math.pi * i / max(1, len(half) - 1))) ** 0.7
         # The Kaze haunch is allowed 18 mm past the nominal half
         # width at the arch band; the door waist stays pinched, so
         # the width reads as fender volume, not a wider slab.
@@ -976,7 +1015,7 @@ def build_glass(car, lod):
             (0.05, 1.352, 1.00), (0.34, 1.325, 0.98),
             (0.58, 1.18, 0.94), (0.80, 0.94, 0.87),
         ]
-        per = 4 if lod["detail"] >= 2 else 2 if lod["detail"] == 1 else 1
+        per = 14 if lod["detail"] >= 2 else 5 if lod["detail"] == 1 else 2
         rows = []
         for a, b in zip(controls, controls[1:]):
             for j in range(per):
@@ -1194,16 +1233,184 @@ def build_interior(car, lod):
         mesh.frustum("Interior", (rear_x - 0.42, base_y + 0.06, 0.0),
                      (0.72, 0.34, cabin_hw * 1.55), (0.60, 0.22, cabin_hw * 1.35),
                      euler=(0.0, 0.0, 0.06))
+
+    if car["id"] == "kaze-gt" and detail >= 1:
+        # Hero interior density: headliner, rear bench, pedal box,
+        # seat rails, dash stitching, vent slats, button field and
+        # speaker grilles. These are the surfaces the cockpit camera
+        # and the side glass actually show.
+        mesh.box("Fabric", ((rear_x + front_x) / 2 - 0.05, roof_y - 0.055, 0.0),
+                 (front_x - rear_x - 0.10, 0.030, cabin_hw * 1.30))
+        # Rear bench behind the front seats.
+        bench_x = rear_x + 0.10
+        rows = []
+        steps_x = count(lod, 8, 3)
+        cols = count(lod, 13, 5)
+        for i in range(steps_x + 1):
+            t = i / steps_x
+            row = []
+            for j in range(cols):
+                u = j / (cols - 1) * 2 - 1
+                row.append((bench_x - 0.16 + t * 0.34,
+                            base_y - 0.04 + 0.03 * math.sin(math.pi * t)
+                            + 0.05 * abs(u) ** 2.4,
+                            u * cabin_hw * 0.78))
+            rows.append(row)
+        mesh.grid("Leather", rows)
+        rows = []
+        steps_y = count(lod, 9, 4)
+        for i in range(steps_y + 1):
+            t = i / steps_y
+            row = []
+            for j in range(cols):
+                u = j / (cols - 1) * 2 - 1
+                row.append((bench_x - 0.20 - 0.14 * t - 0.05 * abs(u) ** 2,
+                            base_y - 0.02 + t * 0.40, u * cabin_hw * 0.76))
+            rows.append(row)
+        mesh.grid("Leather", rows)
+        # Pedal box: three pedals on arms, dead pedal, footrest ribs.
+        for i, dz in enumerate((-0.50, -0.40, -0.30)):
+            mesh.box("Trim", (front_x - 0.16, base_y - 0.30, dz),
+                     (0.025, 0.16, 0.065), euler=(0.0, 0.0, 0.45))
+            mesh.box("Trim", (front_x - 0.22, base_y - 0.20, dz),
+                     (0.16, 0.022, 0.030), euler=(0.0, 0.0, 0.45))
+        mesh.box("Trim", (front_x - 0.18, base_y - 0.28, -0.60),
+                 (0.03, 0.20, 0.09), euler=(0.0, 0.0, 0.45))
+        # Seat rails and recliner discs.
+        for side in (-1, 1):
+            for dz in (-0.16, 0.16):
+                mesh.box("Trim", (rear_x + 0.52, base_y - 0.175,
+                                  side * 0.385 + dz), (0.62, 0.030, 0.045))
+            mesh.cylinder("Trim", (rear_x + 0.28, base_y - 0.06, side * 0.63),
+                          (0, 0, side), 0.055, 0.030, count(lod, 20, 10))
+        # Dash stitching rows and vent slats.
+        for row_y in (base_y + 0.255, base_y + 0.225):
+            pts = [(dash_x - 0.10, row_y,
+                    -cabin_hw * 0.80 + i * (cabin_hw * 1.60 / 15))
+                   for i in range(16)]
+            mesh.tube("Fabric", pts, 0.004, radial=4, cap_ends=False)
+        vents = count(lod, 5, 3)
+        for i in range(vents):
+            z = (i / max(1, vents - 1) - 0.5) * cabin_hw * 1.45
+            for k in range(3):
+                mesh.box("Interior", (dash_x - 0.168, base_y + 0.232 + k * 0.013, z),
+                         (0.012, 0.006, 0.145))
+        # Centre stack button field and rotary knobs.
+        for r in range(3):
+            for c in range(6):
+                mesh.box("Trim", (dash_x - 0.175, base_y + 0.06 - r * 0.035,
+                                  -0.10 + c * 0.045), (0.014, 0.020, 0.032))
+        for dz in (-0.16, 0.20):
+            mesh.cylinder("Trim", (dash_x - 0.175, base_y - 0.06, dz),
+                          (1, 0, 0), 0.028, 0.025, count(lod, 18, 9))
+        # Speaker grille holes on the door cards.
+        for side in (-1, 1):
+            card_z = side * (cabin_hw * 0.92 - 0.058)
+            holes = count(lod, 26, 10)
+            for i in range(holes):
+                a = 2 * math.pi * i / holes
+                for rr in (0.035, 0.060):
+                    mesh.disc("Trim",
+                              (front_x - 0.42 + math.cos(a) * rr,
+                               base_y - 0.06 + math.sin(a) * rr, card_z),
+                              (0, 0, -side), 0.006, 6)
+        # Rear view mirror on a stalk, sun visors.
+        mesh.tube("Trim", [(front_x - 0.30, roof_y - 0.07, 0.0),
+                           (front_x - 0.34, roof_y - 0.16, 0.0)],
+                  0.012, radial=count(lod, 8, 4))
+        mesh.box("Trim", (front_x - 0.35, roof_y - 0.20, 0.0),
+                 (0.030, 0.085, 0.26))
+        mesh.box("MirrorGlass", (front_x - 0.368, roof_y - 0.20, 0.0),
+                 (0.008, 0.072, 0.24))
+        for side in (-1, 1):
+            mesh.box("Fabric", (front_x - 0.34, roof_y - 0.10, side * 0.34),
+                     (0.20, 0.016, 0.34), euler=(0.0, 0.0, 0.18))
     # Steering column (static; the wheel itself is its own node).
     mesh.cylinder("Trim", (front_x - 0.42, base_y + 0.17, -0.385),
                   (1.0, -0.28, 0.0), 0.028, 0.30, count(lod, 12, 8))
     return mesh
 
 
+
+def ellipsoid(mesh, material, centre, radii, lon, lat):
+    rows = []
+    for i in range(lat + 1):
+        phi = math.pi * i / lat
+        row = []
+        for j in range(lon):
+            theta = 2 * math.pi * j / lon
+            row.append((centre[0] + radii[0] * math.sin(phi) * math.cos(theta),
+                        centre[1] + radii[1] * math.cos(phi),
+                        centre[2] + radii[2] * math.sin(phi) * math.sin(theta)))
+        rows.append(row)
+    mesh.grid(material, rows, wrap=True)
+
+
+def build_driver(car, lod):
+    """Seated driver in the left seat; head is its own node so the
+    runtime can turn it toward the drift exit. Original figure, suit
+    and helmet, no likeness."""
+    mesh = Mesh("Driver")
+    head = Mesh("DriverHead")
+    detail = lod["detail"]
+    seat_z = -0.385
+    radial = 20 if detail >= 2 else 14 if detail == 1 else 8
+    # Torso: lofted rings from hips to shoulders, leaning back.
+    rings = [( -0.52, 0.88, 0.185, 0.135), (-0.60, 0.99, 0.205, 0.145),
+             (-0.68, 1.09, 0.215, 0.140), (-0.74, 1.17, 0.200, 0.125),
+             (-0.77, 1.22, 0.150, 0.105)]
+    rows = []
+    steps = 36 if detail >= 2 else 24 if detail == 1 else 12
+    for cx, cy, rz, rx in rings:
+        row = []
+        for j in range(steps):
+            t = 2 * math.pi * j / steps
+            row.append((cx + math.cos(t) * rx, cy + math.sin(t) * 0.035,
+                        seat_z + math.sin(t) * rz))
+        rows.append(row)
+    mesh.grid("DriverSuit", rows, wrap=True)
+    mesh.cap("DriverSuit", rows[0], flip=True)
+    mesh.cap("DriverSuit", rows[-1], flip=False)
+    # Harness straps over the chest.
+    if detail >= 1:
+        for dz in (-0.085, 0.085):
+            pts = [(-0.40, 0.94, seat_z + dz), (-0.50, 1.06, seat_z + dz),
+                   (-0.60, 1.17, seat_z + dz), (-0.68, 1.23, seat_z + dz)]
+            mesh.tube("Accent", pts, 0.026, radial=10 if detail >= 2 else 7)
+        mesh.box("Trim", (-0.42, 0.96, seat_z), (0.05, 0.07, 0.09))
+    # Arms to the wheel rim, legs to the pedal box.
+    for side in (-1, 1):
+        shoulder = (-0.73, 1.16, seat_z + side * 0.19)
+        elbow = (-0.38, 1.00, seat_z + side * 0.24)
+        hand = (0.14, 1.10, seat_z + side * 0.155)
+        mesh.tube("DriverSuit", [shoulder, elbow, hand], 0.052, radial=radial)
+        ellipsoid(mesh, "DriverSuit", hand, (0.055, 0.045, 0.050),
+                  16 if detail >= 2 else 10, 12 if detail >= 2 else 8)
+        hip = (-0.52, 0.89, seat_z + side * 0.11)
+        knee = (-0.04, 0.84, seat_z + side * 0.13)
+        ankle = (0.24, 0.60, seat_z + side * 0.10)
+        mesh.tube("DriverSuit", [hip, knee], 0.072, radial=radial)
+        mesh.tube("DriverSuit", [knee, ankle], 0.055, radial=radial)
+        mesh.box("Trim", (0.30, 0.56, seat_z + side * 0.10),
+                 (0.20, 0.055, 0.085), euler=(0.0, 0.0, -0.35))
+    # Helmet with visor band and chin bar; pivot at the neck.
+    ellipsoid(head, "Accent", (0.0, 0.085, 0.0), (0.115, 0.120, 0.105),
+              40 if detail >= 2 else 24 if detail == 1 else 14,
+              28 if detail >= 2 else 18 if detail == 1 else 10)
+    ellipsoid(head, "Trim", (0.045, 0.095, 0.0), (0.085, 0.052, 0.098),
+              32 if detail >= 2 else 20 if detail == 1 else 12,
+              20 if detail >= 2 else 14 if detail == 1 else 8)
+    head.box("Trim", (0.085, 0.015, 0.0), (0.075, 0.055, 0.13))
+    if detail >= 1:
+        head.box("DriverSuit", (-0.02, -0.035, 0.0), (0.16, 0.05, 0.17))
+    return mesh, head
+
+
 def build_steering(car, lod):
     mesh = Mesh("SteeringWheel")
     mesh.torus_x("Leather", (0.0, 0.0, 0.0), 0.185, 0.021,
-                 count(lod, 40, 10), count(lod, 10, 4))
+                 64 if lod["detail"] >= 2 else 40 if lod["detail"] == 1 else 24,
+                 14 if lod["detail"] >= 2 else 10 if lod["detail"] == 1 else 7)
     # Three spokes and hub; spin axis is local X.
     for angle in (math.pi / 2, math.pi / 2 + 2.25, math.pi / 2 - 2.25):
         cy = math.cos(angle) * 0.095
@@ -2268,9 +2475,243 @@ def write_glb_bytes(gltf, binary):
 # GLB writer for the contract cars.
 # ---------------------------------------------------------------------------
 
+
+# ---------------------------------------------------------------------------
+# Original finish textures, generated procedurally at build time and
+# embedded in the hero GLB. No third-party image is used. Sizes are
+# chosen so the LOD0 set totals about 5.5 megapixels: enough surface
+# data to break flat factor materials, small enough to stay resident.
+# ---------------------------------------------------------------------------
+
+FINISH_TEXTURES = {
+    # name: (width, height, wrap repeat)
+    "paint_flake": (1408, 1408, True),
+    "paint_normal": (1024, 1024, True),
+    "paint_rough": (512, 512, True),
+    "carbon_twill": (768, 768, True),
+    "tire_sidewall": (1024, 1024, False),
+    "lamp_optics": (512, 512, True),
+    "glass_frit": (1024, 1024, False),
+    "brake_wear": (512, 512, False),
+    "interior_weave": (512, 512, True),
+    "plate_face": (512, 128, False),
+    "screen_ui": (512, 256, False),
+}
+
+# Material name -> (baseColor texture, normal texture, rough texture)
+MATERIAL_TEXTURES = {
+    "Paint": ("paint_flake", "paint_normal", "paint_rough"),
+    "Carbon": ("carbon_twill", None, None),
+    "Tire": ("tire_sidewall", "tire_sidewall", None),
+    "HeadLens": ("lamp_optics", "lamp_optics", None),
+    "DRL": ("lamp_optics", None, None),
+    "Taillight": ("lamp_optics", "lamp_optics", None),
+    "AmberLens": ("lamp_optics", None, None),
+    "ReverseLens": ("lamp_optics", None, None),
+    "Glass": ("glass_frit", None, None),
+    "BrakeDisc": ("brake_wear", "brake_wear", None),
+    "Interior": ("interior_weave", None, None),
+    "Leather": ("interior_weave", None, None),
+    "Fabric": ("interior_weave", None, None),
+    "DriverSuit": ("interior_weave", None, None),
+    "Plate": ("plate_face", None, None),
+    "Screen": ("screen_ui", None, None),
+    "Rim": ("paint_flake", None, None),
+    "ExhaustTip": ("brake_wear", None, None),
+}
+
+
+def make_finish_texture(name, scale=1.0):
+    """Return (webp bytes, width, height) for one finish texture."""
+    import io
+    import random
+    from PIL import Image, ImageDraw, ImageFilter
+    width, height, _repeat = FINISH_TEXTURES[name]
+    width = max(64, int(width * scale))
+    height = max(64, int(height * scale))
+    rng = random.Random(hash(name) & 0xFFFF)
+    img = Image.new("RGB", (width, height), (128, 128, 128))
+    draw = ImageDraw.Draw(img)
+    if name == "paint_flake":
+        # Near white base so the paint colour survives multiplication,
+        # metallic flake speckle and soft lacquer mottling on top.
+        img.paste((238, 238, 240), (0, 0, width, height))
+        for _ in range(width * 22):
+            x, y = rng.randrange(width), rng.randrange(height)
+            v = rng.choice((205, 220, 248, 255, 190))
+            draw.point((x, y), (v, v, min(255, v + 4)))
+        overlay = Image.new("RGB", (width // 8, height // 8))
+        px = overlay.load()
+        for yy in range(height // 8):
+            for xx in range(width // 8):
+                v = 228 + rng.randrange(24)
+                px[xx, yy] = (v, v, v + 2)
+        overlay = overlay.resize((width, height), Image.BILINEAR)
+        img = Image.blend(img, overlay, 0.35)
+    elif name == "paint_normal":
+        # Orange peel: smoothed noise around the flat normal.
+        small = Image.new("RGB", (width // 4, height // 4))
+        px = small.load()
+        for yy in range(height // 4):
+            for xx in range(width // 4):
+                px[xx, yy] = (128 + rng.randrange(-26, 27),
+                              128 + rng.randrange(-26, 27), 255)
+        img = small.resize((width, height), Image.BILINEAR)
+        img = img.filter(ImageFilter.GaussianBlur(1.2))
+    elif name == "paint_rough":
+        # G is roughness, B is metallic. UV v rises with body height,
+        # so the lower flank is rougher and grimier than the crown.
+        for yy in range(height):
+            t = yy / max(1, height - 1)
+            rough = int(150 - 95 * t)
+            draw.line((0, yy, width, yy), (0, rough, 0))
+        for _ in range(width * 14):
+            x = rng.randrange(width)
+            y = rng.randrange(height // 2, height)
+            draw.point((x, y), (0, rng.randrange(170, 235), 0))
+    elif name == "carbon_twill":
+        cell = max(8, width // 32)
+        for yy in range(height // cell + 1):
+            for xx in range(width // cell + 1):
+                over = (xx + yy) % 2 == 0
+                base = 62 if over else 34
+                draw.rectangle((xx * cell, yy * cell,
+                                (xx + 1) * cell - 1, (yy + 1) * cell - 1),
+                               fill=(base, base, base + 4))
+                for k in range(0, cell, 3):
+                    v = base + 44
+                    if over:
+                        draw.line((xx * cell, yy * cell + k,
+                                   (xx + 1) * cell, yy * cell + k), (v, v, v + 4))
+                    else:
+                        draw.line((xx * cell + k, yy * cell,
+                                   xx * cell + k, (yy + 1) * cell), (v, v, v + 4))
+    elif name == "tire_sidewall":
+        # Radial map for the planar wheel UV: tread chevrons in the
+        # outer band, sidewall rings and raised lettering ticks inside.
+        img.paste((14, 14, 15), (0, 0, width, height))
+        cx = cy = width / 2
+        for frac, v, wdt in ((0.995, 30, 6), (0.94, 22, 10), (0.86, 34, 4),
+                             (0.80, 20, 14), (0.72, 38, 3), (0.64, 18, 18)):
+            r = frac * width / 2
+            draw.ellipse((cx - r, cy - r, cx + r, cy + r),
+                         outline=(v, v, v), width=max(1, int(wdt * scale)))
+        for i in range(72):
+            a = 2 * math.pi * i / 72
+            for r0, r1, off in ((0.90, 0.985, 0.05), (0.90, 0.985, -0.05)):
+                draw.line((cx + math.cos(a + off) * r0 * width / 2,
+                           cy + math.sin(a + off) * r0 * width / 2,
+                           cx + math.cos(a) * r1 * width / 2,
+                           cy + math.sin(a) * r1 * width / 2),
+                          (42, 42, 44), width=max(2, int(7 * scale)))
+        for i in range(48):
+            a = 2 * math.pi * i / 48
+            r = 0.76 * width / 2
+            x, y = cx + math.cos(a) * r, cy + math.sin(a) * r
+            draw.rectangle((x - 3 * scale, y - 8 * scale,
+                            x + 3 * scale, y + 8 * scale), fill=(52, 52, 54))
+    elif name == "lamp_optics":
+        cell = max(8, width // 24)
+        for yy in range(height // cell + 1):
+            for xx in range(width // cell + 1):
+                v = 186 + ((xx * 7 + yy * 13) % 5) * 14
+                draw.rectangle((xx * cell, yy * cell,
+                                (xx + 1) * cell - 1, (yy + 1) * cell - 1),
+                               fill=(v, v, v + 6), outline=(70, 72, 78))
+                draw.line((xx * cell, (yy + 1) * cell,
+                           (xx + 1) * cell, yy * cell), (235, 238, 242))
+    elif name == "glass_frit":
+        # White multiplies the tint unchanged; the frit dot band and
+        # heater lines darken toward the edges and lower glass.
+        img.paste((245, 248, 250), (0, 0, width, height))
+        band = int(height * 0.10)
+        for yy in range(band):
+            for xx in range(0, width, 6):
+                if (xx // 6 + yy // 6) % 2 == 0:
+                    v = 60 + int(160 * yy / band)
+                    draw.ellipse((xx, yy, xx + 4, yy + 4), fill=(v, v, v))
+                    draw.ellipse((xx, height - yy, xx + 4, height - yy + 4),
+                                 fill=(v, v, v))
+        for i in range(14):
+            y = int(height * (0.55 + 0.028 * i))
+            draw.line((width * 0.08, y, width * 0.92, y), (120, 125, 130),
+                      width=max(1, int(2 * scale)))
+    elif name == "brake_wear":
+        img.paste((196, 198, 202), (0, 0, width, height))
+        cx = cy = width / 2
+        for i in range(46):
+            r = (0.18 + 0.017 * i) * width / 2
+            v = 158 + (i * 37) % 72
+            draw.ellipse((cx - r, cy - r, cx + r, cy + r),
+                         outline=(v, v, v + 3), width=max(1, int(3 * scale)))
+        for i in range(36):
+            a = 2 * math.pi * i / 36
+            r = 0.78 * width / 2
+            x, y = cx + math.cos(a) * r, cy + math.sin(a) * r
+            draw.ellipse((x - 5 * scale, y - 5 * scale,
+                          x + 5 * scale, y + 5 * scale), fill=(28, 28, 30))
+    elif name == "interior_weave":
+        img.paste((238, 236, 232), (0, 0, width, height))
+        step = max(3, width // 128)
+        for yy in range(0, height, step):
+            for xx in range(0, width, step):
+                v = 206 + ((xx // step + yy // step) % 2) * 30
+                v += rng.randrange(-12, 13)
+                draw.rectangle((xx, yy, xx + step - 1, yy + step - 1),
+                               fill=(v, v - 3, v - 8))
+    elif name == "plate_face":
+        img.paste((232, 234, 236), (0, 0, width, height))
+        draw.rectangle((6, 6, width - 7, height - 7), outline=(30, 34, 44),
+                       width=max(3, int(6 * scale)))
+        draw.rectangle((6, 6, int(width * 0.16), height - 7),
+                       fill=(28, 52, 110))
+        try:
+            from PIL import ImageFont
+            font = ImageFont.truetype(
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                int(height * 0.52))
+        except Exception:
+            font = None
+        draw.text((width * 0.24, height * 0.24), "ARCA-01",
+                  fill=(24, 28, 38), font=font)
+    elif name == "screen_ui":
+        # Original cluster and centre stack graphics: dark glass,
+        # tach arc, speed readout blocks, and status bars. No brand
+        # or copied interface.
+        img.paste((8, 14, 20), (0, 0, width, height))
+        cx, cy, r = width * 0.30, height * 0.52, height * 0.36
+        for i in range(28):
+            a = math.pi * (0.75 + 1.5 * i / 27)
+            x0 = cx + math.cos(a) * r * 0.82
+            y0 = cy + math.sin(a) * r * 0.82
+            x1 = cx + math.cos(a) * r
+            y1 = cy + math.sin(a) * r
+            col = (235, 70, 50) if i > 21 else (120, 210, 235)
+            draw.line((x0, y0, x1, y1), col, width=max(2, int(4 * scale)))
+        draw.ellipse((cx - 8 * scale, cy - 8 * scale,
+                      cx + 8 * scale, cy + 8 * scale), fill=(220, 230, 238))
+        draw.line((cx, cy, cx + r * 0.55, cy - r * 0.45),
+                  (245, 180, 70), width=max(2, int(5 * scale)))
+        for i, frac in enumerate((0.82, 0.55, 0.34)):
+            y = height * (0.24 + 0.20 * i)
+            draw.rectangle((width * 0.56, y, width * 0.94, y + height * 0.09),
+                           outline=(70, 110, 130), width=2)
+            draw.rectangle((width * 0.56, y,
+                            width * (0.56 + 0.38 * frac), y + height * 0.09),
+                           fill=(60, 170, 205) if i else (235, 140, 60))
+        for i in range(6):
+            x = width * (0.56 + 0.065 * i)
+            draw.rectangle((x, height * 0.84, x + width * 0.045,
+                            height * 0.92), fill=(40, 90, 110))
+    buffer = io.BytesIO()
+    img.save(buffer, "WEBP", quality=96, method=4)
+    return buffer.getvalue(), width, height
+
+
 class GlbWriter:
-    def __init__(self, car):
+    def __init__(self, car, lod_index=0):
         self.car = car
+        self.lod_index = lod_index
         self.views = []
         self.accessors = []
         self.meshes = []
@@ -2278,6 +2719,31 @@ class GlbWriter:
         self.material_ids = {}
         self.extensions_used = set()
         self.vertex_count = 0
+        self.images = []
+        self.textures = []
+        self.samplers = []
+        self.texture_ids = {}
+        self.texture_pixels = 0
+        self.hero = car["id"] == "kaze-gt" and lod_index < 2
+
+    def texture(self, name):
+        if name in self.texture_ids:
+            return self.texture_ids[name]
+        scale = 1.0 if self.lod_index == 0 else 0.75
+        raw, width, height = make_finish_texture(name, scale)
+        self.texture_pixels += width * height
+        view = self._view(raw, len(raw), 1, "ATTRIBUTES", None)
+        self.views[view]["plain"] = True
+        self.images.append(dict(name=name, mimeType="image/webp",
+                                bufferView=view))
+        _w, _h, repeat = FINISH_TEXTURES[name]
+        wrap = 10497 if repeat else 33071
+        self.samplers.append(dict(magFilter=9729, minFilter=9987,
+                                  wrapS=wrap, wrapT=wrap))
+        self.textures.append(dict(name=name, sampler=len(self.samplers) - 1,
+                                  source=len(self.images) - 1))
+        self.texture_ids[name] = len(self.textures) - 1
+        return self.texture_ids[name]
 
     def _view(self, raw, count, stride, mode, target, byte_stride=None):
         self.views.append(dict(raw=raw, count=count, stride=stride,
@@ -2308,14 +2774,28 @@ class GlbWriter:
             spec["color"] = self.car["caliper"] + (1.0,)
         elif name == "Accent":
             spec["color"] = self.car["accent"] + (1.0,)
-        material = dict(
-            name=name,
-            pbrMetallicRoughness=dict(
-                baseColorFactor=list(spec["color"]),
-                metallicFactor=spec["metallic"],
-                roughnessFactor=spec["roughness"],
-            ),
+        pbr = dict(
+            baseColorFactor=list(spec["color"]),
+            metallicFactor=spec["metallic"],
+            roughnessFactor=spec["roughness"],
         )
+        material = dict(name=name, pbrMetallicRoughness=pbr)
+        if self.hero and name in MATERIAL_TEXTURES:
+            base_tex, normal_tex, rough_tex = MATERIAL_TEXTURES[name]
+            if base_tex:
+                pbr["baseColorTexture"] = dict(index=self.texture(base_tex))
+            if rough_tex:
+                pbr["metallicRoughnessTexture"] = dict(
+                    index=self.texture(rough_tex))
+                pbr["metallicFactor"] = 1.0
+                pbr["roughnessFactor"] = 1.0
+            if normal_tex:
+                material["normalTexture"] = dict(
+                    index=self.texture(normal_tex),
+                    scale=0.35 if name == "Paint" else 0.6)
+            if name == "Screen" and base_tex:
+                material["emissiveTexture"] = dict(
+                    index=self.texture(base_tex))
         if spec.get("double"):
             material["doubleSided"] = True
         if spec.get("alpha_blend"):
@@ -2325,6 +2805,10 @@ class GlbWriter:
             extensions["KHR_materials_clearcoat"] = dict(
                 clearcoatFactor=spec["clearcoat"],
                 clearcoatRoughnessFactor=spec["clearcoat_roughness"])
+            if self.hero and name == "Paint":
+                extensions["KHR_materials_clearcoat"][
+                    "clearcoatNormalTexture"] = dict(
+                        index=self.texture("paint_normal"), scale=0.25)
             self.extensions_used.add("KHR_materials_clearcoat")
         if name in ("Paint", "Glass"):
             extensions["KHR_materials_specular"] = dict(
@@ -2346,6 +2830,31 @@ class GlbWriter:
         return self.material_ids[name]
 
     def mesh(self, mesh):
+        if self.car["id"] == "kaze-gt":
+            # Draw discipline: fold near-identical small materials so
+            # the hero stays under 60 main-pass primitives. Vertex AO
+            # keeps the folded parts readable.
+            remap = {}
+            if mesh.name.startswith("Caliper"):
+                remap = {"Trim": "Caliper"}
+            elif mesh.name.startswith("Exhaust"):
+                remap = {"ExhaustMetal": "ExhaustTip"}
+            elif mesh.name == "SteeringWheel":
+                remap = {"Interior": "Trim", "Accent": "Trim"}
+            elif mesh.name == "DriverHead":
+                remap = {"DriverSuit": "Trim"}
+            elif mesh.name == "Interior":
+                remap = {"Trim": "Interior"}
+            elif mesh.name == "Carbon_Aero":
+                remap = {"Rim": "Trim"}
+            elif mesh.name == "Body_Paint":
+                remap = {"Accent": "Trim"}
+            if remap:
+                folded = {}
+                for material, indices in mesh.primitives.items():
+                    folded.setdefault(remap.get(material, material),
+                                      []).extend(indices)
+                mesh.primitives = folded
         positions, normals, primitives = mesh.finalize()
         # Snap positions to a 1/2048 m grid (max error 0.25 mm). The
         # accessor stays float32 metres, but the low mantissa bytes
@@ -2355,19 +2864,75 @@ class GlbWriter:
         positions = [tuple(round(c / grid) * grid for c in p)
                      for p in positions]
         self.vertex_count += len(positions)
-        # Interleaved stride 20: f32 position, i8 normal plus pad, u16 UV.
+        # Interleaved stride 24: f32 position, i8 normal plus pad,
+        # u16 UV, u8 vertex colour. The colour is baked AO and contact
+        # shading: lower bodywork, arch wells, undersides and cabin
+        # depth darken; crowns stay at full value. Every primitive in
+        # the hero GLB carries it, which is what grounds the panels.
+        car = self.car
+        front_x = car["wheelbase"] / 2
+
+        def baked_ao(point, normal):
+            x, y, z = point
+            ao = 1.0
+            if mesh.name.startswith(("Wheel", "Rotor", "Caliper")):
+                r = math.hypot(x, y)
+                ao = 0.62 + 0.38 * clamp(r / car["wheel_r"], 0.0, 1.0)
+                ao *= 0.82 + 0.18 * clamp(abs(z) / (car["wheel_w"] / 2),
+                                           0.0, 1.0)
+            elif mesh.name in ("Interior", "SteeringWheel", "Driver",
+                               "DriverHead"):
+                ao = 0.72 + 0.28 * clamp((y - 0.55) / 0.8, 0.0, 1.0)
+            else:
+                ao *= 0.58 + 0.42 * clamp((y - car["ride"]) / 0.55,
+                                           0.0, 1.0)
+                for axle in (front_x, -front_x):
+                    d = math.hypot(x - axle, y - car["wheel_r"])
+                    if d < car["wheel_r"] + 0.16 and abs(z) > car["track"] / 2 - 0.22:
+                        ao *= 0.55 + 0.45 * clamp(
+                            (d - car["wheel_r"] * 0.8) / 0.30, 0.0, 1.0)
+                if normal[1] < -0.3:
+                    ao *= 0.62
+                elif normal[1] < 0.1 and y < 0.45:
+                    ao *= 0.82
+            return clamp(ao, 0.30, 1.0)
+
+        def uv_for(point):
+            x, y, z = point
+            if mesh.name.startswith(("Wheel", "Rotor", "Caliper")):
+                span = car["wheel_r"] * 2.04
+                return (x / span + 0.5, y / span + 0.5)
+            if mesh.name == "Carbon_Aero":
+                return (x / 1.6 + 0.5, z / 1.6 + 0.5)
+            if mesh.name in ("Interior", "SteeringWheel", "Driver",
+                             "DriverHead"):
+                # Dash zone faces the driver along X, so its screens
+                # and vents take a z/y projection; cabin furniture
+                # keeps the top-down weave projection.
+                if mesh.name == "Interior" and x > 0.18:
+                    return (z / 0.55 + 0.5, y / 0.55 - 0.55)
+                return (x / 0.9 + 0.5, z / 0.9 + 0.5)
+            if mesh.name.startswith(("Headlight", "Taillight",
+                                     "Reverse")):
+                return (z / 0.9 + 0.5, y / 0.9)
+            return (x / 5.2 + 0.5, y / 1.55)
+
         raw = bytearray()
         for p, n in zip(positions, normals):
             raw += struct.pack("<3f", *p)
             raw += struct.pack("<3bB",
                                *(max(-127, min(127, round(c * 127)))
                                  for c in n), 0)
+            u, v = uv_for(p)
             raw += struct.pack(
                 "<2H",
-                max(0, min(65535, round((p[0] / 6.0 + 0.5) * 65535))),
-                max(0, min(65535, round((p[1] / 2.0) * 65535))))
-        view = self._view(bytes(raw), len(positions), 20, "ATTRIBUTES",
-                          34962, byte_stride=20)
+                max(0, min(65535, round((u % 1.0) * 65535))),
+                max(0, min(65535, round((v % 1.0) * 65535))))
+            ao = baked_ao(p, n)
+            raw += struct.pack("<4B", round(ao * 255), round(ao * 255),
+                               round(ao * 255), 255)
+        view = self._view(bytes(raw), len(positions), 24, "ATTRIBUTES",
+                          34962, byte_stride=24)
         mins = [round(min(p[i] for p in positions), 6) for i in range(3)]
         maxs = [round(max(p[i] for p in positions), 6) for i in range(3)]
         pos_acc = self._accessor(view, 0, 5126, len(positions), "VEC3",
@@ -2376,6 +2941,8 @@ class GlbWriter:
                                   normalized=True)
         uv_acc = self._accessor(view, 16, 5123, len(positions), "VEC2",
                                 normalized=True)
+        color_acc = self._accessor(view, 20, 5121, len(positions), "VEC4",
+                                   normalized=True)
         # One merged index view per mesh; primitives address it by
         # accessor byte offset. Fewer views, smaller JSON, and the
         # meshopt triangle stream sees the whole mesh at once.
@@ -2399,7 +2966,7 @@ class GlbWriter:
                                      component, len(indices), "SCALAR")
             prims.append(dict(
                 attributes=dict(POSITION=pos_acc, NORMAL=norm_acc,
-                                TEXCOORD_0=uv_acc),
+                                TEXCOORD_0=uv_acc, COLOR_0=color_acc),
                 indices=idx_acc,
                 material=self.material(material_name),
             ))
@@ -2408,8 +2975,8 @@ class GlbWriter:
 
 
 def build_glb(car, lod_index, use_meshopt=True):
-    lod = LOD_DETAIL[lod_index]
-    writer = GlbWriter(car)
+    lod = lod_for(car, lod_index)
+    writer = GlbWriter(car, lod_index)
     nodes = []
 
     def add_node(name, mesh=None, translation=None, children=None):
@@ -2434,6 +3001,12 @@ def build_glb(car, lod_index, use_meshopt=True):
     root_children.append(add_node(
         "SteeringWheel", build_steering(car, lod),
         translation=(front_cx - 0.52, base_y + 0.17, -0.385)))
+    if car["id"] == "kaze-gt":
+        driver, driver_head = build_driver(car, lod)
+        head_node = add_node("DriverHead", driver_head,
+                             translation=(-0.80, 1.20, -0.385))
+        root_children.append(add_node("Driver", driver,
+                                      children=[head_node]))
     drl, tails, reverse = build_lights(car, lod)
     root_children.append(add_node("Headlight_DRL", drl))
     for tail in tails:
@@ -2450,8 +3023,16 @@ def build_glb(car, lod_index, use_meshopt=True):
             ("FL", front_x, -1, True), ("FR", front_x, 1, True),
             ("RL", -front_x, -1, False), ("RR", -front_x, 1, False)):
         hub = (axle_x, car["wheel_r"], side * car["track"] / 2)
-        rotor = add_node("Rotor_" + tag, build_rotor(car, lod, side))
-        wheel = add_node("Wheel_" + tag, build_wheel(car, lod, side),
+        wheel_mesh = build_wheel(car, lod, side)
+        if car["id"] == "kaze-gt":
+            # Rotor geometry folds into the wheel mesh (same hub
+            # space, spins together); the Rotor node stays as the
+            # contract marker. Saves eight primitives.
+            wheel_mesh.merge(build_rotor(car, lod, side))
+            rotor = add_node("Rotor_" + tag)
+        else:
+            rotor = add_node("Rotor_" + tag, build_rotor(car, lod, side))
+        wheel = add_node("Wheel_" + tag, wheel_mesh,
                          translation=hub, children=[rotor])
         caliper = add_node("Caliper_" + tag,
                            build_caliper(car, lod, side, front),
@@ -2489,8 +3070,14 @@ def build_glb(car, lod_index, use_meshopt=True):
             wheelbase=car["wheelbase"], trackWidth=car["track"],
             rideHeight=car["ride"], wheelRadius=car["wheel_r"],
             triangles=triangles,
+            texturePixels=writer.texture_pixels,
+            hero=writer.hero,
         ),
     )
+    if writer.images:
+        gltf["images"] = writer.images
+        gltf["textures"] = writer.textures
+        gltf["samplers"] = writer.samplers
     if extensions_used:
         gltf["extensionsUsed"] = extensions_used
     if extensions_required:

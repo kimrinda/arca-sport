@@ -3,11 +3,13 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  AVAILABLE_CAR_SPECS,
   CAR_SPECS,
   DEFAULT_CAR_ID,
   LEGACY_CAR_ID_ALIASES,
   getCarSpec,
   isCarId,
+  isFrozenCarId,
   isLegacyCarId,
   migrateCarId,
   type CarSpec
@@ -113,13 +115,26 @@ test("phase 6 roster has four distinct engine layouts", () => {
   assert.ok(mistral.weightKg > kaze.weightKg, "Mistral is the heavy hyper GT");
 });
 
+test("hero focus freezes three cars and migrates saves to the Kaze", () => {
+  assert.deepEqual(AVAILABLE_CAR_SPECS.map((spec) => spec.id), ["kaze-gt"]);
+  assert.equal(isFrozenCarId("sakura-rz"), true);
+  assert.equal(isFrozenCarId("toro-v12"), true);
+  assert.equal(isFrozenCarId("mistral-w16"), true);
+  assert.equal(isFrozenCarId("kaze-gt"), false);
+  // Frozen and legacy selections land on the hero; records stay under
+  // their old ids in storage and are not deleted by migration.
+  assert.equal(migrateCarId("sakura-rz"), "kaze-gt");
+  assert.equal(migrateCarId("toro-v12"), "kaze-gt");
+  assert.equal(migrateCarId("mistral-w16"), "kaze-gt");
+});
+
 test("legacy car ids migrate to their phase 6 replacements", () => {
   assert.deepEqual({ ...LEGACY_CAR_ID_ALIASES }, {
     "alpen-rs": "mistral-w16",
     "vulcano-v10": "toro-v12"
   });
-  assert.equal(migrateCarId("alpen-rs"), "mistral-w16");
-  assert.equal(migrateCarId("vulcano-v10"), "toro-v12");
+  assert.equal(migrateCarId("alpen-rs"), "kaze-gt");
+  assert.equal(migrateCarId("vulcano-v10"), "kaze-gt");
   assert.equal(migrateCarId("kaze-gt"), "kaze-gt");
   assert.equal(migrateCarId("not-a-car"), DEFAULT_CAR_ID);
   assert.equal(migrateCarId(null), DEFAULT_CAR_ID);
@@ -169,7 +184,8 @@ function checkGlb(spec: CarSpec, lod: number): { bytes: number; triangles: numbe
   const path = join(PUBLIC_DIR, spec.modelLods[lod]);
   const bytes = statSync(path).size;
   const gltf = readGlb(path);
-  assert.ok(bytes > 20_000 && bytes < 600_000, `${path} size ${bytes}`);
+  const byteCap = spec.id === "kaze-gt" ? 4_000_000 : 600_000;
+  assert.ok(bytes > 20_000 && bytes < byteCap, `${path} size ${bytes}`);
   assert.equal(gltf.asset.version, "2.0");
   assert.equal(gltf.extras.carId, spec.id);
   assert.equal(gltf.extras.forwardAxis, "+X");
@@ -225,7 +241,15 @@ test("authored GLBs honour the node, axis, and dimension contract", () => {
     assert.ok(lods[1].triangles > lods[2].triangles,
       `${spec.id} LOD1 denser than LOD2`);
     assert.ok(lods[0].bytes > lods[2].bytes, `${spec.id} LOD0 larger than LOD2`);
-    if (spec.id !== "kaze-gt") {
+    if (spec.id === "kaze-gt") {
+      // Hero density contract: one dense car instead of four thin ones.
+      assert.ok(lods[0].triangles >= 180_000 && lods[0].triangles <= 240_000,
+        `kaze LOD0 triangles ${lods[0].triangles}`);
+      assert.ok(lods[1].triangles >= 60_000 && lods[1].triangles <= 80_000,
+        `kaze LOD1 triangles ${lods[1].triangles}`);
+      assert.ok(lods[2].triangles >= 18_000 && lods[2].triangles <= 25_000,
+        `kaze LOD2 triangles ${lods[2].triangles}`);
+    } else {
       assert.ok(lods[0].triangles >= 45_000 && lods[0].triangles <= 65_000,
         `${spec.id} LOD0 triangles ${lods[0].triangles}`);
     }

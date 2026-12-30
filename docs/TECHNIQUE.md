@@ -1,6 +1,6 @@
 # Technique notes
 
-How Arca Sport 0.18.0 Desktop Alpha is built, and which general techniques
+How Arca Sport 0.19.0 Desktop Alpha is built, and which general techniques
 it uses. Code, car and circuit designs, authored models, signs, and audio
 synthesis are original to this project. Photographic surface textures and
 the sky HDRI are CC0 1.0, recorded per file in
@@ -9,13 +9,18 @@ layout, or brand identity is used.
 
 ## Scope discipline
 
-One circuit, one sun direction, one lighting condition, four cars, desktop
-browser first. Version 0.18.0 spends the asset budget on the Japan
+One circuit, one sun direction, one lighting condition, one hero car,
+desktop browser first. Version 0.19.0 freezes three cars as coming
+later and spends the car budget on one dense Kaze GT: 236,580 LOD0
+triangles, modelled interior and driver, baked vertex colour AO, and
+6.96 megapixels of embedded original finish textures, inside 60 main
+pass primitives and an eight draw shadow whitelist. It spends the
+remaining asset budget on the Japan
 valley identity, authored cars, and photographic ground in the
 village, cedar pass, spawn, and hairpin sectors instead of spreading
 a thin upgrade over the whole circuit. Cost is moved into offline
 authoring, precomputation, instancing, and batching. The production
-dist is 24,063,514 bytes, streamed progressively over fallbacks.
+dist is 27,639,910 bytes, streamed progressively over fallbacks.
 Every shipped asset lives under `public/assets/jp-v1/`.
 
 ## Spline as source of truth

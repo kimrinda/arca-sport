@@ -4257,6 +4257,8 @@ interface BuiltCar {
   // Visible from outside, hidden in cockpit and hood so the header band
   // does not eat the top of the frame. Empty for procedural cars.
   cockpitRoofMaterials?: THREE.Material[];
+  driverGroup?: THREE.Object3D | null;
+  driverHead?: THREE.Object3D | null;
 }
 
 // Bucket remaps for the Kaze GT. Small trim buckets fold into the vertex
@@ -5070,7 +5072,13 @@ function buildAuthoredKaze(
   const allMaterials = new Set<THREE.Material>(fallbackMaterials.all);
   model.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) return;
-    node.castShadow = !ghost;
+    // Shadow whitelist: only silhouette primitives cast. Body paint,
+    // glass, carbon aero and tyre primitives are eight draws; lens,
+    // interior, exhaust, caliper and trim hardware no longer pay a
+    // shadow pass each. The blob contact shadow carries grounding.
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    node.castShadow = !ghost && mats.some((material) =>
+      /^(Paint|Glass|Carbon|Tire)$/.test(material.name));
     node.receiveShadow = true;
     const materials = Array.isArray(node.material) ? node.material : [node.material];
     for (const material of materials) {
@@ -5423,12 +5431,12 @@ function buildAuthoredKaze(
           // neutral, and the fascia stops being a bronze panel.
           // The HDR lift assumes the near-black carbon map; contract
           // GLBs ship no map and author the dark base directly.
-          if (material.map) material.color.setRGB(2.6, 2.7, 2.9);
-          material.roughness = 0.44;
+          if (material.map) material.color.setRGB(0.20, 0.21, 0.23);
+          material.roughness = 0.62;
           if (material instanceof THREE.MeshPhysicalMaterial) {
-            material.clearcoat = 0.55;
-            material.clearcoatRoughness = 0.20;
-            material.specularIntensity = 0.55;
+            material.clearcoat = 0.18;
+            material.clearcoatRoughness = 0.42;
+            material.specularIntensity = 0.30;
           }
         }
         material.needsUpdate = true;
@@ -5612,6 +5620,10 @@ function buildAuthoredKaze(
   flameGroup.add(flameLight);
   chassis.add(flameGroup);
 
+  const driverNode = findAuthoredNode(model, ["Driver"]);
+  const driverHeadNode = findAuthoredNode(model, ["DriverHead"]);
+  if (driverNode) interiorGroup.attach(driverNode);
+
   const materials: MaterialSet = {
     byBucket: { ...fallbackMaterials.byBucket, paint },
     all: [...allMaterials],
@@ -5629,7 +5641,8 @@ function buildAuthoredKaze(
     bodyRoot, chassis, cabinGroup, interiorGroup, glassMesh, glowMesh: null,
     headlinerMesh, wheels, steeringSpin, flameGroup, flameOuter, flameInner,
     flameCore, flameLight,
-    materials, dims, profile, authored: true, cockpitRoofMaterials
+    materials, dims, profile, authored: true, cockpitRoofMaterials,
+    driverGroup: driverNode ?? null, driverHead: driverHeadNode ?? null
   };
 }
 
@@ -5928,6 +5941,7 @@ export class CarView {
       }
     });
     built.interiorGroup.visible = this.viewMode === "exterior" || this.viewMode === "cockpit";
+    if (built.driverGroup) built.driverGroup.visible = this.viewMode === "exterior";
     if (built.glassMesh) built.glassMesh.visible = this.viewMode === "exterior";
     if (built.glowMesh) built.glowMesh.visible = this.viewMode === "exterior";
     this.blobShadow.visible = this.viewMode !== "bumper";
@@ -6010,6 +6024,16 @@ export class CarView {
       this.steeringVelocity += steerAccel * step;
       this.steeringVisual += this.steeringVelocity * step;
       built.steeringSpin.rotation.x = this.steeringVisual;
+    }
+
+    if (built.driverHead) {
+      // Head turns toward the drift exit: steering demand plus the
+      // velocity slip angle, smoothed and clamped like a neck.
+      const slip = Math.atan2(state.sideSpeed,
+        Math.max(6, Math.abs(state.forwardSpeed)));
+      const target = clamp(state.steerAngle * 0.55 - slip * 0.65, -0.85, 0.85);
+      built.driverHead.rotation.y +=
+        (target - built.driverHead.rotation.y) * Math.min(1, step * 7);
     }
 
     if (!this.ghost) {
