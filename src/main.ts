@@ -48,7 +48,7 @@ import { setTextureStartupRenderer } from "./render/textures.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 import { LoadingGate } from "./loadingState.js";
 
-const VERSION = "0.19.0";
+const VERSION = "0.19.1";
 const params = new URLSearchParams(window.location.search);
 const driveIntent = (window as unknown as {
   __arcaIntent?: { car: string; color: number; mode: string; sector: number; quality: string };
@@ -1402,14 +1402,14 @@ function updateCamera(dt: number): void {
     // a rearward eye would otherwise reveal is hidden by the cockpit
     // roof material split in carView.
     const cockpitEye: Record<string, [number, number]> = {
-      "kaze-gt": [-0.50, 1.12], "mistral-w16": [-0.50, 1.13],
+      "kaze-gt": [-0.62, 1.14], "mistral-w16": [-0.50, 1.13],
       "sakura-rz": [-0.64, 1.05], "toro-v12": [-0.06, 1.01]
     };
     const eye = cockpitEye[selectedSpec.id] ?? [-0.45, 1.10];
     const localX = cameraMode === 2 ? selectedSpec.frontAxle - 0.55
       : cameraMode === 3 ? eye[0] : selectedSpec.length / 2 + 0.18;
     const localY = cameraMode === 2 ? 1.06 : cameraMode === 3 ? eye[1] : 0.46;
-    const localZ = cameraMode === 3 ? -0.37 : 0;
+    const localZ = cameraMode === 3 ? -0.36 : 0;
     desiredCamera.set(
       renderCar.x + fx * localX + rx * localZ,
       renderCar.y + localY,

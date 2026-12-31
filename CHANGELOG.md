@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.19.1] - 2026-12-31
+
+Hero car proportion fix, desktop alpha. Studio capture of 0.19.0 at
+side and front angles showed the dense Kaze still missed the GT coupe
+class read: the package was too wide and long, the driver head crossed
+the roof line, a black slab band cut the side glass, the fascia read
+as two black slabs, and the wing read grey and detached.
+
+- Package corrected to researched class proportions: 4.62 by 1.82 by
+  1.36 m, 2.68 m wheelbase, 1.52 m track, 0.66 m tyre diameter, down
+  from 4.71 by 1.90 m, 2.78 m wheelbase, and 1.60 m track. Long hood,
+  short deck, narrower greenhouse with more tumblehome, smaller C
+  pillar sail, and tighter arch fill. Original design, no badge,
+  logo, model name, CAD, outline, or copied trade dress.
+- Studio defects fixed: driver head top sits at about 1.30 m inside
+  the roof line, door cards end at the beltline so no slab crosses
+  the side glass, the fascia gains paint frame breaks with twin
+  projector lamps in dark housings, a separate slot grille, and a
+  narrower lower intake, and the dark wing sits lower on pedestals
+  with foot pads meeting the deck. Quad round tail lamps sit on a
+  painted panel.
+- Simulation and fallback specs follow the new package: wheelbase,
+  track, ride height, wheel radius, axle positions, and exhaust
+  nodes are registered to the model.
+- Kaze GT LOD0 is 232,608 triangles and 2,718,836 bytes, LOD1 is
+  72,398 triangles, LOD2 is 24,252. Finish textures, baked vertex
+  colour AO, 60 main pass primitives, 22 materials, and the eight
+  draw shadow whitelist are unchanged. Sakura RZ, Toro V12, and
+  Mistral W16 stay frozen as coming later and their assets are not
+  loaded.
+- Tests: 109 of 109 pass, including AI full laps, loading gate,
+  contact and collision, zero speed steering, licence ledger, hero
+  triangle contract, and freeze migration. Dist is 27,578,363 bytes
+  and first load critical cold transfer is 6,772,226 bytes, within
+  the 14 MB budget. GPU percentage and frame rate still need
+  playtest measurement on the target desktop.
+
 ## [0.19.0] - 2026-12-30
 
 Hero car release, desktop alpha. One good car beats four thin ones:

@@ -155,15 +155,15 @@ const PROFILES: Record<string, Profile> = {
   // Japanese AWD twin turbo GT coupe: muscular, wide, tall beltline, big
   // haunches, deep splitter, pedestal GT wing, quad exhaust.
   "kaze-gt": {
-    belt: 0.92, noseTop: 0.70, hoodTop: 0.88, cowlTop: 0.92, deckTop: 0.97,
-    tailTop: 0.96, roofTop: 1.36, cabinFront: 0.15, cabinRear: -0.20,
-    roofFront: 0.07, roofRear: -0.14, cabinHalf: 0.76, haunch: 0.075,
-    fenderPeak: 0.035, archLip: 0.026, archGap: 0.034, shoulderDrop: 0.20,
-    hoodCrown: 0.035, deckCrown: 0.02, grille: "honeycomb", grilleW: 0.52,
-    grilleH: 0.26, grilleY: 0.50, head: "twin", tail: "pods", wing: "ducktail",
+    belt: 0.88, noseTop: 0.685, hoodTop: 0.865, cowlTop: 0.905, deckTop: 0.94,
+    tailTop: 0.94, roofTop: 1.36, cabinFront: 0.165, cabinRear: -0.19,
+    roofFront: 0.07, roofRear: -0.14, cabinHalf: 0.79, haunch: 0.065,
+    fenderPeak: 0.030, archLip: 0.024, archGap: 0.028, shoulderDrop: 0.18,
+    hoodCrown: 0.028, deckCrown: 0.018, grille: "honeycomb", grilleW: 0.40,
+    grilleH: 0.22, grilleY: 0.47, head: "twin", tail: "pods", wing: "gt",
     exhaust: "quad", wheel: "twin5", rimColor: 0x3d444d, accent: 0xd7263d,
     caliper: 0xc22430, roof: "paint", hoodVent: "twinLouver",
-    sideVent: "frontVent", splitter: 0.95, diffuserFins: 5, creaseY: 0.72,
+    sideVent: "frontVent", splitter: 0.78, diffuserFins: 6, creaseY: 0.70,
     mirror: "sport", seatColor: 0x1c1e24, canards: 0, rearBench: true
   },
   // German RWD performance coupe: clean surfacing, long hood, short deck,
