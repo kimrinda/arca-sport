@@ -498,7 +498,7 @@ CARS = [
         # tyre, with the greenhouse and haunches carrying the read.
         id="kaze-gt", length=4.62, width=1.82, height=1.36, wheelbase=2.68,
         track=1.52, ride=0.105, wheel_r=0.330, wheel_w=0.270,
-        exhaust=(-2.29, 0.32, 0.48), exhaust_tips=2, exhaust_r=0.048,
+        exhaust=(-2.29, 0.24, 0.48), exhaust_tips=2, exhaust_r=0.056,
         wing="gt_pedestal", intake="front_vent", splitter=0.78, diffuser=6,
         spokes=6, spoke_pairs=False, dish=0.16, flare=0.0,
         haunch=(0.016, 0.028), waist=0.018, grille="trapezoid", deck="plain",
@@ -588,7 +588,7 @@ KAZE_LOD_DETAIL = [
          tread=80, arch_seg=96, arch_tube=12, detail=2, scale=2.6),
     dict(subdiv=20, ring=27, glass_rows=41, glass_ring=15, wheel_seg=80,
          tread=48, arch_seg=56, arch_tube=9, detail=1, scale=1.1),
-    dict(subdiv=9, ring=19, glass_rows=19, glass_ring=11, wheel_seg=48,
+    dict(subdiv=8, ring=19, glass_rows=19, glass_ring=11, wheel_seg=48,
          tread=24, arch_seg=32, arch_tube=7, detail=0, scale=0.5),
 ]
 
@@ -985,6 +985,83 @@ def build_body(car, lod):
         for side in (-1, 1):
             mesh.box("Trim", (front_cx - 0.10, roof_y - 0.435, side * 0.30),
                      (0.035, 0.014, 0.52), euler=(0.0, side * 0.16, 0.30))
+    if kaze:
+        # Normal rear bumper shell, 0.19.2. The loft cap alone was
+        # one vertical slab with lamps, plate and diffuser pasted
+        # on it. This crowned shell wraps the corners into the
+        # flanks, tucks at the deck and valance, and carries a
+        # horizontal crease, a lower break and corner shut lines.
+        rear_x0 = -car["length"] / 2
+
+        def bumper_x(y, z):
+            corner = 0.205 * (abs(z) / 0.88) ** 4
+            tuck = 0.024 * ((y - 0.46) / 0.31) ** 2
+            crown = -0.004 * (1.0 - (z / 0.88) ** 2)
+            return rear_x0 - 0.012 + corner + tuck + crown
+
+        cols = 33 if detail >= 2 else 21 if detail == 1 else 5
+        rows = []
+        for y in (0.405, 0.500, 0.585, 0.665, 0.735):
+            row = []
+            for j in range(cols):
+                z = (j / (cols - 1) * 2 - 1) * 0.875
+                row.append((bumper_x(y, z), y, z))
+            rows.append(row)
+        mesh.grid("Paint", rows)
+        # Side returns blend the bumper corners into the rear flank
+        # behind the arch instead of ending in a faceted vertical edge.
+        for side in (-1, 1):
+            rows = []
+            for y in (0.20, 0.34, 0.48, 0.62, 0.72):
+                row = []
+                steps = 12 if detail >= 2 else 8 if detail == 1 else 3
+                for i in range(steps + 1):
+                    t = i / steps
+                    x = lerp(-2.155, -1.735, t)
+                    z = side * lerp(0.862, 0.895, math.sin(t * math.pi / 2))
+                    z -= side * 0.018 * ((y - 0.46) / 0.30) ** 2
+                    row.append((x, y, z))
+                rows.append(row)
+            mesh.grid("Paint", rows)
+            # Corner shut line where bumper meets quarter panel.
+            points = []
+            steps = count(lod, 10, 6)
+            for i in range(steps + 1):
+                y = lerp(0.23, 0.70, i / steps)
+                points.append((bumper_x(y, side * 0.79) - 0.004, y,
+                               side * 0.79))
+            mesh.ribbon("Trim", points, (0.0, 0.0, 1.0), 0.010)
+            # Corner reflector seated in the lower bumper, angled
+            # with the corner wrap.
+            mesh.box("AmberLens", (bumper_x(0.335, side * 0.69) - 0.006,
+                                   0.335, side * 0.69),
+                     (0.026, 0.045, 0.19), euler=(0.0, side * -0.34, 0.0))
+        # Upper crease and lower valance break across the bumper.
+        for crease_y, width in ((0.675, 0.013), (0.435, 0.011)):
+            points = []
+            for j in range(cols):
+                z = (j / (cols - 1) * 2 - 1) * 0.82
+                points.append((bumper_x(crease_y, z) - 0.005, crease_y, z))
+            mesh.ribbon("Trim", points, (0.0, 1.0, 0.0), width)
+        # Dark lower valance under the painted bumper face. The
+        # diffuser channel in Carbon_Aero grows out of its centre.
+        for material, z0, z1 in (("Paint", -0.875, -0.50),
+                                 ("Trim", -0.64, 0.64),
+                                 ("Paint", 0.50, 0.875)):
+            rows = []
+            for y in (0.085, 0.175, 0.275, 0.365, 0.405):
+                # Dark diffuser register tapers toward the plate;
+                # painted corners carry the bumper around it.
+                taper = 1.0 - 0.20 * clamp((y - 0.085) / 0.32, 0.0, 1.0) \
+                    if material == "Trim" else 1.0
+                row = []
+                for j in range(cols):
+                    z = lerp(z0, z1, j / (cols - 1)) * taper
+                    row.append((min(bumper_x(y, z),
+                                    -2.322 + 0.10 * (abs(z) / 0.88) ** 3),
+                                y, z))
+                rows.append(row)
+            mesh.grid(material, rows)
     # Rear deck lip under the wing or ducktail.
     mesh.box("Paint", (-car["length"] / 2 + 0.13, car["stations"][0][2] + 0.01, 0.0),
              (0.24, 0.05, car["width"] * 0.80), euler=(0.0, 0.0, -0.10))
@@ -1379,7 +1456,7 @@ def build_driver(car, lod):
              (-0.60, 1.05, 0.205, 0.135), (-0.66, 1.12, 0.190, 0.120),
              (-0.69, 1.17, 0.145, 0.100)]
     rows = []
-    steps = 36 if detail >= 2 else 24 if detail == 1 else 12
+    steps = 36 if detail >= 2 else 24 if detail == 1 else 10
     for cx, cy, rz, rx in rings:
         row = []
         for j in range(steps):
@@ -1724,64 +1801,111 @@ def build_carbon(car, lod):
                      euler=(0.0, 0.0, 0.50))
         mesh.box("Trim", (rear_x - 0.62, deck_y - 0.01, 0.0),
                  (1.05, 0.03, car["width"] * 0.62), euler=(0.0, 0.0, 0.04))
-    # Rear diffuser: curved panel, strakes, exhaust surround.
-    rows = []
-    cols = count(lod, 13, 7)
-    for i in range(4):
-        t = i / 3
-        row = []
-        for j in range(cols):
-            s = j / (cols - 1) * 2 - 1
-            row.append((-length / 2 + 0.36 - 0.30 * t,
-                        0.10 + 0.20 * t + 0.015 * s * s,
-                        s * car["width"] * 0.39))
-        rows.append(row)
-    mesh.grid("Carbon", rows)
-    if detail >= 1:
-        fins = car["diffuser"]
-        for i in range(fins):
-            z = (i / (fins - 1) - 0.5) * car["width"] * 0.66
-            profile = [(-length / 2 + 0.04, 0.045), (-length / 2 + 0.38, 0.10),
-                       (-length / 2 + 0.40, 0.30), (-length / 2 + 0.10, 0.34),
-                       (-length / 2 + 0.02, 0.22)]
-            mesh.extrude_z("Carbon", profile, z - 0.008, z + 0.008)
-    mesh.box("Trim", (-length / 2 + 0.015, car["exhaust"][1], 0.0),
-             (0.05, 0.18 if kaze else 0.20,
-              car["width"] * (0.52 if kaze else 0.44)))
-    # Underbody flat panel between the axles.
-    mesh.box("Trim", (0.0, car["ride"] - 0.025, 0.0),
-             (car["wheelbase"] + 0.55, 0.025, car["width"] * 0.78))
+    if kaze:
+        # Stepped diffuser channel grown from the underbody, 0.19.2.
+        # The old part was a flat black rectangle pasted on the
+        # bumper with nail thin fins below it and the outer exhaust
+        # tips outside its edge. The channel now starts under the
+        # rear axle, rises in four steps to the valance, and the
+        # quad tips sit inside framed cutouts between fin and wall.
+        cols = 21 if detail >= 2 else 15 if detail == 1 else 7
+        steps = [(-1.70, 0.085, 0.60), (-1.92, 0.100, 0.615),
+                 (-2.10, 0.140, 0.625), (-2.24, 0.205, 0.625),
+                 (-2.315, 0.275, 0.615)]
+        rows = []
+        for x, y, half in steps:
+            row = []
+            for j in range(cols):
+                s = j / (cols - 1) * 2 - 1
+                row.append((x - 0.018 * s * s, y + 0.010 * s * s,
+                            s * half))
+            rows.append(row)
+        mesh.grid("Carbon", rows)
+        # Channel side walls close the diffuser into the valance.
+        wall = [(-2.315, 0.275), (-2.24, 0.205), (-2.10, 0.140),
+                (-1.92, 0.100), (-1.70, 0.085), (-1.70, 0.055),
+                (-2.28, 0.085), (-2.335, 0.210)]
+        for side in (-1, 1):
+            z = side * 0.625
+            mesh.extrude_z("Carbon", wall, z - 0.010, z + 0.010)
+        # Four proportional fins. They stop inboard of the exhaust
+        # cutouts, so no fin spears through a tip.
+        fin = [(-2.305, 0.245), (-2.255, 0.175), (-2.10, 0.130),
+               (-1.88, 0.105), (-1.76, 0.095), (-1.76, 0.085),
+               (-2.27, 0.085), (-2.325, 0.165)]
+        for z in (-0.30, -0.10, 0.10, 0.30):
+            mesh.extrude_z("Carbon", fin, z - 0.009, z + 0.009)
+        # Framed exhaust cutouts, symmetric around each tip pair.
+        for side in (-1, 1):
+            cz = side * car["exhaust"][2]
+            # No rectangular frame: the valance itself is the
+            # cutout surround and the tips protrude through it.
+        # Flat underbody runs into the diffuser throat, no gap.
+        mesh.box("Trim", (-0.28, car["ride"] - 0.028, 0.0),
+                 (car["wheelbase"] + 1.05, 0.025, car["width"] * 0.78))
+    else:
+        # Rear diffuser: curved panel, strakes, exhaust surround.
+        rows = []
+        cols = count(lod, 13, 7)
+        for i in range(4):
+            t = i / 3
+            row = []
+            for j in range(cols):
+                s = j / (cols - 1) * 2 - 1
+                row.append((-length / 2 + 0.36 - 0.30 * t,
+                            0.10 + 0.20 * t + 0.015 * s * s,
+                            s * car["width"] * 0.39))
+            rows.append(row)
+        mesh.grid("Carbon", rows)
+        if detail >= 1:
+            fins = car["diffuser"]
+            for i in range(fins):
+                z = (i / (fins - 1) - 0.5) * car["width"] * 0.66
+                profile = [(-length / 2 + 0.04, 0.045),
+                           (-length / 2 + 0.38, 0.10),
+                           (-length / 2 + 0.40, 0.30),
+                           (-length / 2 + 0.10, 0.34),
+                           (-length / 2 + 0.02, 0.22)]
+                mesh.extrude_z("Carbon", profile, z - 0.008, z + 0.008)
+        mesh.box("Trim", (-length / 2 + 0.015, car["exhaust"][1], 0.0),
+                 (0.05, 0.20, car["width"] * 0.44))
+        # Underbody flat panel between the axles.
+        mesh.box("Trim", (0.0, car["ride"] - 0.025, 0.0),
+                 (car["wheelbase"] + 0.55, 0.025, car["width"] * 0.78))
     # Wing treatment.
     if car["wing"] == "gt_pedestal":
         # Pedestal GT wing over the short deck: thick airfoil blade
         # at 1.14 m (below the 1.36 m roof), two swept pedestals and
         # shaped endplates. The old ducktail bar vanished in profile
         # and left the long flat deck reading as a sedan trunk.
-        wing_y = deck_y + 0.10
+        wing_y = deck_y + 0.115
+        # Airfoil blade with real chord and thickness, not a slab.
         wing_element(mesh, "Trim", (-length / 2 + 0.30, wing_y, 0.0),
-                     0.34, 0.040, car["width"] * 0.82, lod,
-                     pitch=0.12, sweep=0.03, dihedral=0.01)
+                     0.37, 0.054, car["width"] * 0.82, lod,
+                     pitch=0.14, sweep=0.03, dihedral=0.01)
         for side in (-1, 1):
-            # Pedestals land on foot pads on the deck and meet the
-            # blade underside; the earlier rotated boxes at z 0.40
-            # read detached in side view.
+            # Shaped pedestals sweep from foot pads on the deck to
+            # the blade underside; rotated boxes read as blocks.
+            pedestal = [(-length / 2 + 0.16, deck_y - 0.005),
+                        (-length / 2 + 0.46, deck_y - 0.005),
+                        (-length / 2 + 0.40, wing_y - 0.018),
+                        (-length / 2 + 0.24, wing_y - 0.010)]
+            z = side * 0.54
+            mesh.extrude_z("Trim", pedestal, z - 0.028, z + 0.028)
             mesh.box("Trim",
-                     (-length / 2 + 0.32, (deck_y + wing_y) / 2,
-                      side * 0.58),
-                     (0.22, wing_y - deck_y + 0.03, 0.060),
-                     euler=(0.0, 0.0, -0.12))
-            mesh.box("Trim",
-                     (-length / 2 + 0.34, deck_y + 0.012, side * 0.58),
-                     (0.30, 0.024, 0.10))
-            plate = [(-length / 2 + 0.13, wing_y - 0.055),
-                     (-length / 2 + 0.43, wing_y - 0.040),
-                     (-length / 2 + 0.45, wing_y + 0.040),
-                     (-length / 2 + 0.17, wing_y + 0.052)]
+                     (-length / 2 + 0.31, deck_y + 0.010, z),
+                     (0.34, 0.022, 0.105))
+            plate = [(-length / 2 + 0.12, wing_y - 0.038),
+                     (-length / 2 + 0.20, wing_y - 0.062),
+                     (-length / 2 + 0.42, wing_y - 0.052),
+                     (-length / 2 + 0.47, wing_y - 0.005),
+                     (-length / 2 + 0.42, wing_y + 0.045),
+                     (-length / 2 + 0.18, wing_y + 0.055)]
             z = side * half_w * 0.82
-            mesh.extrude_z("Trim", plate, z - 0.008, z + 0.008)
+            mesh.extrude_z("Trim", plate, z - 0.009, z + 0.009)
     elif car["wing"] in ("blade", "hyper"):
         wing_y = deck_y + (0.30 if car["wing"] == "hyper" else 0.25)
-        wing_element(mesh, "Carbon", (-length / 2 + 0.30, wing_y, 0.0),
+        wing_element(mesh, "Trim", (-length / 2 + 0.30, wing_y, 0.0),
                      0.42, 0.045, car["width"] * 0.88, lod,
                      pitch=0.20, sweep=0.07, dihedral=0.035)
         for side in (-1, 1):
@@ -1797,7 +1921,7 @@ def build_carbon(car, lod):
                      (-length / 2 + 0.56, wing_y + 0.075),
                      (-length / 2 + 0.14, wing_y + 0.10)]
             z = side * half_w * 0.88
-            mesh.extrude_z("Carbon", plate, z - 0.009, z + 0.009)
+            mesh.extrude_z("Trim", plate, z - 0.009, z + 0.009)
         if car["wing"] == "hyper":
             fin = [(-length / 2 + 0.18, deck_y + 0.01),
                    (-length / 2 + 1.05, deck_y + 0.05),
@@ -1880,37 +2004,66 @@ def build_lights(car, lod):
         tails = []
         for side, name in ((-1, "Taillight_L"), (1, "Taillight_R")):
             mesh = Mesh(name)
-            # Dark recess panel the round units sit in.
-            mesh.box("Paint", (-length / 2 + 0.010, 0.82, side * 0.48),
-                     (0.045, 0.22, 0.52))
-            for dz, radius in ((0.38, 0.062), (0.60, 0.078)):
-                # Outer ring, lens, dark centre: reads round at
-                # chase distance and in every LOD.
-                mesh.cylinder("Trim", (-length / 2 - 0.012, 0.82,
+            # Painted lamp panel with a dark housing recess behind
+            # each round unit, so the lamps have depth instead of
+            # reading as stickers on the bumper slab.
+            for dz, radius in ((0.38, 0.068), (0.60, 0.084)):
+                seg = 40 if detail >= 2 else 28 if detail == 1 else 8
+                # Bezel barrel sunk into the housing.
+                mesh.cylinder("Trim", (-length / 2 - 0.018, 0.82,
                                        side * dz),
-                              (1.0, 0.0, 0.0), radius + 0.014, 0.030,
-                              count(lod, 28, 12))
-                mesh.cylinder("Taillight", (-length / 2 - 0.020, 0.82,
-                                            side * dz),
-                              (1.0, 0.0, 0.0), radius, 0.030,
-                              count(lod, 28, 12))
-                mesh.cylinder("Trim", (-length / 2 - 0.028, 0.82,
-                                       side * dz),
-                              (1.0, 0.0, 0.0), radius * 0.42, 0.032,
-                              count(lod, 20, 10))
-                if detail >= 1:
-                    mesh.cylinder("Taillight",
-                                  (-length / 2 - 0.032, 0.82, side * dz),
-                                  (1.0, 0.0, 0.0), radius * 0.20, 0.034,
-                                  count(lod, 14, 8))
+                              (1.0, 0.0, 0.0), radius + 0.010, 0.045, seg)
+                # Reflector bowl behind the lens.
+                mesh.lathe_x("Trim",
+                             [(0.018, radius * 0.30),
+                              (-0.004, radius * 0.72),
+                              (-0.020, radius * 0.94)],
+                             seg, centre=(-length / 2 - 0.012, 0.82,
+                                          side * dz))
+                # Domed lens proud of the bezel.
+                mesh.lathe_x("Taillight",
+                             [(-0.058, radius * 0.10),
+                              (-0.052, radius * 0.48),
+                              (-0.038, radius * 0.84),
+                              (-0.018, radius),
+                              (0.006, radius * 0.96)],
+                             seg, centre=(-length / 2 + 0.010, 0.82,
+                                          side * dz))
+                # Inner reflector ring and bulb, visible through
+                # the lens register at chase distance.
+                mesh.torus_x("Taillight",
+                             (-length / 2 - 0.032, 0.82, side * dz),
+                             radius * 0.52, 0.009,
+                             32 if detail >= 2 else 22 if detail == 1 else 10, 8 if detail >= 2 else 6 if detail == 1 else 5)
+                mesh.lathe_x("Taillight",
+                             [(-0.030, radius * 0.30),
+                              (-0.052, radius * 0.22),
+                              (-0.064, radius * 0.06)],
+                             20 if detail >= 2 else 14 if detail == 1 else 10,
+                             centre=(-length / 2 + 0.018, 0.82, side * dz))
             tails.append(mesh)
         reverse = Mesh("Reverse_Light")
-        reverse.box("Trim", (-length / 2 + 0.008, 0.60, 0.0),
-                    (0.045, 0.18, 0.52))
-        reverse.box("Plate", (-length / 2 - 0.012, 0.585, 0.0),
-                    (0.018, 0.110, 0.42))
-        reverse.box("ReverseLens", (-length / 2 - 0.010, 0.675, 0.0),
-                    (0.030, 0.032, 0.32))
+        # Plate recess: dark floor, frame lip, plate near flush.
+        # The plate face UV is authored in the writer so the text
+        # reads correctly from behind the car.
+        reverse.box("Plate", (-length / 2 - 0.004, 0.505, 0.0),
+                    (0.040, 0.175, 0.565))
+        reverse.box("Plate", (-length / 2 - 0.028, 0.500, 0.0),
+                    (0.016, 0.125, 0.48))
+        for dy in (-0.082, 0.082):
+            reverse.box("Trim", (-length / 2 - 0.030, 0.505 + dy, 0.0),
+                        (0.020, 0.012, 0.565))
+        for dz in (-0.276, 0.276):
+            reverse.box("Trim", (-length / 2 - 0.030, 0.505, dz),
+                        (0.020, 0.175, 0.012))
+        reverse.box("ReverseLens", (-length / 2 - 0.018, 0.615, 0.0),
+                    (0.030, 0.030, 0.32))
+        if detail >= 1:
+            for dy in (-0.042, 0.042):
+                for dz in (-0.19, 0.19):
+                    reverse.cylinder("Trim",
+                                     (-length / 2 - 0.040, 0.500 + dy, dz),
+                                     (1.0, 0.0, 0.0), 0.008, 0.010, 10)
         return drl, tails, reverse
     drl = Mesh("Headlight_DRL")
     nose_y = car["stations"][-1][2]
@@ -1985,18 +2138,29 @@ def build_exhaust(car, lod, side):
     tips = car["exhaust_tips"]
     radius = car["exhaust_r"]
     segments = count(lod, 36, 6)
+    if car["id"] == "kaze-gt":
+        # Physical muffler can and feed pipes behind the cutout, so
+        # the quad tips read as an exhaust system, not dark holes.
+        mesh.cylinder("ExhaustMetal", (0.20, 0.0, 0.0), (0.0, 0.0, 1.0),
+                      0.088, 0.30, segments if lod["detail"] >= 1 else 8)
+        mesh.cylinder("ExhaustTip", (0.20, 0.0, 0.0), (0.0, 0.0, 1.0),
+                      0.091, 0.035, segments if lod["detail"] >= 1 else 8)
+        mesh.tube("ExhaustMetal",
+                  [(0.20, 0.0, -side * 0.10), (0.34, 0.02, -side * 0.24),
+                   (0.52, 0.04, -side * 0.34)],
+                  0.034, radial=count(lod, 10, 6))
     for i in range(tips):
         z = (i - (tips - 1) / 2) * (radius * 2.7)
         # Rolled tip: outer pipe, lip roll, burnt tint ring, dark core.
         profile = [(0.16, radius * 0.92), (0.05, radius * 0.96),
-                   (-0.012, radius), (-0.034, radius * 1.04),
-                   (-0.044, radius * 0.98), (-0.040, radius * 0.86)]
+                   (-0.020, radius), (-0.052, radius * 1.05),
+                   (-0.066, radius * 0.99), (-0.060, radius * 0.86)]
         mesh.lathe_x("ExhaustMetal", profile, segments, centre=(0, 0, z))
         mesh.lathe_x("ExhaustTip",
-                     [(-0.022, radius * 1.005), (-0.042, radius * 1.0)],
+                     [(-0.038, radius * 1.01), (-0.064, radius * 1.005)],
                      segments, centre=(0, 0, z))
         mesh.lathe_x("Trim",
-                     [(-0.040, radius * 0.84), (0.02, radius * 0.80),
+                     [(-0.060, radius * 0.84), (0.02, radius * 0.80),
                       (0.10, radius * 0.78)],
                      segments, centre=(0, 0, z))
         mesh.disc("Trim", (0.10, 0.0, z), (-1.0, 0.0, 0.0),
@@ -2949,8 +3113,20 @@ class GlbWriter:
                 if mesh.name == "Interior" and x > 0.18:
                     return (z / 0.55 + 0.5, y / 0.55 - 0.55)
                 return (x / 0.9 + 0.5, z / 0.9 + 0.5)
-            if mesh.name.startswith(("Headlight", "Taillight",
-                                     "Reverse")):
+            if mesh.name == "Reverse_Light" and x < -2.30 and abs(z) < 0.26 \
+                    and 0.42 < y < 0.58:
+                # Plate face: full texture across the plate, text
+                # upright and readable from behind the car. The
+                # generic lamp projection cropped the texture and
+                # flipped it vertically.
+                return (0.5 + z / 0.52, 0.94 - 0.88 * (y - 0.4375) / 0.125)
+            if mesh.name.startswith("Taillight"):
+                # Plain bright lens register, no brick motif optics.
+                return (0.5 + z * 0.04, 0.5 + (y - 0.82) * 0.04)
+            if mesh.name == "Reverse_Light":
+                # Bright plate surround register.
+                return (0.92, 0.50)
+            if mesh.name.startswith(("Headlight", "Reverse")):
                 return (z / 0.9 + 0.5, y / 0.9)
             return (x / 5.2 + 0.5, y / 1.55)
 

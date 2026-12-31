@@ -1,6 +1,6 @@
 # Technique notes
 
-How Arca Sport 0.19.1 Desktop Alpha is built, and which general techniques
+How Arca Sport 0.19.2 Desktop Alpha is built, and which general techniques
 it uses. Code, car and circuit designs, authored models, signs, and audio
 synthesis are original to this project. Photographic surface textures and
 the sky HDRI are CC0 1.0, recorded per file in
@@ -11,7 +11,7 @@ layout, or brand identity is used.
 
 One circuit, one sun direction, one lighting condition, one hero car,
 desktop browser first. Version 0.19.0 froze three cars as coming
-later and 0.19.1 fixes the hero proportions to the researched GT coupe class package. The car budget stays on one dense Kaze GT: 232,608 LOD0
+later, 0.19.1 fixes the hero proportions to the researched GT coupe class package, and 0.19.2 rebuilds the rear bumper, diffuser, quad tail lamps, plate, exhaust, and wing. The car budget stays on one dense Kaze GT: 237,302 LOD0
 triangles, modelled interior and driver, baked vertex colour AO, and
 6.96 megapixels of embedded original finish textures, inside 60 main
 pass primitives and an eight draw shadow whitelist. It spends the
@@ -20,7 +20,7 @@ valley identity, authored cars, and photographic ground in the
 village, cedar pass, spawn, and hairpin sectors instead of spreading
 a thin upgrade over the whole circuit. Cost is moved into offline
 authoring, precomputation, instancing, and batching. The production
-dist is 27,578,363 bytes, streamed progressively over fallbacks.
+dist is 27,657,207 bytes, streamed progressively over fallbacks.
 Every shipped asset lives under `public/assets/jp-v1/`.
 
 ## Spline as source of truth
@@ -94,7 +94,7 @@ haunches, framed twin lamp fascia with a separate slot grille and
 lower intake, quad round tail lamps on a painted panel, diffuser,
 quad exhausts, dark pedestal wing meeting the deck, mirrors, glass
 seals, and a contract cockpit with the driver head inside the roof
-line. Level of detail 0 is 232,608 triangles and 2,718,836 bytes. No badges, copied outlines, or
+line. Level of detail 0 is 237,302 triangles and 2,751,176 bytes. No badges, copied outlines, or
 manufacturer trade dress are used.
 Sakura RZ, Toro V12, and Mistral W16 are sculpted authored GLBs at
 51,244, 51,084, and 53,372 LOD0 triangles with clearcoat paint,

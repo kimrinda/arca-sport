@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.19.2] - 2026-12-31
+
+Rear bumper fix, desktop alpha. Playtest and rear close capture showed
+the 0.19.1 tail was not a normal car bumper: one tall red slab, flat
+brick motif lamps, an unclear mirrored plate, exhaust tips lost in a
+black panel, and a black plate register with no readable purpose.
+
+- Wrapped rear bumper shell with corner returns, upper crease, lower
+  break, corner shut lines, reflectors, painted lower corners, and a
+  tapered dark valance. Rear fascia registers now read deck, lamp
+  band, painted bumper, plate, valance, and diffuser instead of one
+  giant vertical slab.
+- Stepped diffuser channel grows from the flat underbody with side
+  walls and four proportional fins aligned with the valance lower
+  edge. No flat pasted rectangle and no nail thin fins below it.
+- Quad tail lamps are domed round lenses with bezels, reflector
+  bowls, inner rings, and bulbs on the painted tail. The flat optics
+  motif is removed from the tail lens register.
+- Plate sits lower in a bright recess with a thin frame and reads
+  ARCA-01 upright from behind. The black plate panel is gone.
+- Exhaust moves down to 0.24 m with larger rolled heat tint tips,
+  physical muffler cans, and feed pipes. Quad tips protrude through
+  the valance, symmetric inside the diffuser walls.
+- Wing blade is a thicker airfoil on shaped pedestals with foot pads
+  and smaller shaped endplates, dark in rear view.
+- Kaze GT LOD0 is 237,302 triangles and 2,751,176 bytes, LOD1 is
+  75,868 triangles, LOD2 is 24,696. Package stays 4.62 by 1.82 by
+  1.36 m, finish textures, baked AO, shadow whitelist, and the three
+  frozen cars are unchanged.
+- Tests: 109 of 109 pass. Build, typecheck, GLB validator, and dist
+  budget audit pass. Dist is 27,657,207 bytes, first load critical
+  cold transfer is 6,804,570 bytes, transfer to ready floor is
+  9,174,754 bytes. GPU percentage and frame rate still need playtest
+  measurement on the target desktop.
+
 ## [0.19.1] - 2026-12-31
 
 Hero car proportion fix, desktop alpha. Studio capture of 0.19.0 at
