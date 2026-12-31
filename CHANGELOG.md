@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.19.3] - 2026-12-31
+
+Rear fascia rebuild, desktop alpha. The 0.19.2 claim of a normal
+bumper was an overclaim: plate, lamp, and exhaust detail changed,
+but the rear stayed a tall red slab over a giant black diffuser
+rectangle. This release rebuilds the proportions measured from the
+supplied orthographic class reference.
+
+- Body loft rear registers tuck forward below the bumper crown and
+  narrow low, removing the vertical tail wall in profile.
+- Painted bumper band is about 0.33 m tall with a crown at 0.52 m,
+  upper crease at 0.625 m, wrapped corners, and tucked valance.
+- Dark diffuser shrinks from 1.28 m wide and 0.32 m tall to a
+  1.05 m wide channel 0.155 m tall with fins and side walls.
+- Plate centre moves to 0.44 m and reads ARCA-01 upright. Exhaust
+  centre moves to 0.21 m with quad tips clear of the valance.
+- Kaze GT LOD0 is 237,238 triangles and 2,761,612 bytes, LOD1 is
+  75,828 triangles, LOD2 is 24,688. Package, finish textures,
+  baked AO, shadow whitelist, and frozen cars stay.
+
 ## [0.19.2] - 2026-12-31
 
 Rear bumper fix, desktop alpha. Playtest and rear close capture showed

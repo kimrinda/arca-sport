@@ -5,7 +5,7 @@ touge circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.19.2 is a desktop alpha. A desktop browser with a discrete or
+Version 0.19.3 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
 hardware and touch devices. The production dist is 27,657,207 bytes. First load critical cold
@@ -26,7 +26,7 @@ utility poles, and a snow peak backdrop dress the route.
 ![Kaze GT drifting the hairpin](docs/images/coffee.jpg)
 
 Staging capture with software rendering at Low quality from the
-0.19.2 build.
+0.19.3 build.
 Device performance is measured separately with the in game performance
 overlay.
 
@@ -110,7 +110,7 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.19.2 is the rear bumper fix: the Kaze rear fascia gains a wrapped bumper shell with crease and shut lines, a tapered lower valance, a stepped diffuser channel with proportional fins, domed quad tail lamps with reflector depth, a bright readable plate in a recess, physical mufflers with quad tips in the valance, and an airfoil wing on shaped pedestals. It builds on 0.19.1, the hero car proportion fix: the Kaze package moves from 4.71 by 1.90 m with a 2.78 m wheelbase and 1.60 m track to 4.62 by 1.82 m with a 2.68 m wheelbase and 1.52 m track, the greenhouse, fascia, wing, and quad tail are rebuilt to researched GT coupe class proportions, and studio defects are fixed: driver head inside the roof line, no slab band across the side glass, framed twin lamp fascia, and a dark wing on pedestals that meet the deck. It builds on 0.19.0, the hero car release: one dense Kaze GT instead of four thin cars, with the other three frozen as coming later. It builds on 0.18.1, which fixes authored wheel binding: contract GLB wheel groups were attached to a detached spin group, doubling every hub offset and floating all four wheels off the body. The spin group now sits at the hub before attach, so tyres, rotors, and calipers stay in the arches on all four cars. It builds on the 0.18.0 anomaly purge pass: cone and blob trees are
+Version 0.19.3 is the rear fascia rebuild: measured against the supplied orthographic class reference, the tall red slab and giant black diffuser rectangle are replaced by a crowned bumper band, tucked painted valance, and a small dark diffuser channel. It builds on 0.19.2, the rear bumper detail fix: the Kaze rear fascia gains a wrapped bumper shell with crease and shut lines, a tapered lower valance, a stepped diffuser channel with proportional fins, domed quad tail lamps with reflector depth, a bright readable plate in a recess, physical mufflers with quad tips in the valance, and an airfoil wing on shaped pedestals. It builds on 0.19.1, the hero car proportion fix: the Kaze package moves from 4.71 by 1.90 m with a 2.78 m wheelbase and 1.60 m track to 4.62 by 1.82 m with a 2.68 m wheelbase and 1.52 m track, the greenhouse, fascia, wing, and quad tail are rebuilt to researched GT coupe class proportions, and studio defects are fixed: driver head inside the roof line, no slab band across the side glass, framed twin lamp fascia, and a dark wing on pedestals that meet the deck. It builds on 0.19.0, the hero car release: one dense Kaze GT instead of four thin cars, with the other three frozen as coming later. It builds on 0.18.1, which fixes authored wheel binding: contract GLB wheel groups were attached to a detached spin group, doubling every hub offset and floating all four wheels off the body. The spin group now sits at the hub before attach, so tyres, rotors, and calipers stay in the arches on all four cars. It builds on the 0.18.0 anomaly purge pass: cone and blob trees are
 removed from every vegetation source, placement rejects water and
 steep cliff faces, the rainbow puddle fan is fixed at its RGBA merge
 source, road markings conform to grade and banking per vertex, the
@@ -235,7 +235,7 @@ width, High 1920 px, Medium 1600 px, Low 1280 px. An adaptive governor
 steps render scale through 1, 0.85, 0.7, and 0.6 under sustained frame
 pressure and recovers when there is headroom. Touch devices start on Low.
 
-The 0.19.2 hero car keeps the jp-v1 pack: dist is 27,657,207
+The 0.19.3 hero car keeps the jp-v1 pack: dist is 27,657,207
 bytes, first load critical cold transfer is 6,804,570 bytes, transfer
 to ready floor is 9,174,754 bytes, deferred stream is 12,944,412
 bytes, and the environment texture residency ceiling is 138,096,785
@@ -278,7 +278,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.19.2 is a desktop alpha, not a clean alpha. Known limits:
+Version 0.19.3 is a desktop alpha, not a clean alpha. Known limits:
 headless proxy draw calls miss the 140 target in most sectors, cedar
 pass proxy triangles remain above 650k, startup time and GPU
 percentage still need measurement on the target desktop, Japan tree

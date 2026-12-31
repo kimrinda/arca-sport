@@ -156,8 +156,8 @@ export const CAR_SPECS: CarSpec[] = [
       "assets/jp-v1/models/kaze-gt-lod2.glb"
     ],
     exhaustNodes: [
-      { name: "Exhaust_L", position: [-2.29, 0.24, -0.48] },
-      { name: "Exhaust_R", position: [-2.29, 0.24, 0.48] }
+      { name: "Exhaust_L", position: [-2.29, 0.21, -0.44] },
+      { name: "Exhaust_R", position: [-2.29, 0.21, 0.44] }
     ],
     length: 4.68,
     width: 1.84,
