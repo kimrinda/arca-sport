@@ -19,5 +19,5 @@
     "test": "tsc -p tsconfig.test.json && node --test .test-dist/tests/sim.test.js .test-dist/tests/phase1.test.js .test-dist/tests/phase6.test.js .test-dist/tests/phase34.test.js .test-dist/tests/roadDecals.test.js"
   },
   "type": "module",
-  "version": "0.19.3"
+  "version": "0.19.4"
 }

@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.19.4] - 2027-01-01
+
+Front fascia and greenhouse rebuild, desktop alpha. The silhouette
+test that rejected the 0.19.2 rear bumper claim was applied to the
+front and greenhouse of the shipped 0.19.3 car and found the same
+failure class: one tall rounded red wall from lamp line to ground
+with intake and grille as black rectangles stuck on it, flat wedge
+headlamps with two white dots on top of the fenders, a flat roof
+slab on thin pillars with near invisible glass, floating red mirror
+blocks, and hood vents reading as black comb stickers.
+
+- Front registers measured in metres against the supplied
+  orthographic class reference: hood edge about 0.84 m, lamp centre
+  0.71 m, grille slot 0.64 m, bumper crease 0.56 m, painted bumper
+  band about 0.30 m, intake centre 0.375 m, splitter 0.11 m. The
+  body loft nose registers tuck under the bumper crown, the shell
+  wraps corners into the fenders, and the intake is a recessed
+  opening between cheeks with corner brake ducts.
+- Headlamps are taller housings wrapping the corner with dark
+  reflector panels, twin projector barrels, lens discs, and a DRL
+  blade, instead of flat wedges above the bumper wall.
+- Greenhouse gains a crowned tapered roof panel, painted roof rails
+  and headers, thicker A, B, and C pillars, stronger glass
+  tumblehome and tint, mirrors seated on door top bases with stalks,
+  and recessed hood extraction vents with paint lips. The headliner
+  no longer reaches past the windshield header.
+- Kaze GT LOD0 is 237,206 triangles and 2,777,744 bytes, LOD1 is
+  77,860 triangles, LOD2 is 24,732. Package, finish textures, baked
+  AO, shadow whitelist, rear fascia, and frozen cars stay.
+- Tests: 109 of 109 pass. Build, typecheck, GLB validator, and dist
+  budget audit pass. Dist is 27,713,688 bytes, first load critical
+  cold transfer is 6,831,142 bytes, transfer to ready floor is
+  9,201,326 bytes. GPU percentage and frame rate still need playtest
+  measurement on the target desktop.
+
 ## [0.19.3] - 2026-12-31
 
 Rear fascia rebuild, desktop alpha. The 0.19.2 claim of a normal

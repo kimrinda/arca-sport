@@ -5138,14 +5138,14 @@ function buildAuthoredKaze(
           material.transparent = true;
           material.side = THREE.DoubleSide;
           material.color.set(0x2b4250);
-          // 0.40 opacity with a hard clearcoat and strong env: the
+          // 0.55 opacity with a hard clearcoat and strong env: the
           // sky streak and the cabin depth both read, instead of a
           // pale hollow shell or a black glass slab. DoubleSide
           // matters on the contract glasshouse loft, whose far and
           // near shells otherwise cull into a dark interior box in
           // side view. Interior values below are darkened to match,
           // so dash and seats stay depth, not display.
-          material.opacity = 0.40;
+          material.opacity = 0.55;
           material.envMapIntensity = 1.6;
           material.roughness = 0.03;
           material.metalness = 0;

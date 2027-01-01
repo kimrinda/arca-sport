@@ -437,7 +437,7 @@ class Mesh:
 MATERIALS = {
     "Paint":        dict(color=(0.55, 0.57, 0.60, 1.0), metallic=0.0, roughness=0.30,
                          clearcoat=1.0, clearcoat_roughness=0.05, double=True),
-    "Glass":        dict(color=(0.16, 0.23, 0.28, 0.48), metallic=0.0, roughness=0.03,
+    "Glass":        dict(color=(0.07, 0.12, 0.16, 0.62), metallic=0.0, roughness=0.03,
                          clearcoat=1.0, clearcoat_roughness=0.04, alpha_blend=True),
     "Carbon":       dict(color=(0.07, 0.07, 0.08, 1.0), metallic=0.10, roughness=0.50,
                          clearcoat=0.55, clearcoat_roughness=0.20, double=True),
@@ -510,7 +510,7 @@ CARS = [
             (-0.290, 1.00, 0.95, 0.90), (-0.150, 0.955, 0.925, 0.885),
             ( 0.000, 0.925, 0.905, 0.865), ( 0.150, 0.945, 0.885, 0.845),
             ( 0.290, 0.985, 0.865, 0.825), ( 0.395, 0.965, 0.815, 0.775),
-            ( 0.460, 0.925, 0.745, 0.705), ( 0.500, 0.84, 0.685, 0.635),
+            ( 0.460, 0.945, 0.780, 0.730), ( 0.500, 0.865, 0.735, 0.685),
         ],
     ),
     dict(
@@ -584,11 +584,11 @@ LOD_DETAIL = [
 # the reference hero car. Detail counts scale up with it so shut lines,
 # grille mesh, lamp internals and interior furniture stay in proportion.
 KAZE_LOD_DETAIL = [
-    dict(subdiv=52, ring=49, glass_rows=97, glass_ring=25, wheel_seg=144,
+    dict(subdiv=48, ring=49, glass_rows=97, glass_ring=25, wheel_seg=144,
          tread=80, arch_seg=96, arch_tube=12, detail=2, scale=2.6),
     dict(subdiv=20, ring=27, glass_rows=41, glass_ring=15, wheel_seg=80,
          tread=48, arch_seg=56, arch_tube=9, detail=1, scale=1.1),
-    dict(subdiv=8, ring=19, glass_rows=19, glass_ring=11, wheel_seg=48,
+    dict(subdiv=7, ring=19, glass_rows=19, glass_ring=11, wheel_seg=48,
          tread=24, arch_seg=32, arch_tube=7, detail=0, scale=0.5),
 ]
 
@@ -754,6 +754,19 @@ def body_ring(car, station, lod):
             elif y > 0.74:
                 px += t * 0.045 * clamp((y - 0.74) / 0.20, 0.0, 1.0)
             pz *= 1.0 - t * 0.11 * clamp((0.55 - y) / 0.45, 0.0, 1.0)
+        if kaze and frac > 0.40:
+            # Front fascia rebuild, 0.19.4. The nose is not a rounded
+            # red wall from lamp line to ground: the bumper crown
+            # around y 0.46 m is the proud register, the intake and
+            # lower valance tuck back under it, the lamp panel
+            # recesses under the hood edge, and lower corners narrow.
+            t = clamp((frac - 0.40) / 0.10, 0.0, 1.0)
+            if y < 0.62:
+                px -= t * 0.17 * ((0.62 - y) / 0.52) ** 1.35
+                px += t * 0.045 * math.exp(-((y - 0.46) / 0.13) ** 2)
+            elif y > 0.78:
+                px -= t * 0.035 * clamp((y - 0.78) / 0.10, 0.0, 1.0)
+            pz *= 1.0 - t * 0.09 * clamp((0.50 - y) / 0.40, 0.0, 1.0)
         points.append((px, y + peak, pz))
     ring = list(points)
     ring += [(x, y, -z) for _x, y, z in reversed(points[1:-1])]
@@ -833,24 +846,47 @@ def build_body(car, lod):
             x = lerp(rear_x + 0.24, front_cx - 0.36, t)
         else:
             x = lerp(rear_x + 0.34, front_cx - 0.30, t)
-        crown = roof_y + (0.010 if kaze else 0.006) - 0.024 * (2 * t - 1) ** 2
+        crown = roof_y + (0.012 if kaze else 0.006) - (0.048 if kaze else 0.024) * (2 * t - 1) ** 2
         row = []
         cols = count(lod, 9, 5)
         for j in range(cols):
             s = j / (cols - 1) * 2 - 1
-            row.append((x, crown - (0.040 if kaze else 0.045) * s * s,
-                        s * cabin_hw * (0.82 if kaze else 0.74)))
+            width = cabin_hw * ((0.96 - 0.12 * (2 * t - 1) ** 2) if kaze else 0.74)
+            row.append((x, crown - (0.082 if kaze else 0.045) * s * s,
+                        s * width))
         roof_rows.append(row)
     mesh.grid("Paint", roof_rows)
+    if kaze:
+        # Roof rails, windshield header and rear header in paint, so
+        # glass, pillars and roof read as one greenhouse structure.
+        for side in (-1, 1):
+            rail = []
+            steps = count(lod, 12, 6)
+            for i in range(steps + 1):
+                t = i / steps
+                x = lerp(rear_x + 0.26, front_cx - 0.34, t)
+                y = roof_y - 0.055 - 0.045 * (2 * t - 1) ** 2
+                z = side * cabin_hw * (0.86 - 0.10 * (2 * t - 1) ** 2)
+                rail.append((x, y, z))
+            mesh.tube("Paint", rail, 0.023, radial=count(lod, 8, 5))
+        for hx, hy in ((front_cx - 0.34, roof_y - 0.085),
+                       (rear_x + 0.26, roof_y - 0.090)):
+            header = []
+            steps = count(lod, 10, 6)
+            for i in range(steps + 1):
+                s = i / steps * 2 - 1
+                header.append((hx, hy - 0.055 * s * s,
+                               s * cabin_hw * 0.78))
+            mesh.tube("Paint", header, 0.020, radial=count(lod, 8, 5))
     if kaze:
         # C-pillar sails: thick painted blades from the roof rear
         # corners down into the haunches. They carry the fastback
         # read and leave a small rear quarter window ahead of them,
         # instead of one long side glass to the tail.
         for side in (-1, 1):
-            sail = [(-1.18, 0.90), (-0.96, 1.02), (-0.72, 1.20),
-                    (-0.58, 1.18), (-0.80, 0.90)]
-            z0, z1 = sorted((side * 0.58, side * 0.67))
+            sail = [(-1.24, 0.88), (-1.02, 1.00), (-0.76, 1.22),
+                    (-0.58, 1.24), (-0.74, 0.88)]
+            z0, z1 = sorted((side * 0.54, side * 0.70))
             mesh.extrude_z("Paint", sail, z0, z1)
         # Hood power bulge: a shallow crowned panel following the
         # hood slope from cowl to nose, with crease edges. The flat
@@ -858,17 +894,7 @@ def build_body(car, lod):
         mesh.frustum("Paint", (1.34, 0.845, 0.0),
                      (1.18, 0.022, 0.66), (1.06, 0.016, 0.58),
                      euler=(0.0, 0.0, -0.055))
-        # Paint frame breaks on the fascia: a body-colour bar
-        # between the slim slot and the lower intake, plus intake
-        # side cheeks, so the front is not two black slabs.
         nose_x = car["length"] / 2
-        mesh.box("Paint", (nose_x - 0.010, 0.505, 0.0),
-                 (0.055, 0.055, 0.92))
-        for side in (-1, 1):
-            mesh.box("Paint", (nose_x - 0.012, 0.340, side * 0.435),
-                     (0.055, 0.270, 0.115))
-            mesh.box("Paint", (nose_x - 0.018, 0.690, side * 0.56),
-                     (0.045, 0.035, 0.46), euler=(0.0, side * -0.18, 0.05))
         if detail >= 1:
             for side in (-1, 1):
                 points = []
@@ -888,18 +914,25 @@ def build_body(car, lod):
                        -0.012, 0.012)
     # Mirrors: stalk tube, tapered housing, mirror glass, indicator strip.
     for side in (-1, 1):
-        mx = front_cx - 0.02
-        my = roof_y - 0.33
-        mz = side * (half_w - 0.020)
+        mx = front_cx - 0.08 if kaze else front_cx - 0.02
+        my = roof_y - 0.36 if kaze else roof_y - 0.33
+        mz = side * (half_w - 0.045) if kaze else side * (half_w - 0.015)
+        if kaze:
+            # Mirror foot: small dark base on the door top at the
+            # A-pillar base, stalk rising out to the housing.
+            mesh.box("Trim", (mx + 0.04, my - 0.075, side * 0.74),
+                     (0.14, 0.045, 0.07), euler=(0.0, side * 0.18, 0.0))
         if detail >= 1:
-            mesh.tube("Trim", [(mx + 0.03, my - 0.055,
-                                side * (cabin_hw + 0.02)),
-                               (mx + 0.01, my - 0.030, side * (half_w - 0.10)),
-                               (mx, my - 0.012, mz - side * 0.045)],
-                      0.016, radial=count(lod, 8, 5))
-        mesh.frustum("Paint", (mx, my, mz), (0.18, 0.090, 0.100),
-                     (0.16, 0.078, 0.088), euler=(0.0, side * 0.10, 0.0))
-        mesh.box("MirrorGlass", (mx - 0.088, my, mz), (0.012, 0.070, 0.080))
+            mesh.tube("Trim", [(mx + 0.05, my - 0.060,
+                                side * (cabin_hw + 0.04)),
+                               (mx + 0.02, my - 0.035, side * (half_w - 0.09)),
+                               (mx, my - 0.010, mz - side * 0.040)],
+                      0.021 if kaze else 0.016, radial=count(lod, 8, 5))
+        mesh.frustum("Paint", (mx, my, mz),
+                     (0.19, 0.095, 0.090) if kaze else (0.18, 0.090, 0.100),
+                     (0.15, 0.076, 0.070) if kaze else (0.16, 0.078, 0.088),
+                     euler=(0.0, side * 0.10, 0.0))
+        mesh.box("MirrorGlass", (mx - 0.084, my, mz), (0.012, 0.068, 0.064))
         if detail >= 1:
             mesh.box("AmberLens", (mx + 0.055, my - 0.028, mz + side * 0.026),
                      (0.09, 0.014, 0.020))
@@ -997,6 +1030,69 @@ def build_body(car, lod):
             mesh.box("Trim", (front_cx - 0.10, roof_y - 0.435, side * 0.30),
                      (0.035, 0.014, 0.52), euler=(0.0, side * 0.16, 0.30))
     if kaze:
+        # Front fascia rebuild, 0.19.4, measured in metres against
+        # the supplied orthographic class reference: hood edge about
+        # 0.84 m, lamp centre 0.73 m, grille slot 0.64 m, bumper
+        # crease 0.56 m, painted bumper band about 0.30 m, intake
+        # centre 0.38 m, splitter 0.11 m. The shell is registers,
+        # not a wall: upper band, side cheeks wrapping to the arch,
+        # lower centre valance, with the intake opening left as a
+        # real recess between the cheeks.
+        front_x0 = car["length"] / 2
+
+        def front_x(y, z):
+            corner = -0.20 * (abs(z) / 0.88) ** 4
+            crown = 0.022 * math.exp(-((y - 0.46) / 0.15) ** 2)
+            tuck = -0.13 * clamp((0.34 - y) / 0.24, 0.0, 1.0) ** 2
+            top = -0.050 * clamp((y - 0.60) / 0.08, 0.0, 1.0)
+            return front_x0 - 0.008 + corner + crown + tuck + top
+
+        cols_f = 33 if detail >= 2 else 21 if detail == 1 else 7
+
+        def front_grid(y_values, z0, z1):
+            rows = []
+            for y in y_values:
+                row = []
+                for j in range(cols_f):
+                    z = lerp(z0, z1, j / (cols_f - 1))
+                    row.append((front_x(y, z), y, z))
+                rows.append(row)
+            mesh.grid("Paint", rows)
+
+        front_grid((0.480, 0.525, 0.565, 0.600), -0.875, 0.875)
+        front_grid((0.150, 0.195, 0.238), -0.52, 0.52)
+        for side in (-1, 1):
+            z_in, z_out = side * 0.44, side * 0.875
+            front_grid((0.170, 0.260, 0.370, 0.490),
+                       min(z_in, z_out), max(z_in, z_out))
+            # Side return wrapping the bumper corner into the front
+            # fender ahead of the arch, tapering low.
+            rows = []
+            for y in (0.17, 0.30, 0.44, 0.58):
+                row = []
+                steps = 12 if detail >= 2 else 8 if detail == 1 else 3
+                for i in range(steps + 1):
+                    t = i / steps
+                    x = lerp(front_x(y, side * 0.85), 1.74, t ** 1.25)
+                    z = side * lerp(0.845 - 0.05 * clamp((0.40 - y) / 0.28, 0.0, 1.0),
+                                    0.898, math.sin(t * math.pi / 2))
+                    row.append((x, y, z))
+                rows.append(row)
+            mesh.grid("Paint", rows)
+            points = []
+            steps = count(lod, 10, 6)
+            for i in range(steps + 1):
+                y = lerp(0.20, 0.62, i / steps)
+                points.append((front_x(y, side * 0.80) + 0.004, y,
+                               side * 0.80))
+            mesh.ribbon("Trim", points, (0.0, 0.0, 1.0), 0.010)
+        for crease_y, width in ((0.560, 0.014), (0.265, 0.011)):
+            points = []
+            for j in range(cols_f):
+                z = (j / (cols_f - 1) * 2 - 1) * 0.82
+                points.append((front_x(crease_y, z) + 0.005, crease_y, z))
+            mesh.ribbon("Trim", points, (0.0, 1.0, 0.0), width)
+    if kaze:
         # Rear fascia rebuild, 0.19.3. Measured against the supplied
         # orthographic class reference: painted bumper band about
         # 0.31 m tall, dark diffuser about 0.16 m tall. The 0.19.2
@@ -1075,13 +1171,13 @@ def build_body(car, lod):
     return mesh
 
 
-def glass_half_profile(hw, base_y, top_y):
+def glass_half_profile(hw, base_y, top_y, tumble=0.0):
     half = [
         (0.00, top_y),
         (0.34, top_y - 0.012),
-        (0.58, top_y - 0.045),
-        (0.78, base_y + (top_y - base_y) * 0.62),
-        (0.92, base_y + (top_y - base_y) * 0.38),
+        (0.58 - tumble, top_y - 0.045),
+        (0.78 - tumble, base_y + (top_y - base_y) * 0.62),
+        (0.92 - tumble * 0.5, base_y + (top_y - base_y) * 0.38),
         (1.00, base_y + 0.045),
         (0.96, base_y - 0.010),
         (0.78, base_y - 0.045),
@@ -1117,13 +1213,14 @@ def build_glass(car, lod):
                 top = lerp(a[1], b[1], t)
                 half = resample(
                     glass_half_profile(hw * lerp(a[2], b[2], t),
-                                       base_y, top),
+                                       base_y, top, tumble=0.07),
                     lod["glass_ring"])
                 ring = [(x, y, z) for z, y in half]
                 ring += [(x, y, -z) for z, y in reversed(half[1:-1])]
                 rows.append(ring)
         x, top, wf = controls[-1]
-        half = resample(glass_half_profile(hw * wf, base_y, top),
+        half = resample(glass_half_profile(hw * wf, base_y, top,
+                                           tumble=0.07),
                         lod["glass_ring"])
         ring = [(x, y, z) for z, y in half]
         ring += [(x, y, -z) for z, y in reversed(half[1:-1])]
@@ -1141,11 +1238,11 @@ def build_glass(car, lod):
                     a_points.append((lerp(0.74, 0.34, t),
                                      lerp(0.905, 1.285, t),
                                      side * hw * lerp(0.90, 0.72, t)))
-                mesh.tube("Trim", a_points, 0.018,
+                mesh.tube("Trim", a_points, 0.025,
                           radial=count(lod, 8, 4))
                 # B-pillar, set ahead of the quarter window.
-                mesh.box("Trim", (-0.18, 1.09, side * hw * 0.97),
-                         (0.04, 0.42, 0.024), euler=(0.0, 0.0, 0.05))
+                mesh.box("Trim", (-0.18, 1.09, side * hw * 0.95),
+                         (0.065, 0.44, 0.038), euler=(0.0, 0.0, 0.05))
                 # C-pillar core under the painted sail.
                 c_points = []
                 for i in range(steps_a + 1):
@@ -1153,7 +1250,7 @@ def build_glass(car, lod):
                     c_points.append((lerp(-1.24, -0.56, t),
                                      lerp(0.93, 1.285, t),
                                      side * hw * lerp(0.86, 0.72, t)))
-                mesh.tube("Paint", c_points, 0.034,
+                mesh.tube("Paint", c_points, 0.052,
                           radial=count(lod, 8, 4))
                 # Beltline glass seal.
                 seal = [(lerp(-1.22, 0.72, i / steps_a), 0.885,
@@ -1341,8 +1438,11 @@ def build_interior(car, lod):
         # seat rails, dash stitching, vent slats, button field and
         # speaker grilles. These are the surfaces the cockpit camera
         # and the side glass actually show.
-        mesh.box("Fabric", ((rear_x + front_x) / 2 - 0.05, roof_y - 0.070, 0.0),
-                 (front_x - rear_x - 0.10, 0.030, cabin_hw * 1.18))
+        # Headliner stays inside the roof panel footprint; the old
+        # box reached past the windshield header and read as a black
+        # slab floating over the glass in front view.
+        mesh.box("Fabric", (-0.18, roof_y - 0.055, 0.0),
+                 (0.92, 0.025, cabin_hw * 0.92))
         # Rear bench behind the front seats.
         bench_x = rear_x + 0.10
         rows = []
@@ -1581,10 +1681,10 @@ def build_carbon(car, lod):
         row = []
         for j in range(cols):
             s = j / (cols - 1) * 2 - 1
-            lead = nose_x - 0.015 - 0.10 * abs(s) ** 1.6
+            lead = nose_x + (0.028 if car["id"] == "kaze-gt" else -0.015) - 0.12 * abs(s) ** 1.6
             x = lerp(nose_x - 0.46, lead, t)
             row.append((x, car["ride"] + 0.012 + 0.010 * t,
-                        s * half_w * car["splitter"] * (0.92 + 0.08 * t)))
+                        s * half_w * (0.88 if car["id"] == "kaze-gt" else car["splitter"]) * (0.92 + 0.08 * t)))
         rows.append(row)
     mesh.grid("Carbon", rows)
     mesh.box("Carbon", (nose_x - 0.24, car["ride"] + 0.004, 0.0),
@@ -1606,25 +1706,30 @@ def build_carbon(car, lod):
                          euler=(0.0, side * 0.30, 0.0))
     # Front intake cavity and grille treatment per car.
     kaze = car["id"] == "kaze-gt"
-    intake_y = 0.34 if kaze else 0.34 if car["id"] != "sakura-rz" else 0.30
+    intake_y = 0.375 if kaze else 0.34 if car["id"] != "sakura-rz" else 0.30
     intake_w = car["width"] * (0.40 if kaze else
                                0.56 if car["grille"] != "oval" else 0.46)
-    mesh.box("Carbon", (nose_x - 0.035, intake_y, 0.0),
-             (0.08, 0.22 if kaze else 0.23, intake_w))
+    # Kaze intake cavity sits recessed behind the bumper shell
+    # opening, its face about 60 mm behind the bumper crown, so the
+    # mouth reads as a cutout with depth, not a black rectangle
+    # stuck on a red wall.
+    mesh.box("Carbon", (nose_x - (0.075 if kaze else 0.035), intake_y, 0.0),
+             (0.10 if kaze else 0.08, 0.21 if kaze else 0.23, intake_w))
     if kaze:
-        # Slim upper cooling slot separated from the main mouth by
-        # the paint frame in build_body. The earlier intake was
-        # 58 percent of body width and read as one black rectangle;
-        # the blueprint class intake is about 40 percent, framed by
-        # bodywork with separate corner ducts.
-        mesh.box("Carbon", (nose_x - 0.025, 0.575, 0.0), (0.07, 0.085, 0.62))
-        for dy in (-0.024, 0.0, 0.024):
-            mesh.box("Rim", (nose_x + 0.002, 0.575 + dy, 0.0),
-                     (0.014, 0.010, 0.58))
+        # Slim upper grille slot between the lamps at y 0.64 m,
+        # separated from the intake by the painted bumper band.
+        mesh.box("Carbon", (nose_x - 0.045, 0.640, 0.0), (0.09, 0.075, 0.60))
+        for dy in (-0.020, 0.0, 0.020):
+            mesh.box("Rim", (nose_x + 0.002, 0.640 + dy, 0.0),
+                     (0.014, 0.009, 0.56))
+        # Corner brake ducts recessed in the bumper cheeks, with a
+        # paint lip above each mouth.
         for side in (-1, 1):
-            mesh.frustum("Trim", (nose_x - 0.16, 0.30, side * half_w * 0.75),
-                         (0.16, 0.12, 0.16), (0.12, 0.09, 0.12),
-                         euler=(0.0, side * 0.28, 0.0))
+            mesh.frustum("Trim", (nose_x - 0.10, 0.335, side * 0.63),
+                         (0.18, 0.13, 0.20), (0.13, 0.10, 0.15),
+                         euler=(0.0, side * 0.30, 0.0))
+            mesh.box("Carbon", (nose_x - 0.018, 0.335, side * 0.63),
+                     (0.05, 0.095, 0.15), euler=(0.0, side * 0.30, 0.0))
     if car["grille"] == "oval":
         # Generic oval intake ring with vertical slats, original trim.
         ring = []
@@ -1648,7 +1753,8 @@ def build_carbon(car, lod):
         # a graphic panel, not an intake.
         frame = [(-0.115, -0.50), (0.115, -0.44), (0.115, 0.44),
                  (-0.115, 0.50), (-0.115, -0.50)]
-        pts = [(nose_x + 0.002, intake_y + dy, zf * intake_w)
+        face_x = nose_x - 0.008 if kaze else nose_x + 0.002
+        pts = [(face_x, intake_y + dy, zf * intake_w)
                for dy, zf in frame]
         mesh.tube("Trim", pts, 0.020, radial=count(lod, 8, 4),
                   cap_ends=False)
@@ -1656,11 +1762,11 @@ def build_carbon(car, lod):
         for i in range(rows_mesh):
             y = intake_y - 0.092 + 0.184 * i / max(1, rows_mesh - 1)
             w = intake_w * (0.96 - 0.14 * i / max(1, rows_mesh - 1))
-            mesh.box("Rim", (nose_x - 0.006, y, 0.0), (0.014, 0.010, w))
+            mesh.box("Rim", (face_x - 0.008, y, 0.0), (0.014, 0.010, w))
         cols_mesh = count(lod, 17, 9)
         for i in range(cols_mesh):
             s = i / max(1, cols_mesh - 1) * 2 - 1
-            mesh.box("Rim", (nose_x - 0.010, intake_y, s * intake_w * 0.46),
+            mesh.box("Rim", (face_x - 0.012, intake_y, s * intake_w * 0.46),
                      (0.012, 0.20, 0.009))
     elif car["grille"] == "hex":
         # Angular intake frame, original wedge language.
@@ -1772,21 +1878,33 @@ def build_carbon(car, lod):
         # Hood vents: recessed panel plus slats, both sides of the crown.
         hood_y = car["stations"][6][2]
         for side in (-1, 1):
-            # Kaze vents sit forward on the hood slope, smaller, so
-            # they read as extraction slots and not black decals.
             vx = car["wheelbase"] / 2 + (0.28 if kaze else 0.18)
             vz = side * half_w * (0.40 if kaze else 0.42)
             vy = hood_y + (-0.040 if kaze else 0.004)
-            mesh.box("Trim", (vx, vy, vz),
-                     (0.22, 0.014, 0.13) if kaze else (0.42, 0.018, 0.24),
+            if kaze:
+                # Recessed extraction vent: dark cavity sunk below
+                # the hood skin, paint lip frame, three angled
+                # louvers inside. The old slat row sat on the surface
+                # and read as a black comb sticker in top view.
+                mesh.box("Trim", (vx, vy - 0.012, vz), (0.24, 0.030, 0.14),
+                         euler=(0.0, 0.0, -0.05))
+                for dz in (-0.068, 0.068):
+                    mesh.box("Paint", (vx, vy + 0.004, vz + dz),
+                             (0.25, 0.012, 0.016), euler=(0.0, 0.0, -0.05))
+                for dx in (-0.118, 0.118):
+                    mesh.box("Paint", (vx + dx, vy + 0.004, vz),
+                             (0.016, 0.012, 0.14), euler=(0.0, 0.0, -0.05))
+                for i in range(3):
+                    mesh.box("Carbon", (vx - 0.07 + i * 0.07, vy - 0.002, vz),
+                             (0.045, 0.008, 0.12), euler=(0.0, 0.0, 0.55))
+                continue
+            mesh.box("Trim", (vx, vy, vz), (0.42, 0.018, 0.24),
                      euler=(0.0, 0.0, -0.05))
             slats = count(lod, 6, 4)
             for i in range(slats):
                 mesh.box("Carbon",
-                         (vx - (0.08 if kaze else 0.18) + i * (0.032 if kaze else 0.072),
-                          vy + 0.010, vz),
-                         (0.018, 0.012, 0.11 if kaze else 0.21),
-                         euler=(0.0, 0.0, 0.42))
+                         (vx - 0.18 + i * 0.072, vy + 0.010, vz),
+                         (0.018, 0.012, 0.21), euler=(0.0, 0.0, 0.42))
         # Front fender top louvers (not on the Kaze: its hood vents
         # and fender crown already carry that register, and the
         # louver boxes spiked through the peak).
@@ -1980,34 +2098,45 @@ def build_lights(car, lod):
         # Original housings and internals, no copied lamp graphic.
         drl = Mesh("Headlight_DRL")
         for side in (-1, 1):
-            drl.frustum("Trim", (length / 2 - 0.20, 0.755, side * 0.56),
-                        (0.34, 0.095, 0.40), (0.29, 0.080, 0.35),
-                        euler=(0.0, side * -0.18, 0.05))
-            # Lens face, raked back toward the fender.
-            drl.box("Trim", (length / 2 - 0.025, 0.755, side * 0.56),
-                    (0.025, 0.065, 0.34), euler=(0.0, side * -0.18, 0.05))
+            # Housing band 0.65 to 0.80 m tall, centre 0.725 m,
+            # wrapping the corner into the fender. The old lamp was
+            # a 0.12 m flat wedge on top of the fender with two
+            # white dots, above the bumper wall.
+            drl.frustum("Trim", (length / 2 - 0.22, 0.710, side * 0.57),
+                        (0.38, 0.140, 0.44), (0.32, 0.122, 0.40),
+                        euler=(0.0, side * -0.22, 0.04))
+            # Dark reflector back panel recessed in the housing; the
+            # projector barrels sit ahead of it. No opaque lens slab:
+            # a full lens face read as a white rectangle in studio.
+            drl.box("Trim", (length / 2 - 0.075, 0.710, side * 0.57),
+                    (0.020, 0.125, 0.38), euler=(0.0, side * -0.22, 0.04))
             # DRL blade along the top edge of the housing.
             segments = count(lod, 6, 3)
             for i in range(segments):
                 t = i / max(1, segments - 1)
                 drl.box("DRL",
-                        (length / 2 - 0.07 - 0.12 * t,
-                         0.800 + 0.010 * t,
-                         side * (0.42 + 0.32 * t)),
-                        (0.12, 0.018, 0.065),
-                        euler=(0.0, side * -0.18, 0.05))
-            # Twin projector barrels behind the lens.
-            for j, dz in enumerate((0.48, 0.64)):
-                x = length / 2 - 0.04 - j * 0.030
-                drl.cylinder("Trim", (x, 0.750, side * dz),
-                             (1.0, 0.0, side * 0.14), 0.036, 0.07,
-                             count(lod, 20, 8), radius_end=0.036)
-                drl.cylinder("HeadLens", (x + 0.036, 0.750,
-                                          side * (dz + 0.008)),
-                             (1.0, 0.0, side * 0.14), 0.027, 0.014,
-                             count(lod, 20, 8))
-            drl.box("AmberLens", (length / 2 - 0.33, 0.750, side * 0.79),
-                    (0.16, 0.030, 0.050), euler=(0.0, side * -0.18, 0.05))
+                        (length / 2 - 0.06 - 0.14 * t,
+                         0.770 + 0.008 * t,
+                         side * (0.40 + 0.34 * t)),
+                        (0.13, 0.020, 0.070),
+                        euler=(0.0, side * -0.22, 0.04))
+            # Twin projector barrels with reflector bowls and domed
+            # lenses, large enough to read at garage distance.
+            for j, (dz, radius) in enumerate(((0.47, 0.047), (0.65, 0.041))):
+                x = length / 2 - 0.065 - j * 0.035
+                drl.cylinder("Trim", (x, 0.705, side * dz),
+                             (1.0, 0.0, side * 0.16), radius, 0.085,
+                             count(lod, 24, 10), radius_end=radius * 0.92)
+                drl.cylinder("HeadLens", (x + 0.045, 0.705,
+                                          side * (dz + 0.010)),
+                             (1.0, 0.0, side * 0.16), radius * 0.78, 0.018,
+                             count(lod, 24, 10))
+                drl.cylinder("DRL", (x + 0.052, 0.705,
+                                     side * (dz + 0.012)),
+                             (1.0, 0.0, side * 0.16), radius * 0.42, 0.010,
+                             count(lod, 18, 8))
+            drl.box("AmberLens", (length / 2 - 0.34, 0.705, side * 0.80),
+                    (0.20, 0.040, 0.055), euler=(0.0, side * -0.22, 0.04))
         tails = []
         for side, name in ((-1, "Taillight_L"), (1, "Taillight_R")):
             mesh = Mesh(name)
