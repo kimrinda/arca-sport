@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.20.0] - 2027-01-02
+
+Model 1 guide loft hero car, desktop alpha. The 0.19.5 Kaze was
+rejected as a rectangular box on four wheels, so the hero car is
+replaced by the chosen Model 1 finalist instead of another register
+pass on the old loft.
+
+- One uncut continuous guide hull is lofted through 22 hand set cross
+  section stations with clamped Catmull Rom interpolation in both
+  directions. Wheel arches rise onto a 0.355 m circle concentric with
+  the 0.3265 m tyre radius. Hood, carbon roof, decklid, doors, glass,
+  fascias, mirrors, and wing are separate panels over the hull with
+  physical shut line tubes.
+- Body package is 4.60 by 1.785 by 1.36 m, wheelbase 2.665 m, mean
+  track 1.485 m, tyre diameter 0.653 m. Overall bounds including
+  mirrors, splitter, exhaust tips, wing endplates, and antenna fin
+  are 4.7216 by 1.8575 by 1.380 m and are recorded in GLB extras.
+  Blueprint material was used for package proportions only. No badge,
+  logo, model name, traced outline, CAD data, or exact trade dress.
+- Locked silhouette gate still passes after integration. LOD0 IoU is
+  side 0.9278, front 0.9087, rear 0.9257, top 0.9549, bottom 0.9549,
+  against gates 0.90, 0.88, 0.88, 0.90, and 0.85. The old 0.19.5 car
+  measured side 0.8471 on the same reference.
+- Indigo Squall blue is the default paint and the GLB paint factor.
+  Garage paint choices still recolour the car. Saved colour indices
+  keep their meaning.
+- Integration classifies source parts into the runtime contract:
+  body, glass, carbon aero, interior, steering wheel, driver and
+  driver head, headlight DRL, tail lamps, reverse and plate, exhaust
+  tips, spinning wheels with rotor markers, and non spinning calipers
+  extracted from the wheel geometry. Exhaust flame roots now take the
+  same centre of gravity shift as the visual tips.
+- Kaze GT LOD0 is 230,106 triangles and 2,441,856 bytes, LOD1 is
+  72,624 triangles and 1,444,240 bytes, LOD2 is 23,485 triangles and
+  349,516 bytes. Primitives merge to 57 at LOD0 with a seven draw
+  shadow whitelist. Baked vertex colour AO, embedded original finish
+  textures at 6.96 megapixels, clearcoat paint and glass, and meshopt
+  compression stay. Car finish textures remain WebP; KTX2 is already
+  used for world textures where it measured smaller.
+- Sakura RZ, Toro V12, and Mistral W16 stay frozen as coming later,
+  not selectable and not loaded. Save migration and garage selection
+  are unchanged.
+- Tests: 109 of 109 pass. Build, typecheck, GLB validator, and dist
+  budget audit pass. Dist is 27,365,973 bytes, first load critical
+  cold transfer is 6,475,048 bytes, transfer to ready floor is
+  8,845,232 bytes. Surfacing is still stylized, not Class A or
+  photoreal. GPU percentage, frame rate, startup, and driving feel
+  still need playtest measurement on the target desktop.
+
 ## [0.19.5] - 2027-01-02
 
 Side profile mass rebuild, desktop alpha. The shipped 0.19.4 studio

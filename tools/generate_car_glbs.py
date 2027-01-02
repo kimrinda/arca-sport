@@ -22,7 +22,10 @@ Node contract (present in every LOD file):
   Exhaust_L/R node translations are the exhaust tip centres and match
   `exhaustNodes` in src/sim/cars.ts.
 
-Hero pass (0.19.0, proportion fix 0.19.1): the Kaze GT is the single hero car. Its LOD0 is a
+Hero pass: the Kaze GT is the single hero car. Since 0.20.0 its geometry
+comes from the Model 1 guide loft in tools/kaze_model1.py, integrated by
+tools/integrate_kaze_model1.py. This module still owns the shared finish
+textures, baked AO, material contract, and meshopt writer. Its LOD0 is a
 dense loft (180k to 240k triangles submitted) with sculpted registers,
 panel shut lines, grille mesh, lamp internals, a modelled interior and
 driver, lathe tyres with tread blocks, forged rims, vented rotors, arc
@@ -44,15 +47,13 @@ lamp emissives carry KHR_materials_emissive_strength.
 
 Usage:
   python3 tools/generate_car_glbs.py [--out public/assets/jp-v1/cars]
-  python3 tools/generate_car_glbs.py --only kaze-gt \
-      --out public/assets/jp-v1/models
+  python3 tools/integrate_kaze_model1.py
 
-A default run writes Sakura, Toro and Mistral to --out and the Kaze GT
-to the sibling models directory, matching the paths in src/sim/cars.ts.
-The --only flag regenerates one car into --out. The legacy --kaze-hero
-quantizer is retained for the retired Blender hero files; the shipped
-Kaze is now the contract GLB built here, so quantization is not part of
-its pipeline.
+A default run writes Sakura, Toro and Mistral to --out. The Kaze GT is
+written only by tools/integrate_kaze_model1.py into the sibling models
+directory, matching the paths in src/sim/cars.ts. The legacy --kaze-hero
+quantizer is retained for retired hero files; quantization is not part of
+the shipped Kaze pipeline.
 
 Kaze proportion research (public class data only, no CAD, outline,
 badge, logo or trade dress copied): the earlier GT coupe class is
@@ -60,10 +61,12 @@ about 4.60 x 1.785 x 1.36 m on a 2.665 m wheelbase with 1.48/1.49 m
 tracks and about 0.653 m tyres; the later wider class is about 4.65
 to 4.71 x 1.895 x 1.37 m on a 2.78 m wheelbase with 1.59/1.60 m
 tracks and about 0.71 m tyres.
-The 0.19.1 fix moves the Kaze from the wider later package to the
-blueprint class package the user supplied as a proportion reference:
-4.62 x 1.82 x 1.36 m, 2.68 m wheelbase, 1.52 m track, 0.33 m wheel
-radius. It takes only the general language: long hood, boxy flared
+The 0.20.0 Model 1 guide loft uses the blueprint class package supplied
+as a proportion reference: 4.60 x 1.785 x 1.36 m body, 2.665 m
+wheelbase, 1.485 m mean track, 0.3265 m wheel radius. Overall bounds
+including mirrors, splitter, exhaust tips, wing endplates, and antenna
+fin are larger and are recorded in the GLB extras. It takes only the
+general language: long hood, boxy flared
 fenders, narrow greenhouse with a thick C-pillar, short deck, quad
 round tail lamps, a framed lower intake under a slim upper slot,
 pedestal wing, diffuser and quad exhaust. Every surface below is
@@ -490,6 +493,8 @@ MATERIALS = {
                          clearcoat=0.8, clearcoat_roughness=0.12),
     "MirrorGlass":  dict(color=(0.06, 0.08, 0.10, 1.0), metallic=0.90, roughness=0.05,
                          clearcoat=1.0, clearcoat_roughness=0.05),
+    "Chrome":       dict(color=(0.75, 0.78, 0.82, 1.0), metallic=1.0, roughness=0.14,
+                         clearcoat=0.6, clearcoat_roughness=0.08),
     "Plate":        dict(color=(0.72, 0.73, 0.74, 1.0), metallic=0.0, roughness=0.38),
     "DriverSuit":   dict(color=(0.05, 0.06, 0.09, 1.0), metallic=0.0, roughness=0.88),
     "DriverSkin":   dict(color=(0.42, 0.28, 0.20, 1.0), metallic=0.0, roughness=0.62),
@@ -509,15 +514,15 @@ CARS = [
         # This package sits close to the earlier GT coupe class:
         # shorter, narrower, shorter wheelbase and track, smaller
         # tyre, with the greenhouse and haunches carrying the read.
-        id="kaze-gt", length=4.62, width=1.82, height=1.36, wheelbase=2.68,
-        track=1.52, ride=0.105, wheel_r=0.330, wheel_w=0.270,
-        exhaust=(-2.29, 0.21, 0.44), exhaust_tips=2, exhaust_r=0.056,
+        id="kaze-gt", length=4.60, width=1.785, height=1.36, wheelbase=2.665,
+        track=1.485, ride=0.11, wheel_r=0.3265, wheel_w=0.28,
+        exhaust=(-2.414, 0.245, 0.545), exhaust_tips=1, exhaust_r=0.047,
         wing="gt_pedestal", intake="front_vent", splitter=0.78, diffuser=6,
         spokes=6, spoke_pairs=False, dish=0.16, flare=0.0,
         haunch=(0.018, 0.034), waist=0.026, grille="trapezoid", deck="plain",
-        cabin=(-0.88, 0.68, 1.36, 0.72),
-        rim=(0.30, 0.32, 0.35), caliper=(0.55, 0.05, 0.04),
-        accent=(0.60, 0.08, 0.10),
+        cabin=(-0.70, 0.55, 1.36, 0.72),
+        rim=(0.16, 0.17, 0.19), caliper=(0.01, 0.10, 0.55),
+        accent=(0.02, 0.20, 0.80),
         stations=[
             (-0.500, 0.90, 0.94, 0.88), (-0.455, 0.98, 0.95, 0.89),
             (-0.290, 1.00, 0.95, 0.90), (-0.150, 0.955, 0.925, 0.885),
@@ -3157,7 +3162,11 @@ class GlbWriter:
         if name in self.material_ids:
             return self.material_ids[name]
         spec = dict(MATERIALS[name])
-        if name == "Rim":
+        if name == "Paint" and self.car["id"] == "kaze-gt":
+            # Model 1 final hero paint. Garage choices override this
+            # factor at runtime; the GLB itself also reads blue.
+            spec["color"] = (0.006, 0.075, 0.40, 1.0)
+        elif name == "Rim":
             spec["color"] = self.car["rim"] + (1.0,)
         elif name == "Caliper":
             spec["color"] = self.car["caliper"] + (1.0,)
@@ -3231,13 +3240,13 @@ class GlbWriter:
             if mesh.name.startswith("Caliper"):
                 remap = {"Trim": "Caliper"}
             elif mesh.name.startswith("Exhaust"):
-                remap = {"ExhaustMetal": "ExhaustTip"}
+                remap = {"ExhaustMetal": "ExhaustTip", "Trim": "ExhaustTip"}
             elif mesh.name == "SteeringWheel":
                 remap = {"Interior": "Trim", "Accent": "Trim"}
             elif mesh.name == "DriverHead":
                 remap = {"DriverSuit": "Trim"}
             elif mesh.name == "Interior":
-                remap = {"Trim": "Interior"}
+                remap = {"Trim": "Interior", "Chrome": "Interior"}
             elif mesh.name == "Carbon_Aero":
                 remap = {"Rim": "Trim"}
             elif mesh.name == "Body_Paint":
@@ -3306,12 +3315,12 @@ class GlbWriter:
                     return (z / 0.55 + 0.5, y / 0.55 - 0.55)
                 return (x / 0.9 + 0.5, z / 0.9 + 0.5)
             if mesh.name == "Reverse_Light" and x < -2.30 and abs(z) < 0.26 \
-                    and 0.36 < y < 0.52:
-                # Plate face: full texture across the plate, text
-                # upright and readable from behind the car. The
-                # generic lamp projection cropped the texture and
-                # flipped it vertically.
-                return (0.5 + z / 0.52, 0.94 - 0.88 * (y - 0.3775) / 0.125)
+                    and 0.44 < y < 0.65:
+                # Model 1 plate face: x -2.383, y 0.468 to 0.622,
+                # z -0.228 to 0.228. Full texture across the plate,
+                # text upright and readable from behind the car.
+                return (0.5 + z / 0.475,
+                        0.94 - 0.88 * (y - 0.468) / 0.154)
             if mesh.name.startswith("Taillight"):
                 # Plain bright lens register, no brick motif optics.
                 return (0.5 + z * 0.04, 0.5 + (y - 0.82) * 0.04)
@@ -3808,8 +3817,11 @@ def main(argv=None):
             print("%s  %d -> %d bytes  max position error %.3f mm"
                   % (path, before, after, error_mm))
         return 0
+    if args.only == "kaze-gt":
+        parser.error("Kaze GT is generated by tools/integrate_kaze_model1.py")
     cars = [car for car in CARS
-            if args.only is None or car["id"] == args.only]
+            if car["id"] != "kaze-gt"
+            and (args.only is None or car["id"] == args.only)]
     if not cars:
         parser.error("unknown car id %r" % args.only)
     for car in cars:
@@ -3817,10 +3829,6 @@ def main(argv=None):
         # (src/sim/cars.ts modelLods); a default run into the cars
         # directory routes it there instead of leaving a stale copy.
         out = args.out
-        if (args.only is None and car["id"] == "kaze-gt"
-                and os.path.basename(os.path.normpath(out)) == "cars"):
-            out = os.path.join(os.path.dirname(os.path.normpath(out)),
-                               "models")
         os.makedirs(out, exist_ok=True)
         for lod_index in range(3):
             data, triangles, vertices = build_glb(

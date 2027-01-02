@@ -1,6 +1,6 @@
 # Asset and licence ledger
 
-Arca Sport 0.19.5 ships original code, authored models, original signs
+Arca Sport 0.20.0 ships original code, authored models, original signs
 and audio synthesis, plus photographic surface textures and one sky
 HDRI under CC0 1.0 Universal. No attribution is required for CC0
 material; sources are recorded here and in the pack manifests so
@@ -22,7 +22,7 @@ color or roughness maps stay WebP where KTX2 measured larger.
 | Category | Origin | Licence |
 | --- | --- | --- |
 | Game code | Original TypeScript written for this project | Project repository terms |
-| Authored models | Original Blender and generator scripts in `tools/` | Project repository terms, with CC0 bark and leaf derivatives in vegetation textures |
+| Authored models | Original Blender, guide loft, and generator scripts in `tools/` | Project repository terms, with CC0 bark and leaf derivatives in vegetation textures |
 | Hero car finish textures | Original procedural generation in `tools/generate_car_glbs.py`, embedded in the Kaze GT GLBs | Project repository terms |
 | Photographic textures and sky HDRI | Poly Haven and ambientCG CC0 sources, composited and graded by project tools | CC0 1.0 Universal |
 | Signs, menu background, social preview | Original project painting and captures | Project repository terms |
@@ -46,7 +46,7 @@ color or roughness maps stay WebP where KTX2 measured larger.
 | `public/assets/jp-v1/cabin/leather-suede-normal.webp` | 1024x1024 | 283,926 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
 | `public/assets/jp-v1/cabin/leather-suede-rough.ktx2` | 1024x1024 | 168,755 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
 | `public/assets/jp-v1/cabin/sky-coastal-afternoon-1k.hdr` | 1024x512 | 1,654,416 | Poly Haven cape_hill, CC0 1.0 |
-| `public/assets/jp-v1/cars/README.md` | data | 5,710 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
+| `public/assets/jp-v1/cars/README.md` | data | 5,366 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
 | `public/assets/jp-v1/cars/mistral-w16-lod0.glb` | data | 532,936 | Original authored model, project repository terms |
 | `public/assets/jp-v1/cars/mistral-w16-lod1.glb` | data | 238,020 | Original authored model, project repository terms |
 | `public/assets/jp-v1/cars/mistral-w16-lod2.glb` | data | 105,912 | Original authored model, project repository terms |
@@ -64,9 +64,9 @@ color or roughness maps stay WebP where KTX2 measured larger.
 | `public/assets/jp-v1/final/shrub-alpha.ktx2` | 1024x1024 | 179,376 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
 | `public/assets/jp-v1/final/tirewall-color.webp` | 1024x1024 | 127,132 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
 | `public/assets/jp-v1/manifest.json` | data | 5,321 | Generated pack manifest, project repository terms |
-| `public/assets/jp-v1/models/kaze-gt-lod0.glb` | data | 2,751,176 | Original authored model, project repository terms |
-| `public/assets/jp-v1/models/kaze-gt-lod1.glb` | data | 1,381,688 | Original authored model, project repository terms |
-| `public/assets/jp-v1/models/kaze-gt-lod2.glb` | data | 313,736 | Original authored model, project repository terms |
+| `public/assets/jp-v1/models/kaze-gt-lod0.glb` | data | 2,441,856 | Original Model 1 guide loft, project repository terms |
+| `public/assets/jp-v1/models/kaze-gt-lod1.glb` | data | 1,444,240 | Original Model 1 guide loft, project repository terms |
+| `public/assets/jp-v1/models/kaze-gt-lod2.glb` | data | 349,516 | Original Model 1 guide loft, project repository terms |
 | `public/assets/jp-v1/models/shared/bark-broadleaf-color-1024-4d15d36536.ktx2` | 1024x1024 | 225,600 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
 | `public/assets/jp-v1/models/shared/bark-broadleaf-color-512-9ead012649.ktx2` | 512x512 | 66,949 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
 | `public/assets/jp-v1/models/shared/bark-normal-512-bdddf94cc2.webp` | 512x512 | 91,164 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
@@ -138,8 +138,8 @@ color or roughness maps stay WebP where KTX2 measured larger.
 | `public/assets/jp-v1/vegetation/leaf-shrub-cluster.ktx2` | 1024x1024 | 204,119 | CC0 1.0 photographic derivative or original composite, see pack manifest and docs/desktop-sources.json |
 | `public/assets/jp-v1/vegetation/manifest.json` | data | 7,545 | Generated pack manifest, project repository terms |
 | `public/favicon.svg` | data | 286 | Original project mark, project repository terms |
-| `public/menu-bg.webp` | 1280x720 | 146,716 | Original project capture derivative, project repository terms |
-| `public/og.jpg` | 1200x630 | 156,071 | Original project capture derivative, project repository terms |
+| `public/menu-bg.webp` | 1280x720 | 126,406 | Original project capture derivative, project repository terms |
+| `public/og.jpg` | 1200x630 | 141,748 | Original project capture derivative, project repository terms |
 
 Total: 25,740,289 bytes across 113 public files.
 

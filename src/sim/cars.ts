@@ -2,8 +2,10 @@
 // name, and figure here is invented for this game; the physics scales are
 // arcade tuning derived from the headline stats, not measured data.
 //
-// Phase 6 roster: four authored multi-LOD GLB cars (see
-// tools/generate_car_glbs.py and public/assets/jp-v1/cars/README.md). The old
+// Phase 6 roster: four authored multi-LOD GLB cars. The Kaze GT hero
+// geometry comes from tools/kaze_model1.py through
+// tools/integrate_kaze_model1.py; the frozen cars use
+// tools/generate_car_glbs.py. See public/assets/jp-v1/cars/README.md. The old
 // procedural Alpen RS and Vulcano V10 are replaced by the Mistral W16 and
 // Toro V12; their ids survive as save migration aliases below.
 
@@ -143,7 +145,7 @@ export const CAR_SPECS: CarSpec[] = [
     // hues stay, the lightness now survives the scene grade.
     colors: [
       { name: "Gale Silver", hex: 0xb4bcc4 },
-      { name: "Indigo Squall", hex: 0x27386e },
+      { name: "Indigo Squall", hex: 0x1d4f9c },
       { name: "Crimson Gale", hex: 0x8f1622 },
       { name: "Arca Pearl", hex: 0xf2f0ea },
       { name: "Storm Graphite", hex: 0x474c54 },
@@ -156,18 +158,21 @@ export const CAR_SPECS: CarSpec[] = [
       "assets/jp-v1/models/kaze-gt-lod2.glb"
     ],
     exhaustNodes: [
-      { name: "Exhaust_L", position: [-2.29, 0.21, -0.44] },
-      { name: "Exhaust_R", position: [-2.29, 0.21, 0.44] }
+      { name: "Exhaust_L", position: [-2.414, 0.245, -0.545] },
+      { name: "Exhaust_R", position: [-2.414, 0.245, 0.545] }
     ],
-    length: 4.68,
-    width: 1.84,
+    // Body package only. Mirrors, splitter, exhaust tips, wing
+    // endplates, and the antenna fin extend the overall bounds to
+    // about 4.7216 x 1.8575 x 1.380 m in the GLB extras.
+    length: 4.60,
+    width: 1.785,
     height: 1.36,
-    wheelbase: 2.68,
-    trackWidth: 1.52,
-    rideHeight: 0.105,
-    wheelRadius: 0.33,
-    frontAxle: 1.23,
-    rearAxle: 1.45,
+    wheelbase: 2.665,
+    trackWidth: 1.485,
+    rideHeight: 0.11,
+    wheelRadius: 0.3265,
+    frontAxle: 1.2225,
+    rearAxle: 1.4425,
     massKg: 1765,
     inertia: 2680,
     frontWeight: 0.54,

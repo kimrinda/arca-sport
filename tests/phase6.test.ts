@@ -223,12 +223,29 @@ function checkGlb(spec: CarSpec, lod: number): { bytes: number; triangles: numbe
   assert.ok(Math.abs(bounds.min[1]) < 0.002,
     `${spec.id} lod${lod} ground plane y=0, got ${bounds.min[1]}`);
   const size = bounds.max.map((value, axis) => value - bounds.min[axis]);
-  assert.ok(Math.abs(size[0] - spec.length) < 0.06,
-    `${spec.id} lod${lod} length ${size[0]} vs spec ${spec.length}`);
-  assert.ok(Math.abs(size[2] - spec.width) < 0.07,
-    `${spec.id} lod${lod} width ${size[2]} vs spec ${spec.width}`);
-  assert.ok(Math.abs(size[1] - spec.height) < 0.05,
-    `${spec.id} lod${lod} height ${size[1]} vs spec ${spec.height}`);
+  if (spec.id === "kaze-gt") {
+    // Spec dimensions are the Model 1 body package. Overall bounds
+    // include mirrors, splitter, exhaust tips, wing endplates, and
+    // the antenna fin, and are recorded separately in GLB extras.
+    assert.equal(gltf.extras.length, 4.60);
+    assert.equal(gltf.extras.width, 1.785);
+    assert.equal(gltf.extras.height, 1.36);
+    assert.equal(gltf.extras.wheelbase, 2.665);
+    assert.equal(gltf.extras.trackWidth, 1.485);
+    assert.ok(Math.abs(size[0] - 4.7216) < 0.01,
+      `kaze lod${lod} overall length ${size[0]}`);
+    assert.ok(Math.abs(size[2] - 1.8575) < 0.01,
+      `kaze lod${lod} overall width ${size[2]}`);
+    assert.ok(Math.abs(size[1] - 1.38) < 0.01,
+      `kaze lod${lod} overall height ${size[1]}`);
+  } else {
+    assert.ok(Math.abs(size[0] - spec.length) < 0.06,
+      `${spec.id} lod${lod} length ${size[0]} vs spec ${spec.length}`);
+    assert.ok(Math.abs(size[2] - spec.width) < 0.07,
+      `${spec.id} lod${lod} width ${size[2]} vs spec ${spec.width}`);
+    assert.ok(Math.abs(size[1] - spec.height) < 0.05,
+      `${spec.id} lod${lod} height ${size[1]} vs spec ${spec.height}`);
+  }
   assert.ok(bounds.max[0] > spec.wheelbase / 2, "nose ahead of the front axle");
   return { bytes, triangles: bounds.triangles };
 }

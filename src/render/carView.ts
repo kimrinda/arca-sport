@@ -155,15 +155,15 @@ const PROFILES: Record<string, Profile> = {
   // Japanese AWD twin turbo GT coupe: muscular, wide, tall beltline, big
   // haunches, deep splitter, pedestal GT wing, quad exhaust.
   "kaze-gt": {
-    belt: 0.88, noseTop: 0.685, hoodTop: 0.865, cowlTop: 0.905, deckTop: 0.94,
-    tailTop: 0.94, roofTop: 1.36, cabinFront: 0.165, cabinRear: -0.19,
-    roofFront: 0.07, roofRear: -0.14, cabinHalf: 0.79, haunch: 0.065,
+    belt: 0.95, noseTop: 0.67, hoodTop: 0.80, cowlTop: 0.87, deckTop: 0.99,
+    tailTop: 0.96, roofTop: 1.36, cabinFront: 0.12, cabinRear: -0.278,
+    roofFront: -0.004, roofRear: -0.152, cabinHalf: 0.72, haunch: 0.055,
     fenderPeak: 0.030, archLip: 0.024, archGap: 0.028, shoulderDrop: 0.18,
-    hoodCrown: 0.028, deckCrown: 0.018, grille: "honeycomb", grilleW: 0.40,
+    hoodCrown: 0.028, deckCrown: 0.018, grille: "slatsV", grilleW: 0.40,
     grilleH: 0.22, grilleY: 0.47, head: "twin", tail: "pods", wing: "gt",
-    exhaust: "quad", wheel: "twin5", rimColor: 0x3d444d, accent: 0xd7263d,
-    caliper: 0xc22430, roof: "paint", hoodVent: "twinLouver",
-    sideVent: "frontVent", splitter: 0.78, diffuserFins: 6, creaseY: 0.70,
+    exhaust: "dual", wheel: "twin5", rimColor: 0x2b3036, accent: 0x1d4f9c,
+    caliper: 0x1d4f9c, roof: "carbon", hoodVent: "twinLouver",
+    sideVent: "frontVent", splitter: 0.78, diffuserFins: 7, creaseY: 0.78,
     mirror: "sport", seatColor: 0x1c1e24, canards: 0, rearBench: true
   },
   // German RWD performance coupe: clean surfacing, long hood, short deck,
@@ -4886,6 +4886,13 @@ function splitCockpitRoof(model: THREE.Group, thresholdY = 1.17): THREE.Material
     const isRoof = (i: number): boolean => {
       centroidInModelSpace(position, index, i, toModel, centroid);
       const cx = centroid.x, cy = centroid.y, cz = centroid.z;
+      // Model 1 guide loft: the hull is one uncut shell, so its inner
+      // cabin skin surrounds the eye. Hide Body_Paint cabin-zone
+      // triangles in cockpit and hood views, leaving hood ahead of
+      // x 0.85, lower doors, dash, seats and wheel. Exterior clones
+      // restore the shell unchanged.
+      if (/^Body_Paint/.test(node.name) && cy > 0.55 &&
+          cx < 0.85 && cx > -1.45) return true;
       if (cy < thresholdY || cx > 0.50 || cx < -1.35) return false;
       // Spare only the rear view mirror housing and its stalk, the
       // measured box in the function note above. Anything wider
@@ -5103,7 +5110,7 @@ function buildAuthoredKaze(
         // cycle completes, so driving reflections stay dynamic.
         // Matte, interior and dark hardware materials keep the
         // scene environment at their low authored intensity.
-        if (/^(Paint|Glass|Rim|BrakeDisc|Carbon|LampLens|MirrorGlass|Caliper|ExhaustTip|HeadLens)$/
+        if (/^(Paint|Glass|Rim|BrakeDisc|Carbon|LampLens|MirrorGlass|Caliper|ExhaustTip|HeadLens|Chrome)$/
             .test(material.name)) {
           const heroEnv = envTexture(true);
           if (heroEnv) {
@@ -5323,6 +5330,13 @@ function buildAuthoredKaze(
               cloned.needsUpdate = true;
               material.map = cloned;
             }
+          }
+        } else if (material.name === "Chrome") {
+          material.metalness = 1.0;
+          material.roughness = 0.14;
+          if (material instanceof THREE.MeshPhysicalMaterial) {
+            material.clearcoat = 0.6;
+            material.clearcoatRoughness = 0.08;
           }
         } else if (material.name === "Rim") {
           // Graphite rim, not silver and not gold: mid graphite

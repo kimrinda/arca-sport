@@ -48,7 +48,7 @@ import { setTextureStartupRenderer } from "./render/textures.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 import { LoadingGate } from "./loadingState.js";
 
-const VERSION = "0.19.5";
+const VERSION = "0.20.0";
 const params = new URLSearchParams(window.location.search);
 const driveIntent = (window as unknown as {
   __arcaIntent?: { car: string; color: number; mode: string; sector: number; quality: string };
@@ -593,7 +593,7 @@ const authoredFinalTimer = window.setInterval(() => {
 let selectedSpec: CarSpec = getCarSpec(migrateCarId(driveIntent?.car ?? params.get("car") ?? localStorage.getItem("arca-sport-car")));
 const storedColor = localStorage.getItem(`arca-sport-color-${selectedSpec.id}`);
 let colorIndex = Math.max(0, Math.min(selectedSpec.colors.length - 1,
-  Number(driveIntent?.color ?? params.get("color") ?? storedColor ?? (selectedSpec.id === "kaze-gt" ? 2 : 0)) || 0));
+  Number(driveIntent?.color ?? params.get("color") ?? storedColor ?? (selectedSpec.id === "kaze-gt" ? 1 : 0)) || 0));
 let runMode: RunMode = (["time", "drift", "free", "practice"].includes(driveIntent?.mode ?? params.get("mode") ?? "")
   ? (driveIntent?.mode ?? params.get("mode")) as RunMode : "time");
 let practiceSector = Math.max(0, Math.min(2, Number(driveIntent?.sector ?? params.get("sector") ?? 0) || 0));
@@ -606,14 +606,25 @@ scene.add(effects.group);
 const tireFx = new TireEffectsSystem(scene, quality);
 const tireHeightAt = (x: number, z: number): number =>
   queryTrack(x, z, car.stationIndex).height;
+// Exhaust node positions are GLB space. The authored model is shifted
+// so the hub midpoint lands on the physics centre of gravity, so the
+// flame roots take the same x shift as the visual tips.
+function exhaustTips(): { x: number; y: number; z: number }[] {
+  const shift = (selectedSpec.frontAxle - selectedSpec.rearAxle) / 2;
+  return selectedSpec.exhaustNodes.map((node) => ({
+    x: node.position[0] + shift,
+    y: node.position[1],
+    z: node.position[2]
+  }));
+}
 let exhaustFx = new ExhaustFxSystem(carView.group, {
-  tips: selectedSpec.exhaustNodes.map((node) => ({ x: node.position[0], y: node.position[1], z: node.position[2] })),
+  tips: exhaustTips(),
   tune: selectedSpec.exhaustFlame
 });
 function rebuildExhaustFx(): void {
   exhaustFx.dispose();
   exhaustFx = new ExhaustFxSystem(carView.group, {
-    tips: selectedSpec.exhaustNodes.map((node) => ({ x: node.position[0], y: node.position[1], z: node.position[2] })),
+    tips: exhaustTips(),
     tune: selectedSpec.exhaustFlame
   });
   }
@@ -831,7 +842,7 @@ function selectCar(id: CarId): void {
   selectedSpec = getCarSpec(id);
   localStorage.setItem("arca-sport-car", id);
   colorIndex = Math.max(0, Math.min(selectedSpec.colors.length - 1,
-    Number(localStorage.getItem(`arca-sport-color-${id}`) ?? 0) || 0));
+    Number(localStorage.getItem(`arca-sport-color-${id}`) ?? (id === "kaze-gt" ? 1 : 0)) || 0));
   carView.setCar(selectedSpec, selectedSpec.colors[colorIndex].hex);
   rebuildExhaustFx();
   ghostView.setCar(selectedSpec, 0x9fd8e8);
@@ -1392,7 +1403,7 @@ function updateCamera(dt: number): void {
     // over the cushion front edge, only 0.39 m behind the rear view
     // mirror and 0.37 m left of it, so the mirror hung 43 degrees
     // right at the frame edge subtending about 24 degrees, and the
-    // left side mirror sat 40 degrees left. From x -0.38 y 1.12 the
+    // left side mirror sat 40 degrees left. From x -0.44 y 1.16 the
     // mirror is 0.63 m ahead at 30 degrees right and about 19
     // degrees wide, the side mirror 32 degrees left, the rim about
     // 29 degrees across with its top 5 degrees under center, and the
@@ -1402,14 +1413,14 @@ function updateCamera(dt: number): void {
     // a rearward eye would otherwise reveal is hidden by the cockpit
     // roof material split in carView.
     const cockpitEye: Record<string, [number, number]> = {
-      "kaze-gt": [-0.62, 1.14], "mistral-w16": [-0.50, 1.13],
+      "kaze-gt": [-0.44, 1.16], "mistral-w16": [-0.50, 1.13],
       "sakura-rz": [-0.64, 1.05], "toro-v12": [-0.06, 1.01]
     };
     const eye = cockpitEye[selectedSpec.id] ?? [-0.45, 1.10];
     const localX = cameraMode === 2 ? selectedSpec.frontAxle - 0.55
       : cameraMode === 3 ? eye[0] : selectedSpec.length / 2 + 0.18;
     const localY = cameraMode === 2 ? 1.06 : cameraMode === 3 ? eye[1] : 0.46;
-    const localZ = cameraMode === 3 ? -0.36 : 0;
+    const localZ = cameraMode === 3 ? -0.37 : 0;
     desiredCamera.set(
       renderCar.x + fx * localX + rx * localZ,
       renderCar.y + localY,
@@ -1725,6 +1736,11 @@ if (params.get("autostart") === "1" || (stagingView && stagingView !== "garage" 
   if (!params.get("view")) snapCameraBehindCar();
 }
 if (params.get("panel") === "0") menu.classList.add("hidden");
+if (params.get("hud") === "0") {
+  hud.classList.add("hidden");
+  touchControls.classList.add("hidden");
+  $("version").classList.add("hidden");
+}
 updateHud(true);
 drawMinimap(null);
 

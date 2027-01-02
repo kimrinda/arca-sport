@@ -35,7 +35,7 @@ const staging = params.get("view") || params.get("autostart") === "1" || params.
 let selected = getCarSpec(migrateCarId(params.get("car") ?? localStorage.getItem("arca-sport-car")));
 let colorIndex = Math.max(0, Math.min(selected.colors.length - 1,
   Number(params.get("color") ?? localStorage.getItem(`arca-sport-color-${selected.id}`) ??
-    (selected.id === "kaze-gt" ? 2 : 0)) || 0));
+    (selected.id === "kaze-gt" ? 1 : 0)) || 0));
 let runMode = ["time", "drift", "free", "practice"].includes(params.get("mode") ?? "")
   ? (params.get("mode") as string) : "time";
 let practiceSector = Math.max(0, Math.min(2, Number(params.get("sector") ?? 0) || 0));
@@ -64,7 +64,7 @@ function refreshShellGarage(): void {
       selected = getCarSpec(button.dataset.car as CarId);
       localStorage.setItem("arca-sport-car", selected.id);
       colorIndex = Math.max(0, Math.min(selected.colors.length - 1,
-        Number(localStorage.getItem(`arca-sport-color-${selected.id}`) ?? 0) || 0));
+        Number(localStorage.getItem(`arca-sport-color-${selected.id}`) ?? (selected.id === "kaze-gt" ? 1 : 0)) || 0));
       refreshShellGarage();
     });
   }
@@ -141,7 +141,7 @@ if (!staging) {
       (index + step + AVAILABLE_CAR_SPECS.length) % AVAILABLE_CAR_SPECS.length];
     localStorage.setItem("arca-sport-car", selected.id);
     colorIndex = Math.max(0, Math.min(selected.colors.length - 1,
-      Number(localStorage.getItem(`arca-sport-color-${selected.id}`) ?? 0) || 0));
+      Number(localStorage.getItem(`arca-sport-color-${selected.id}`) ?? (selected.id === "kaze-gt" ? 1 : 0)) || 0));
     refreshShellGarage();
   };
   $("car-prev").addEventListener("click", () => cycle(-1));
