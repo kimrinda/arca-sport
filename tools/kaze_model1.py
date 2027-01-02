@@ -267,31 +267,33 @@ def add_sphere(p, mat, center, radii, rot=(0, 0, 0), nu=20, nv=28):
 # ---------------------------------------------------------------- guide hull
 # Station params: x, y_top, w_top, w_inset, y_inset, w_shoulder, y_shoulder,
 #                 w_upper, w_max, w_low, w_bottom
-# Centerline registers follow the class package: nose 0.67, hood rising to
-# cowl 0.865 at x 0.55, windshield to roof 1.345 at x -0.02, flat roof to
-# -0.78, rear glass down to deck 0.995 at -1.55, short deck to tail.
+# Centerline registers follow the blueprint side proportions: the cowl
+# sits at x 0.74 so the hood is 1.50 m long, not the 1.69 m drooping nose
+# of 0.20.0. Nose top 0.72, hood 0.855 over the front axle, cowl 0.915,
+# windshield to roof 1.345 at x 0.10, flat roof to -0.62, rear glass down
+# to deck 0.998 at -1.44, then the deck to the tail.
 STATIONS = [
-    ( 2.24, 0.670, 0.50, 0.62, 0.58, 0.67, 0.52, 0.69, 0.700, 0.69, 0.64),
-    ( 2.16, 0.700, 0.56, 0.74, 0.64, 0.80, 0.60, 0.83, 0.845, 0.83, 0.78),
-    ( 2.02, 0.730, 0.60, 0.79, 0.68, 0.855, 0.66, 0.87, 0.875, 0.86, 0.81),
-    ( 1.85, 0.748, 0.62, 0.81, 0.705, 0.875, 0.695, 0.885, 0.888, 0.87, 0.82),
-    ( 1.60, 0.775, 0.63, 0.82, 0.73, 0.888, 0.74, 0.892, 0.8925, 0.875, 0.83),
-    ( 1.3325, 0.798, 0.64, 0.83, 0.755, 0.8925, 0.775, 0.8925, 0.8925, 0.88, 0.84),
-    ( 1.10, 0.818, 0.64, 0.82, 0.78, 0.88, 0.80, 0.875, 0.870, 0.855, 0.82),
-    ( 0.85, 0.842, 0.63, 0.80, 0.815, 0.865, 0.84, 0.86, 0.855, 0.84, 0.81),
-    ( 0.55, 0.868, 0.62, 0.78, 0.855, 0.855, 0.875, 0.85, 0.845, 0.835, 0.805),
-    ( 0.35, 1.025, 0.615, 0.76, 0.905, 0.85, 0.905, 0.845, 0.842, 0.835, 0.805),
-    ( 0.15, 1.205, 0.605, 0.73, 0.97, 0.85, 0.93, 0.845, 0.845, 0.838, 0.808),
-    (-0.02, 1.345, 0.60, 0.705, 1.025, 0.852, 0.945, 0.848, 0.848, 0.84, 0.81),
-    (-0.35, 1.360, 0.60, 0.70, 1.035, 0.855, 0.95, 0.85, 0.850, 0.842, 0.812),
-    (-0.70, 1.360, 0.595, 0.695, 1.035, 0.86, 0.955, 0.855, 0.858, 0.85, 0.82),
-    (-0.95, 1.265, 0.605, 0.715, 1.005, 0.87, 0.965, 0.865, 0.870, 0.858, 0.83),
-    (-1.20, 1.160, 0.63, 0.75, 0.985, 0.885, 0.975, 0.885, 0.888, 0.875, 0.845),
-    (-1.3325, 1.105, 0.65, 0.78, 0.975, 0.8925, 0.982, 0.8925, 0.8925, 0.885, 0.85),
-    (-1.55, 0.998, 0.68, 0.80, 0.962, 0.89, 0.962, 0.888, 0.890, 0.882, 0.85),
-    (-1.80, 0.986, 0.70, 0.82, 0.94, 0.885, 0.93, 0.885, 0.888, 0.88, 0.85),
-    (-2.05, 0.979, 0.71, 0.83, 0.928, 0.878, 0.918, 0.88, 0.882, 0.875, 0.845),
-    (-2.20, 0.973, 0.70, 0.82, 0.918, 0.87, 0.908, 0.872, 0.875, 0.868, 0.84),
+    ( 2.24, 0.720, 0.50, 0.62, 0.625, 0.67, 0.56, 0.69, 0.700, 0.69, 0.64),
+    ( 2.16, 0.745, 0.56, 0.74, 0.685, 0.80, 0.64, 0.83, 0.845, 0.83, 0.78),
+    ( 2.02, 0.775, 0.60, 0.79, 0.72, 0.855, 0.70, 0.87, 0.875, 0.86, 0.81),
+    ( 1.85, 0.800, 0.62, 0.81, 0.75, 0.875, 0.74, 0.885, 0.888, 0.87, 0.82),
+    ( 1.60, 0.825, 0.63, 0.82, 0.775, 0.888, 0.785, 0.892, 0.8925, 0.875, 0.83),
+    ( 1.3325, 0.855, 0.64, 0.83, 0.81, 0.8925, 0.83, 0.8925, 0.8925, 0.88, 0.84),
+    ( 1.10, 0.878, 0.64, 0.82, 0.845, 0.88, 0.865, 0.875, 0.870, 0.855, 0.82),
+    ( 0.88, 0.898, 0.63, 0.80, 0.875, 0.865, 0.895, 0.86, 0.855, 0.84, 0.81),
+    ( 0.74, 0.915, 0.62, 0.78, 0.90, 0.855, 0.92, 0.85, 0.845, 0.835, 0.805),
+    ( 0.52, 1.060, 0.615, 0.76, 0.94, 0.85, 0.925, 0.845, 0.842, 0.835, 0.805),
+    ( 0.32, 1.225, 0.605, 0.73, 0.99, 0.85, 0.94, 0.845, 0.845, 0.838, 0.808),
+    ( 0.10, 1.345, 0.60, 0.705, 1.03, 0.852, 0.95, 0.848, 0.848, 0.84, 0.81),
+    (-0.25, 1.360, 0.60, 0.70, 1.04, 0.855, 0.955, 0.85, 0.850, 0.842, 0.812),
+    (-0.62, 1.360, 0.595, 0.695, 1.04, 0.86, 0.96, 0.855, 0.858, 0.85, 0.82),
+    (-0.88, 1.272, 0.605, 0.715, 1.01, 0.87, 0.97, 0.865, 0.870, 0.858, 0.83),
+    (-1.14, 1.168, 0.63, 0.75, 0.99, 0.885, 0.98, 0.885, 0.888, 0.875, 0.845),
+    (-1.3325, 1.108, 0.65, 0.78, 0.98, 0.8925, 0.985, 0.8925, 0.8925, 0.885, 0.85),
+    (-1.44, 0.998, 0.68, 0.80, 0.962, 0.89, 0.962, 0.888, 0.890, 0.882, 0.85),
+    (-1.68, 0.986, 0.70, 0.82, 0.94, 0.885, 0.93, 0.885, 0.888, 0.88, 0.85),
+    (-1.96, 0.979, 0.71, 0.83, 0.928, 0.878, 0.918, 0.88, 0.882, 0.875, 0.845),
+    (-2.14, 0.973, 0.70, 0.82, 0.918, 0.87, 0.908, 0.872, 0.875, 0.868, 0.84),
     (-2.36, 0.925, 0.64, 0.76, 0.895, 0.82, 0.875, 0.83, 0.815, 0.81, 0.785),
 ]
 STATIONS.sort(key=lambda s: s[0])  # ascending x, tail to nose
@@ -485,40 +487,40 @@ def edge_points(x0, x1, t, n=40, offset=0.007):
 
 def build_panels():
     # hood, roof (carbon), decklid: separate top panels with shutlines
-    hull_patch("HoodPanel", "Paint_BlueMetallic", 2.04, 0.54, -2.82, 2.82, 72, 36, 0.004)
-    hull_patch("RoofPanel", "Carbon", -0.04, -0.77, -2.72, 2.72, 40, 32, 0.005)
-    hull_patch("DecklidPanel", "Paint_BlueMetallic", -1.57, -2.30, -2.78, 2.78, 44, 32, 0.004)
+    hull_patch("HoodPanel", "Paint_BlueMetallic", 2.04, 0.73, -2.82, 2.82, 72, 36, 0.004)
+    hull_patch("RoofPanel", "Carbon", 0.08, -0.69, -2.72, 2.72, 40, 32, 0.005)
+    hull_patch("DecklidPanel", "Paint_BlueMetallic", -1.46, -2.30, -2.78, 2.78, 44, 32, 0.004)
     for s in (1, -1):
-        shutline(f"HoodShutline_{'R' if s>0 else 'L'}", edge_points(2.03, 0.55, s * 2.86, 56))
-        shutline(f"DecklidShutline_{'R' if s>0 else 'L'}", edge_points(-1.58, -2.29, s * 2.82, 40))
+        shutline(f"HoodShutline_{'R' if s>0 else 'L'}", edge_points(2.03, 0.74, s * 2.86, 56))
+        shutline(f"DecklidShutline_{'R' if s>0 else 'L'}", edge_points(-1.47, -2.29, s * 2.82, 40))
         # hood vents, dark inset louvres
         hull_patch(f"HoodVent_{'R' if s>0 else 'L'}", "DarkTrim",
-                   1.84, 1.60, s * 1.25, s * 1.95, 20, 10, 0.007)
+                   1.82, 1.56, s * 1.25, s * 1.95, 20, 10, 0.007)
         for k in range(4):
-            xv = 1.80 - k * 0.055
+            xv = 1.78 - k * 0.055
             shutline(f"HoodVentSlat_{'R' if s>0 else 'L'}{k}",
                      [hull_point(xv, s * (1.32 + 0.56 * i / 8)) for i in range(9)],
                      0.007, "Paint_ShadowBlue")
     for s in (1, -1):
         shutline(f"RoofRail_{'R' if s>0 else 'L'}",
-                 edge_points(-0.045, -0.765, s * 2.82, 32, 0.006), 0.013,
+                 edge_points(0.075, -0.685, s * 2.82, 32, 0.006), 0.013,
                  "Paint_BlueMetallic")
     shutline("HoodShutlineFront",
              [hull_point(2.045, t) for t in np.linspace(-2.86, 2.86, 36)], 0.006)
     shutline("HoodShutlineRear",
-             [hull_point(0.545, t) for t in np.linspace(-2.86, 2.86, 36)], 0.006)
+             [hull_point(0.735, t) for t in np.linspace(-2.86, 2.86, 36)], 0.006)
     # glasshouse: windshield, rear glass, side glass with slanted edges
-    hull_patch("Windshield", "Glass_Tinted", 0.50, -0.045, -2.78, 2.78, 36, 36, 0.006)
-    hull_patch("RearGlass", "Glass_Tinted", -0.81, -1.50, -2.55, 2.55, 36, 32, 0.006)
+    hull_patch("Windshield", "Glass_Tinted", 0.69, 0.075, -2.78, 2.78, 36, 36, 0.006)
+    hull_patch("RearGlass", "Glass_Tinted", -0.73, -1.39, -2.55, 2.55, 36, 32, 0.006)
     for s in (1, -1):
         tag = 'R' if s > 0 else 'L'
         # side glass: t 3.2 (roof edge) to 4.72 (beltline); front edge raked
         def xf(t, s=s):
             f = (abs(t) - 3.2) / 1.52
-            return 0.03 + 0.33 * min(max(f, 0), 1)
+            return 0.15 + 0.42 * min(max(f, 0), 1)
         def xr(t, s=s):
             f = (abs(t) - 3.2) / 1.52
-            return -0.80 - 0.20 * min(max(f, 0), 1)
+            return -0.72 - 0.20 * min(max(f, 0), 1)
         hull_patch(f"SideGlass_{tag}", "Glass_Tinted", 0, 0, s * 3.2, s * 4.72,
                    56, 18, 0.006, x_front=xf, x_rear=xr)
         # A-pillar paint strip + C-sail paint strip over the glass edges
@@ -532,53 +534,53 @@ def build_panels():
                  0.030, "Paint_BlueMetallic")
         # B-pillar dark strip
         shutline(f"BPillar_{tag}",
-                 [hull_point(-0.44, s * (3.25 + 1.42 * i / 16)) for i in range(17)],
+                 [hull_point(-0.36, s * (3.25 + 1.42 * i / 16)) for i in range(17)],
                  0.016, "DarkTrim")
         # chrome beltline strip under side glass
-        shutline(f"BeltlineChrome_{tag}", edge_points(0.38, -1.02, s * 4.86, 48, 0.006),
+        shutline(f"BeltlineChrome_{tag}", edge_points(0.56, -0.94, s * 4.86, 48, 0.006),
                  0.008, "Chrome")
     # doors: separate flank panels, handles, shutlines, crease highlight
     for s in (1, -1):
         tag = 'R' if s > 0 else 'L'
-        hull_patch(f"DoorPanel_{tag}", "Paint_BlueMetallic", 0.44, -0.84,
+        hull_patch(f"DoorPanel_{tag}", "Paint_BlueMetallic", 0.62, -0.76,
                    s * 5.02, s * 8.62, 64, 30, 0.0045)
         shutline(f"DoorShutFront_{tag}",
-                 [hull_point(0.445, s * (5.05 + 3.5 * i / 24)) for i in range(25)], 0.006)
+                 [hull_point(0.625, s * (5.05 + 3.5 * i / 24)) for i in range(25)], 0.006)
         shutline(f"DoorShutRear_{tag}",
-                 [hull_point(-0.845, s * (5.05 + 3.5 * i / 24)) for i in range(25)], 0.006)
-        shutline(f"DoorShutBottom_{tag}", edge_points(0.44, -0.84, s * 8.66, 48), 0.006)
+                 [hull_point(-0.765, s * (5.05 + 3.5 * i / 24)) for i in range(25)], 0.006)
+        shutline(f"DoorShutBottom_{tag}", edge_points(0.62, -0.76, s * 8.66, 48), 0.006)
         # sculpted crease: shadow-blue ribbon sweeping up to the haunch
         pts = []
         for i in range(49):
-            x = 0.95 - 1.82 * i / 48
+            x = 1.05 - 1.92 * i / 48
             t = s * (6.55 - 0.55 * (i / 48) ** 2)
             q = hull_point(x, t)
             pts.append((q[0], q[1], q[2] + s * 0.004))
         shutline(f"FlankCrease_{tag}", pts, 0.013, "Paint_ShadowBlue")
-        hull_patch(f"SideIntake_{tag}", "Paint_ShadowBlue", -0.93, -1.12,
+        hull_patch(f"SideIntake_{tag}", "Paint_ShadowBlue", -0.85, -1.04,
                    s * 6.15, s * 7.35, 20, 14, 0.006)
         shutline(f"SideIntakeLip_{tag}",
-                 [hull_point(-0.93 - 0.19 * i / 20, s * 6.13) for i in range(21)],
+                 [hull_point(-0.85 - 0.19 * i / 20, s * 6.13) for i in range(21)],
                  0.009, "Paint_BlueMetallic")
         # door handle + fender vent behind front wheel + fuel flap (right)
-        q = hull_point(-0.62, s * 5.45)
+        q = hull_point(-0.54, s * 5.45)
         p = part(f"DoorHandle_{tag}")
         add_rounded_box(p, "Chrome", (q[0], q[1], q[2] + s * 0.012),
                         (0.17, 0.028, 0.024), power=0.5, nu=10, nv=14)
-        q = hull_point(0.82, s * 6.1)
+        q = hull_point(0.86, s * 6.1)
         p = part(f"FenderVent_{tag}")
         add_rounded_box(p, "Carbon", (q[0], q[1], q[2] + s * 0.006),
                         (0.20, 0.075, 0.03), rot=(0, 0, -0.10), power=0.55, nu=12, nv=16)
     # wipers parked at windshield base
     for s, z0 in ((1, 0.28), (-1, -0.28)):
         p = part(f"Wiper_{'R' if s>0 else 'L'}")
-        pts = [(0.535, 0.878, z0 - s * 0.24), (0.515, 0.892, z0),
-               (0.495, 0.905, z0 + s * 0.22)]
+        pts = [(0.725, 0.925, z0 - s * 0.24), (0.705, 0.94, z0),
+               (0.685, 0.955, z0 + s * 0.22)]
         add_tube(p, "DarkTrim", pts, 0.008, seg=8)
     # shark-fin antenna on roof rear
     p = part("AntennaFin")
-    add_prism(p, "Carbon", [(-0.66, 1.352), (-0.80, 1.352), (-0.78, 1.380),
-                            (-0.70, 1.374)], 'z', -0.016, 0.016)
+    add_prism(p, "Carbon", [(-0.58, 1.352), (-0.72, 1.352), (-0.70, 1.380),
+                            (-0.62, 1.374)], 'z', -0.016, 0.016)
 
 # ---------------------------------------------------------------- fascias
 def fascia_patch(name, mat, z_half, y0, y1, x_base, curve, nz=36, ny=14):
@@ -634,20 +636,20 @@ def face_skin(name, mat, x_base, width_profile, curve=0.012, nz=40, ny=22):
 def build_front():
     face_skin("NoseFace", "Paint_BlueMetallic", 2.2435,
               [(0.125, 0.60), (0.20, 0.655), (0.32, 0.685), (0.52, 0.67),
-               (0.62, 0.635), (0.685, 0.52)])
+               (0.66, 0.635), (0.725, 0.52)])
     # main grille: dark mesh panel, chrome surround, vertical slats
-    fascia_patch("GrillePanel", "GrilleMesh", 0.40, 0.515, 0.665, 2.262, 0.010)
+    fascia_patch("GrillePanel", "GrilleMesh", 0.40, 0.555, 0.705, 2.262, 0.010)
     p = part("GrilleSurround")
-    pts = rounded_rect_path(2.266, 0.59, 0.0, 0.84, 0.175, 0.07)
+    pts = rounded_rect_path(2.266, 0.63, 0.0, 0.84, 0.175, 0.07)
     pts = [(x - 0.010 * (z / 0.42) ** 2, y, z) for x, y, z in pts]
     add_tube(p, "Chrome", pts, 0.013, seg=10)
     p = part("GrilleSlats")
     for k in range(15):
         z = -0.35 + 0.05 * k
         x = 2.264 - 0.010 * (z / 0.42) ** 2
-        add_box(p, "DarkTrim", (x, 0.59, z), (0.012, 0.135, 0.016),
+        add_box(p, "DarkTrim", (x, 0.63, z), (0.012, 0.135, 0.016),
                 rot=(0, -0.35 * z / 0.42, 0))
-    add_box(p, "Chrome", (2.268, 0.59, 0.0), (0.014, 0.02, 0.72))
+    add_box(p, "Chrome", (2.268, 0.63, 0.0), (0.014, 0.02, 0.72))
     # lower intake + slats + fog lamps
     fascia_patch("LowerIntake", "GrilleMesh", 0.56, 0.215, 0.425, 2.262, 0.010)
     p = part("IntakeSlats")
@@ -660,7 +662,7 @@ def build_front():
         tag = 'R' if s > 0 else 'L'
         # headlamp cluster: housing, twin round projectors, LED ring, indicator
         p = part(f"Headlamp_{tag}")
-        cx, cy, cz = 2.185, 0.665, s * 0.565
+        cx, cy, cz = 2.185, 0.715, s * 0.565
         add_sphere(p, "DarkTrim", (cx - 0.045, cy, cz), (0.08, 0.08, 0.152),
                    rot=(0, s * -0.18, 0), nu=18, nv=30)
         for dz, r in ((-s * 0.075, 0.052), (s * 0.065, 0.062)):
@@ -779,16 +781,16 @@ def build_wing_mirrors_skirts():
         tag = 'R' if s > 0 else 'L'
         # mirror: stalk from A-pillar base, painted housing, glass face
         p = part(f"Mirror_{tag}")
-        base = hull_point(0.34, s * 4.9)
+        base = hull_point(0.52, s * 4.9)
         add_tube(p, "DarkTrim", [(base[0], base[1], base[2]),
-                                 (0.33, 1.005, s * 0.868)], 0.016, seg=10)
-        add_rounded_box(p, "Paint_BlueMetallic", (0.315, 1.03, s * 0.888),
+                                 (0.51, 1.005, s * 0.868)], 0.016, seg=10)
+        add_rounded_box(p, "Paint_BlueMetallic", (0.495, 1.03, s * 0.888),
                         (0.17, 0.095, 0.075), rot=(0, s * -0.10, 0),
                         power=0.55, nu=16, nv=20)
-        add_rounded_box(p, "Glass_Tinted", (0.245, 1.03, s * 0.888),
+        add_rounded_box(p, "Glass_Tinted", (0.425, 1.03, s * 0.888),
                         (0.03, 0.075, 0.058), rot=(0, s * -0.10, 0),
                         power=0.5, nu=12, nv=16)
-        add_box(p, "Indicator", (0.375, 1.005, s * 0.898), (0.10, 0.016, 0.03))
+        add_box(p, "Indicator", (0.555, 1.005, s * 0.898), (0.10, 0.016, 0.03))
         # side skirt between arches + arch lip flares (paint) + inner lip
         p = part(f"SideSkirt_{tag}")
         add_prism(p, "Carbon",
@@ -909,60 +911,60 @@ def build_underbody():
 
 def build_interior():
     p = part("InteriorTub")
-    add_box(p, "Interior", (-0.25, 0.42, 0.0), (2.5, 0.16, 1.42))
-    add_rounded_box(p, "Interior", (0.34, 0.815, 0.0), (0.40, 0.15, 1.30),
+    add_box(p, "Interior", (-0.09, 0.42, 0.0), (2.5, 0.16, 1.42))
+    add_rounded_box(p, "Interior", (0.50, 0.815, 0.0), (0.40, 0.15, 1.30),
                     power=0.7, nu=16, nv=24)  # dashboard
-    add_box(p, "DarkTrim", (0.24, 0.875, 0.0), (0.04, 0.09, 0.32))  # screen
-    add_rounded_box(p, "Interior", (-0.05, 0.62, 0.0), (0.95, 0.20, 0.30),
+    add_box(p, "DarkTrim", (0.40, 0.875, 0.0), (0.04, 0.09, 0.32))  # screen
+    add_rounded_box(p, "Interior", (0.11, 0.62, 0.0), (0.95, 0.20, 0.30),
                     power=0.65, nu=14, nv=20)  # console
-    add_cyl(p, "Chrome", (-0.28, 0.76, 0.0), (0.3, 1, 0), 0.016, 0.13, seg=14)
-    add_sphere(p, "DarkTrim", (-0.30, 0.84, 0.0), (0.035, 0.035, 0.035),
+    add_cyl(p, "Chrome", (-0.12, 0.76, 0.0), (0.3, 1, 0), 0.016, 0.13, seg=14)
+    add_sphere(p, "DarkTrim", (-0.14, 0.84, 0.0), (0.035, 0.035, 0.035),
                nu=12, nv=18)
     # steering wheel, left seat
     p = part("SteeringWheel")
-    add_torus(p, "Interior", (0.22, 0.93, -0.37), (0.82, 0.45, 0), 0.175,
+    add_torus(p, "Interior", (0.38, 0.93, -0.37), (0.82, 0.45, 0), 0.175,
               0.021, seg=44, seg2=12)
-    add_cyl(p, "Interior", (0.30, 0.90, -0.37), (0.82, 0.45, 0), 0.028, 0.24,
+    add_cyl(p, "Interior", (0.46, 0.90, -0.37), (0.82, 0.45, 0), 0.028, 0.24,
             seg=16)
     for a in (0.4, 2.5, 4.4):
         add_box(p, "DarkTrim",
-                (0.22 + 0.02, 0.93 + 0.085 * math.sin(a), -0.37 + 0.085 * math.cos(a)),
+                (0.38 + 0.02, 0.93 + 0.085 * math.sin(a), -0.37 + 0.085 * math.cos(a)),
                 (0.03, 0.17, 0.045), rot=(a, 0, 0))
-    add_cyl(p, "CaliperBlue", (0.205, 0.935, -0.37), (0.82, 0.45, 0), 0.045,
+    add_cyl(p, "CaliperBlue", (0.365, 0.935, -0.37), (0.82, 0.45, 0), 0.045,
             0.04, seg=24)
     # seats: cushion, backrest, bolsters, headrest, stitch strips
     for s in (1, -1):
         tag = 'R' if s > 0 else 'L'
         p = part(f"Seat_{tag}")
         z = s * 0.37
-        add_rounded_box(p, "SeatLeather", (-0.18, 0.56, z), (0.55, 0.16, 0.52),
+        add_rounded_box(p, "SeatLeather", (-0.02, 0.56, z), (0.55, 0.16, 0.52),
                         power=0.62, nu=18, nv=24)
-        add_rounded_box(p, "SeatLeather", (-0.48, 0.92, z), (0.17, 0.72, 0.52),
+        add_rounded_box(p, "SeatLeather", (-0.32, 0.92, z), (0.17, 0.72, 0.52),
                         rot=(0, 0, -0.30), power=0.62, nu=20, nv=24)
-        add_rounded_box(p, "SeatLeather", (-0.60, 1.24, z), (0.13, 0.17, 0.30),
+        add_rounded_box(p, "SeatLeather", (-0.44, 1.24, z), (0.13, 0.17, 0.30),
                         rot=(0, 0, -0.30), power=0.6, nu=14, nv=20)
         for dz in (-0.24, 0.24):
-            add_rounded_box(p, "SeatLeather", (-0.46, 0.90, z + dz),
+            add_rounded_box(p, "SeatLeather", (-0.30, 0.90, z + dz),
                             (0.20, 0.62, 0.11), rot=(0, 0, -0.30), power=0.6,
                             nu=14, nv=18)
-            add_rounded_box(p, "SeatLeather", (-0.16, 0.60, z + dz),
+            add_rounded_box(p, "SeatLeather", (0.00, 0.60, z + dz),
                             (0.48, 0.15, 0.11), power=0.6, nu=12, nv=18)
         for dz in (-0.13, 0.13):
-            add_box(p, "SeatStitch", (-0.40, 0.94, z + dz), (0.03, 0.58, 0.014),
+            add_box(p, "SeatStitch", (-0.24, 0.94, z + dz), (0.03, 0.58, 0.014),
                     rot=(0, 0, -0.30))
     p = part("RearBench")
-    add_rounded_box(p, "SeatLeather", (-1.02, 0.58, 0.0), (0.48, 0.16, 1.24),
+    add_rounded_box(p, "SeatLeather", (-0.94, 0.58, 0.0), (0.48, 0.16, 1.24),
                     power=0.65, nu=16, nv=26)
-    add_rounded_box(p, "SeatLeather", (-1.26, 0.82, 0.0), (0.16, 0.50, 1.24),
+    add_rounded_box(p, "SeatLeather", (-1.18, 0.82, 0.0), (0.16, 0.50, 1.24),
                     rot=(0, 0, -0.32), power=0.65, nu=16, nv=26)
     for s in (1, -1):
-        add_rounded_box(p, "SeatLeather", (-1.36, 1.00, s * 0.36),
+        add_rounded_box(p, "SeatLeather", (-1.28, 1.00, s * 0.36),
                         (0.12, 0.14, 0.30), rot=(0, 0, -0.32), power=0.6,
                         nu=12, nv=18)
     # rear-view mirror + sun visors hint
     p = part("CabinMirror")
-    add_box(p, "DarkTrim", (0.02, 1.24, 0.0), (0.03, 0.09, 0.30))
-    add_tube(p, "DarkTrim", [(0.02, 1.29, 0.0), (-0.02, 1.345, 0.0)], 0.011, seg=8)
+    add_box(p, "DarkTrim", (0.14, 1.24, 0.0), (0.03, 0.09, 0.30))
+    add_tube(p, "DarkTrim", [(0.14, 1.29, 0.0), (0.10, 1.345, 0.0)], 0.011, seg=8)
 
 # ---------------------------------------------------------------- GLB writer
 def plate_png():
@@ -1121,13 +1123,15 @@ def main():
         "nodes": nnodes, "primitives_draw_estimate": nprims,
         "materials": list(MATS.keys()),
         "registers_m": {
-            "cowl_x_y": [0.55, 0.868], "roof_front_x_y": [-0.02, 1.345],
-            "roof_rear_x": -0.70, "deck_x_y": [-1.55, 0.998],
+            "cowl_x_y": [0.74, 0.915], "roof_front_x_y": [0.10, 1.345],
+            "roof_rear_x": -0.62, "deck_x_y": [-1.44, 0.998],
+            "hood_length_m": 1.50, "front_overhang_m": 0.9075,
+            "rear_overhang_m": 1.0275,
             "arch_radius": ARCH_R, "tyre_radius": TYRE_R,
             "wing_span": 1.584, "wing_top_y": 1.21,
             "tail_lamp_y": 0.805, "plate_centre_y": 0.545,
-            "exhaust_y": 0.245, "grille_centre_y": 0.59,
-            "headlamp_centre_y": 0.665, "mirror_outer_z": 0.926,
+            "exhaust_y": 0.245, "grille_centre_y": 0.63,
+            "headlamp_centre_y": 0.715, "mirror_outer_z": 0.926,
         },
         "method": ("uncut continuous guide hull loft, clamped Catmull-Rom "
                    "stations and profile, arch cut on concentric circle, "

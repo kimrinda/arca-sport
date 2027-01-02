@@ -4889,20 +4889,20 @@ function splitCockpitRoof(model: THREE.Group, thresholdY = 1.17): THREE.Material
       // Model 1 guide loft: the hull is one uncut shell, so its inner
       // cabin skin surrounds the eye. Hide Body_Paint cabin-zone
       // triangles in cockpit and hood views, leaving hood ahead of
-      // x 0.85, lower doors, dash, seats and wheel. Exterior clones
+      // x 1.02, lower doors, dash, seats and wheel. Exterior clones
       // restore the shell unchanged.
       if (/^Body_Paint/.test(node.name) && cy > 0.55 &&
-          cx < 0.85 && cx > -1.45) return true;
-      if (cy < thresholdY || cx > 0.50 || cx < -1.35) return false;
+          cx < 1.02 && cx > -1.45) return true;
+      if (cy < thresholdY || cx > 0.62 || cx < -1.35) return false;
       // Spare only the rear view mirror housing and its stalk, the
       // measured box in the function note above. Anything wider
       // keeps headliner and console shapes floating in frame.
-      if (cx > 0.14 && cx < 0.34 && Math.abs(cz) < 0.135 && cy < 1.33) {
+      if (cx > 0.26 && cx < 0.46 && Math.abs(cz) < 0.135 && cy < 1.33) {
         return false;
       }
       // Spare the A pillar interior trim so the pillar reaches the
       // header line instead of ending in a cut at the threshold.
-      if (cx > 0.10 && Math.abs(cz) > 0.50 && cy < 1.29) return false;
+      if (cx > 0.22 && Math.abs(cz) > 0.50 && cy < 1.29) return false;
       return true;
     };
     let roofCount = 0;

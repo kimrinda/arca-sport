@@ -37,8 +37,8 @@ WHEELBASE = 2.665
 TRACK = 1.485
 WHEEL_RADIUS = 0.3265
 EXHAUST_TIP = (-2.414, 0.245, 0.545)
-STEERING_CENTRE = (0.22, 0.93, -0.37)
-DRIVER_HEAD_PIVOT = (-0.52, 1.12, -0.37)
+STEERING_CENTRE = (0.38, 0.93, -0.37)
+DRIVER_HEAD_PIVOT = (-0.36, 1.12, -0.37)
 LOD_TARGETS = (None, 72_000, 22_500)
 LOD_ERRORS = (0.0, 0.006, 0.018)
 
@@ -348,7 +348,7 @@ def build_lod(store, lod_index):
     car = next(item for item in gen.CARS if item["id"] == "kaze-gt")
     lod = gen.lod_for(car, lod_index)
     driver, driver_head = gen.build_driver(car, lod)
-    shifted_mesh(driver, (0.16, 0.0, -0.01))
+    shifted_mesh(driver, (0.32, 0.0, -0.01))
     steering = gen.build_steering(car, lod)
     extra_triangles = (driver.triangle_count()
                        + driver_head.triangle_count()
@@ -364,8 +364,8 @@ def build_lod(store, lod_index):
     for node, materials in lod_store.items():
         meshes[node] = mesh_from_triangles(node, materials)
     interior = meshes["Interior"]
-    interior.box("Screen", (0.235, 0.875, 0.0), (0.025, 0.09, 0.32))
-    interior.box("MirrorGlass", (0.005, 1.24, 0.0),
+    interior.box("Screen", (0.395, 0.875, 0.0), (0.025, 0.09, 0.32))
+    interior.box("MirrorGlass", (0.125, 1.24, 0.0),
                  (0.012, 0.075, 0.27))
     meshes["SteeringWheel"] = steering
     meshes["Driver"] = driver
@@ -494,8 +494,8 @@ def build_lod(store, lod_index):
             texturePixels=writer.texture_pixels,
             hero=writer.hero,
             source="Model 1 guide loft, tools/kaze_model1.py",
-            silhouetteIoU=dict(side=0.9287, front=0.9084, rear=0.9254,
-                               top=0.9548, bottom=0.9548),
+            silhouetteIoU=dict(side=0.9289, front=0.9079, rear=0.9248,
+                               top=0.9553, bottom=0.9553),
         ),
     )
     if writer.images:

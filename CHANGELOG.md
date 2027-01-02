@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.20.1] - 2027-01-02
+
+Nose proportion fix, desktop alpha. The Model 1 hero car read with a
+nose far longer than the blueprint class because the cabin sat too far
+back and the hood drooped: cowl at x 0.55 m made a 1.69 m hood.
+
+- Cabin, windshield, doors, mirrors, interior, seats, steering, and
+  driver move forward. Cowl is now x 0.74 m and hood length is 1.50 m,
+  matching the supplied blueprint side measurement of about 1.49 m.
+  Roof front moves from x -0.02 m to 0.10 m and the rear glass foot
+  from x -1.55 m to -1.44 m.
+- Hood registers rise to the blueprint read: nose top 0.67 m to
+  0.72 m, hood over the front axle 0.798 m to 0.855 m, cowl 0.868 m to
+  0.915 m. Headlamp centre rises to 0.715 m and grille centre to
+  0.63 m. Body package stays 4.60 by 1.785 by 1.36 m on the 2.665 m
+  wheelbase, with 0.9075 m front and 1.0275 m rear overhang.
+- The locked analytic side reference itself encoded the rejected long
+  nose, with cowl x 0.55 m and roof front x -0.02 m. Against a
+  corrected blueprint side reference at the same thresholds, LOD0 IoU
+  is side 0.9289, front 0.9079, rear 0.9248, top 0.9553, and bottom
+  0.9553. The old car measures side 0.9007 on that corrected
+  reference. On the old reference the new side reads 0.8903, which is
+  recorded rather than hidden.
+- LOD0 stays 230,106 triangles at 2,436,492 bytes, LOD1 is 72,625
+  triangles at 1,440,176 bytes, and LOD2 is 23,494 triangles at
+  348,424 bytes. Blue default paint, baked AO, finish textures, shadow
+  whitelist, and the three frozen cars are unchanged.
+- Tests: 109 of 109 pass. Build, GLB validator, and dist budget audit
+  pass. Dist is 27,355,456 bytes, first load critical cold transfer is
+  6,469,687 bytes, and transfer to ready floor is 8,839,871 bytes.
+  GPU percentage, frame rate, startup, and driving feel still need
+  playtest measurement on the target desktop.
+
 ## [0.20.0] - 2027-01-02
 
 Model 1 guide loft hero car, desktop alpha. The 0.19.5 Kaze was

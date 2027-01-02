@@ -34,7 +34,7 @@ counts divided by three.
 
 | Car | LOD0 | LOD1 | LOD2 |
 | --- | ---: | ---: | ---: |
-| Kaze GT | 2,441,856 B, 230,106 tris | 1,444,240 B, 72,624 tris | 349,516 B, 23,485 tris |
+| Kaze GT | 2,436,492 B, 230,106 tris | 1,440,176 B, 72,625 tris | 348,424 B, 23,494 tris |
 | Sakura RZ | 507,648 B, 51,244 tris | 228,448 B, 16,814 tris | 98,080 B, 5,108 tris |
 | Toro V12 | 520,516 B, 51,084 tris | 236,568 B, 16,910 tris | 99,372 B, 5,100 tris |
 | Mistral W16 | 532,936 B, 53,372 tris | 238,020 B, 17,274 tris | 105,912 B, 5,560 tris |

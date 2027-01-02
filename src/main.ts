@@ -48,7 +48,7 @@ import { setTextureStartupRenderer } from "./render/textures.js";
 import { precompileStaged, startupScheduler } from "./render/startupScheduler.js";
 import { LoadingGate } from "./loadingState.js";
 
-const VERSION = "0.20.0";
+const VERSION = "0.20.1";
 const params = new URLSearchParams(window.location.search);
 const driveIntent = (window as unknown as {
   __arcaIntent?: { car: string; color: number; mode: string; sector: number; quality: string };
@@ -1396,24 +1396,13 @@ function updateCamera(dt: number): void {
     );
     camera.fov = THREE.MathUtils.lerp(camera.fov, 38, 1 - Math.exp(-dt * 2.5));
   } else if (cameraMode === 2 || cameraMode === 3 || cameraMode === 4) {
-    // Kaze eye sits where the authored seat puts a driver: cushion
-    // center near x -0.10, backrest top near x -0.68, wheel center
-    // x 0.33 y 0.88 rim radius 0.18. Feel batch 4 measured the old
-    // eye at x -0.16 as the root of the frame edge artifacts: it sat
-    // over the cushion front edge, only 0.39 m behind the rear view
-    // mirror and 0.37 m left of it, so the mirror hung 43 degrees
-    // right at the frame edge subtending about 24 degrees, and the
-    // left side mirror sat 40 degrees left. From x -0.44 y 1.16 the
-    // mirror is 0.63 m ahead at 30 degrees right and about 19
-    // degrees wide, the side mirror 32 degrees left, the rim about
-    // 29 degrees across with its top 5 degrees under center, and the
-    // dash brow and screen top about 10 degrees under center, so the
-    // road reads over the wheel with dash, wheel and mirrors inside
-    // the frame instead of crowding its edges. The roof header band
-    // a rearward eye would otherwise reveal is hidden by the cockpit
-    // roof material split in carView.
+    // Kaze eye sits where the authored seat puts a driver. The cabin
+    // moved forward in 0.20.1 to shorten the visual nose, so the eye
+    // moves with the seat, wheel, dash, and mirrors by the same
+    // 0.16 m. The roof header band a rearward eye would otherwise
+    // reveal is hidden by the cockpit roof material split in carView.
     const cockpitEye: Record<string, [number, number]> = {
-      "kaze-gt": [-0.44, 1.16], "mistral-w16": [-0.50, 1.13],
+      "kaze-gt": [-0.28, 1.16], "mistral-w16": [-0.50, 1.13],
       "sakura-rz": [-0.64, 1.05], "toro-v12": [-0.06, 1.01]
     };
     const eye = cockpitEye[selectedSpec.id] ?? [-0.45, 1.10];

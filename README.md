@@ -5,12 +5,12 @@ touge circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.20.0 is a desktop alpha. A desktop browser with a discrete or
+Version 0.20.1 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
-hardware and touch devices. The production dist is 27,365,973 bytes. First load critical cold
-transfer is measured at 6,475,048 bytes and transfer to the ready
-button floor at 8,845,232 bytes by `tools/audit_dist.py --budget`. First open is a light menu over a scene image. Pressing Drive shows
+hardware and touch devices. The production dist is 27,355,456 bytes. First load critical cold
+transfer is measured at 6,469,687 bytes and transfer to the ready
+button floor at 8,839,871 bytes by `tools/audit_dist.py --budget`. First open is a light menu over a scene image. Pressing Drive shows
 a real loading bar that stays until the circuit is truly ready, so a
 fast connection helps on first load.
 
@@ -26,7 +26,7 @@ utility poles, and a snow peak backdrop dress the route.
 ![Kaze GT drifting the hairpin](docs/images/coffee.jpg)
 
 Staging capture with software rendering at Low quality from the
-0.20.0 build.
+0.20.1 build.
 Device performance is measured separately with the in game performance
 overlay.
 
@@ -110,17 +110,19 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.20.0 replaces the Kaze GT with the Model 1 guide loft hero
-car. One uncut continuous guide hull is lofted through hand set cross
+Version 0.20.1 shortens the Model 1 visual nose to the blueprint
+read: the cabin moves forward so the hood is 1.50 m instead of
+1.69 m, and the hood registers rise. Version 0.20.0 replaces the
+Kaze GT with the Model 1 guide loft hero car. One uncut continuous guide hull is lofted through hand set cross
 section stations with clamped Catmull Rom interpolation, wheel arches
 are cut on a circle concentric with the tyre, and hood, doors,
 decklid, glass, fascias, and wing sit as separate panels with physical
 shut lines over the hull. The body package is 4.60 by 1.785 by 1.36 m
 on a 2.665 m wheelbase and 1.485 m mean track. Overall bounds with
 mirrors, splitter, exhaust tips, wing endplates, and antenna fin are
-4.7216 by 1.8575 by 1.380 m. Silhouette IoU against the locked analytic
-class reference is side 0.9278, front 0.9087, rear 0.9257, top 0.9549,
-and bottom 0.9549 at LOD0. Indigo Squall blue is the default paint,
+4.7216 by 1.8575 by 1.380 m. Silhouette IoU against the corrected
+blueprint side reference is side 0.9289, front 0.9079, rear 0.9248,
+top 0.9553, and bottom 0.9553 at LOD0. Indigo Squall blue is the default paint,
 with the other garage colours still available. The integration merges
 the source parts into 57 contract primitives with a seven draw shadow
 whitelist, baked vertex colour AO, embedded original finish textures,
@@ -262,9 +264,9 @@ width, High 1920 px, Medium 1600 px, Low 1280 px. An adaptive governor
 steps render scale through 1, 0.85, 0.7, and 0.6 under sustained frame
 pressure and recovers when there is headroom. Touch devices start on Low.
 
-The 0.20.0 hero car keeps the jp-v1 pack: dist is 27,365,973
-bytes, first load critical cold transfer is 6,475,048 bytes, transfer
-to ready floor is 8,845,232 bytes, deferred stream is 12,944,412
+The 0.20.1 hero car keeps the jp-v1 pack: dist is 27,355,456
+bytes, first load critical cold transfer is 6,469,687 bytes, transfer
+to ready floor is 8,839,871 bytes, deferred stream is 12,944,412
 bytes, and the environment texture residency ceiling is 138,096,785
 bytes, with the hero car finish textures adding about 36 MB if fully
 resident. Headless sector proxy draw
@@ -305,7 +307,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.20.0 is a desktop alpha, not a clean alpha. Known limits:
+Version 0.20.1 is a desktop alpha, not a clean alpha. Known limits:
 headless proxy draw calls miss the 140 target in most sectors, cedar
 pass proxy triangles remain above 650k, startup time and GPU
 percentage still need measurement on the target desktop, Japan tree

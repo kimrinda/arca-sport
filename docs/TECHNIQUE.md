@@ -1,6 +1,6 @@
 # Technique notes
 
-How Arca Sport 0.20.0 Desktop Alpha is built, and which general techniques
+How Arca Sport 0.20.1 Desktop Alpha is built, and which general techniques
 it uses. Code, car and circuit designs, authored models, signs, and audio
 synthesis are original to this project. Photographic surface textures and
 the sky HDRI are CC0 1.0, recorded per file in
@@ -11,8 +11,10 @@ layout, or brand identity is used.
 
 One circuit, one sun direction, one lighting condition, one hero car,
 desktop browser first. Version 0.19.0 froze three cars as coming
-later, 0.19.1 fixes the hero proportions to the researched GT coupe class package, 0.19.2 fixes rear detail, 0.19.3 rebuilds rear fascia proportions against measured class registers, 0.19.4 rebuilds the front fascia registers and greenhouse against the same reference, 0.19.5 rebuilds the side profile mass, and 0.20.0 replaces the car
-with the Model 1 guide loft after the old silhouette failed its gate.
+later, 0.19.1 fixes the hero proportions to the researched GT coupe class package, 0.19.2 fixes rear detail, 0.19.3 rebuilds rear fascia proportions against measured class registers, 0.19.4 rebuilds the front fascia registers and greenhouse against the same reference, 0.19.5 rebuilds the side profile mass, 0.20.0 replaces the car
+with the Model 1 guide loft after the old silhouette failed its gate,
+and 0.20.1 moves the cabin forward and raises the hood registers so
+the visual nose matches the blueprint hood length.
 The car budget stays on one dense Kaze GT: 230,106 LOD0 triangles,
 modelled interior and driver, baked vertex colour AO, and 6.96
 megapixels of embedded original finish textures, inside 57 main pass
@@ -22,7 +24,7 @@ valley identity, authored cars, and photographic ground in the
 village, cedar pass, spawn, and hairpin sectors instead of spreading
 a thin upgrade over the whole circuit. Cost is moved into offline
 authoring, precomputation, instancing, and batching. The production
-dist is 27,365,973 bytes, streamed progressively over fallbacks.
+dist is 27,355,456 bytes, streamed progressively over fallbacks.
 Every shipped asset lives under `public/assets/jp-v1/`.
 
 ## Spline as source of truth
@@ -101,15 +103,18 @@ play over a guide mesh in box modelling. Body package is 4.60 by
 1.785 by 1.36 m, wheelbase 2.665 m, mean track 1.485 m. Overall
 bounds with mirrors, splitter, exhaust tips, wing endplates, and
 antenna fin are 4.7216 by 1.8575 by 1.380 m. LOD0 is 230,106
-triangles and 2,441,856 bytes, LOD1 is 72,624 triangles, LOD2 is
-23,485 triangles. LOD1 and LOD2 are simplified per material primitive
+triangles and 2,436,492 bytes, LOD1 is 72,625 triangles, LOD2 is
+23,494 triangles. LOD1 and LOD2 are simplified per material primitive
 with meshoptimizer so paint, glass, carbon, lamp, plate, exhaust,
 wheel, and caliper boundaries stay separate. The integrator extracts
 calipers from the spinning wheels, localizes wheel, exhaust, steering,
 and driver head pivots, adds the seated driver, and writes baked AO,
 finish textures, and meshopt compression through the shared writer.
-Silhouette IoU against the locked analytic class reference is side
-0.9278, front 0.9087, rear 0.9257, top 0.9549, bottom 0.9549. No
+Silhouette IoU against the corrected blueprint side reference is
+side 0.9289, front 0.9079, rear 0.9248, top 0.9553, bottom 0.9553.
+The earlier analytic side polygon encoded the rejected long nose
+registers, so it is kept in the evidence as a disclosed old reference,
+not used as the gate. No
 badges, copied outlines, CAD data, or manufacturer trade dress are
 used. Blueprint material supplied package proportions only.
 Sakura RZ, Toro V12, and Mistral W16 are sculpted authored GLBs at
@@ -169,9 +174,9 @@ vegetation and grass density, draw distance, reflection tier, post tier,
 particles, alpha to coverage, and anisotropy together. Touch devices
 start on Low.
 
-The 0.20.0 hero car keeps the jp-v1 pack. Dist is 27,365,973
-bytes, first load critical cold transfer is 6,475,048 bytes, transfer
-to ready floor is 8,845,232 bytes, deferred stream is 12,944,412
+The 0.20.1 hero car keeps the jp-v1 pack. Dist is 27,355,456
+bytes, first load critical cold transfer is 6,469,687 bytes, transfer
+to ready floor is 8,839,871 bytes, deferred stream is 12,944,412
 bytes, and texture residency ceiling is 138,096,785 bytes. Headless proxy draw
 and cedar pass triangle targets are still missed, so runtime draw,
 submit, startup, GPU percentage, and frame rate are not claimed.
