@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.19.5] - 2027-01-02
+
+Side profile mass rebuild, desktop alpha. The shipped 0.19.4 studio
+side view still blocked the GT coupe read: the cabin and roof read
+short, a huge triangular red C-pillar sail made the car read targa
+or pickup over a long flat rear deck, the black wing read as a
+detached blob above the deck, the door flank was one flat red slab
+under a straight character line, a black A-pillar bar crossed the
+windshield, and the front fender vent was a black slit sticker.
+
+- Roof panel lengthens from 0.96 m to 1.22 m on a 1.00 m glass roof
+  plateau. Rear glass now falls to the deck at x -1.40 m instead of
+  -1.28 m, so the flat deck behind it shortens from 1.03 m to
+  0.91 m, and the rear glass slope flows into the deck.
+- The C-pillar sail narrows from 0.50 m wide at the belt (0.107 m2
+  of painted triangle) to a 0.30 m blade (0.074 m2) following the
+  rear glass edge, leaving the quarter window open. The B-pillar
+  moves behind the driver head and slims, and the A-pillar is
+  painted so it merges roof rail and fender instead of crossing
+  the windshield as a black bar.
+- The wing blade drops to 1.04 m on outboard pedestals at z plus or
+  minus 0.64 m that intersect the curved deck and stay visible in
+  profile, under low endplates that no longer hide the mounts.
+- Flank registers deepen: the door valley now sits 56 mm below the
+  lower crest and 63 mm below the shoulder, against 16 mm and 9 mm
+  before, with a haunch shoulder swell over the rear tyre, a door
+  scallop, and one sculpted crease rising over the haunch instead
+  of two straight black ribbons.
+- The fender extraction vent is recessed flush with the flank with
+  louvers inside and a paint lip, instead of floating about 55 mm
+  proud as a slit sticker.
+- Kaze GT LOD0 is 238,438 triangles and 2,783,616 bytes, LOD1 is
+  78,112 triangles, LOD2 is 24,844. Package, front fascia registers,
+  rear fascia, finish textures, baked AO, shadow whitelist, and
+  frozen cars stay.
+- Tests: 109 of 109 pass. Build, typecheck, GLB validator, and dist
+  budget audit pass. Dist is 27,722,220 bytes, first load critical
+  cold transfer is 6,837,013 bytes, transfer to ready floor is
+  9,207,197 bytes. GPU percentage and frame rate still need playtest
+  measurement on the target desktop.
+
 ## [0.19.4] - 2027-01-01
 
 Front fascia and greenhouse rebuild, desktop alpha. The silhouette

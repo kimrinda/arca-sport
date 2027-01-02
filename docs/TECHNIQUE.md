@@ -1,6 +1,6 @@
 # Technique notes
 
-How Arca Sport 0.19.4 Desktop Alpha is built, and which general techniques
+How Arca Sport 0.19.5 Desktop Alpha is built, and which general techniques
 it uses. Code, car and circuit designs, authored models, signs, and audio
 synthesis are original to this project. Photographic surface textures and
 the sky HDRI are CC0 1.0, recorded per file in
@@ -11,7 +11,7 @@ layout, or brand identity is used.
 
 One circuit, one sun direction, one lighting condition, one hero car,
 desktop browser first. Version 0.19.0 froze three cars as coming
-later, 0.19.1 fixes the hero proportions to the researched GT coupe class package, 0.19.2 fixes rear detail, 0.19.3 rebuilds rear fascia proportions against measured class registers, and 0.19.4 rebuilds the front fascia registers and greenhouse against the same reference. The car budget stays on one dense Kaze GT: 237,206 LOD0
+later, 0.19.1 fixes the hero proportions to the researched GT coupe class package, 0.19.2 fixes rear detail, 0.19.3 rebuilds rear fascia proportions against measured class registers, 0.19.4 rebuilds the front fascia registers and greenhouse against the same reference, and 0.19.5 rebuilds the side profile mass: longer roof and rear glass, slim C-pillar blade, seated wing pedestals, sculpted flank registers. The car budget stays on one dense Kaze GT: 238,438 LOD0
 triangles, modelled interior and driver, baked vertex colour AO, and
 6.96 megapixels of embedded original finish textures, inside 60 main
 pass primitives and an eight draw shadow whitelist. It spends the

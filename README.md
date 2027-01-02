@@ -5,12 +5,12 @@ touge circuit, built with TypeScript and Three.js.
 
 **Play:** https://kimrinda.github.io/arca-sport/
 
-Version 0.19.4 is a desktop alpha. A desktop browser with a discrete or
+Version 0.19.5 is a desktop alpha. A desktop browser with a discrete or
 recent integrated GPU is recommended. High is the default desktop
 profile, Ultra is opt in, and Medium and Low remain available for weaker
-hardware and touch devices. The production dist is 27,713,688 bytes. First load critical cold
-transfer is measured at 6,831,142 bytes and transfer to the ready
-button floor at 9,201,326 bytes by `tools/audit_dist.py --budget`. First open is a light menu over a scene image. Pressing Drive shows
+hardware and touch devices. The production dist is 27,722,220 bytes. First load critical cold
+transfer is measured at 6,837,013 bytes and transfer to the ready
+button floor at 9,207,197 bytes by `tools/audit_dist.py --budget`. First open is a light menu over a scene image. Pressing Drive shows
 a real loading bar that stays until the circuit is truly ready, so a
 fast connection helps on first load.
 
@@ -26,14 +26,14 @@ utility poles, and a snow peak backdrop dress the route.
 ![Kaze GT drifting the hairpin](docs/images/coffee.jpg)
 
 Staging capture with software rendering at Low quality from the
-0.19.4 build.
+0.19.5 build.
 Device performance is measured separately with the in game performance
 overlay.
 
 ## The cars
 
 One good car beats four thin ones. The Kaze GT is the single selectable
-hero car while its dense build is proven: 237,206 LOD0 triangles, a
+hero car while its dense build is proven: 238,438 LOD0 triangles, a
 modelled interior and driver, baked vertex colour AO on every
 primitive, and embedded original finish textures for paint flake and
 orange peel, carbon twill, tyre sidewall and tread, lamp optics, glass
@@ -110,7 +110,19 @@ the test suite, so handling changes that break a car fail the build.
 
 ## World and rendering
 
-Version 0.19.4 is the front fascia and greenhouse rebuild: the same silhouette test that rejected the 0.19.2 rear claim found the nose was still one tall rounded red wall with black rectangles stuck on it, flat wedge headlamps on the fenders, a flat roof slab on thin pillars, floating mirror blocks, and hood vent comb stickers. Measured against the supplied orthographic class reference, the front now reads in registers, hood edge, lamp band with projector depth, grille slot, painted bumper band with crease, recessed intake between wrapped cheeks, corner ducts, and a low splitter, and the greenhouse gains a crowned tapered roof, roof rails and headers, thicker pillars, stronger glass tumblehome and tint, seated mirrors, and recessed hood vents. It builds on 0.19.3, the rear fascia rebuild: measured against the supplied orthographic class reference, the tall red slab and giant black diffuser rectangle are replaced by a crowned bumper band, tucked painted valance, and a small dark diffuser channel. It builds on 0.19.2, the rear bumper detail fix: the Kaze rear fascia gains a wrapped bumper shell with crease and shut lines, a tapered lower valance, a stepped diffuser channel with proportional fins, domed quad tail lamps with reflector depth, a bright readable plate in a recess, physical mufflers with quad tips in the valance, and an airfoil wing on shaped pedestals. It builds on 0.19.1, the hero car proportion fix: the Kaze package moves from 4.71 by 1.90 m with a 2.78 m wheelbase and 1.60 m track to 4.62 by 1.82 m with a 2.68 m wheelbase and 1.52 m track, the greenhouse, fascia, wing, and quad tail are rebuilt to researched GT coupe class proportions, and studio defects are fixed: driver head inside the roof line, no slab band across the side glass, framed twin lamp fascia, and a dark wing on pedestals that meet the deck. It builds on 0.19.0, the hero car release: one dense Kaze GT instead of four thin cars, with the other three frozen as coming later. It builds on 0.18.1, which fixes authored wheel binding: contract GLB wheel groups were attached to a detached spin group, doubling every hub offset and floating all four wheels off the body. The spin group now sits at the hub before attach, so tyres, rotors, and calipers stay in the arches on all four cars. It builds on the 0.18.0 anomaly purge pass: cone and blob trees are
+Version 0.19.5 is the side profile mass rebuild: the shipped 0.19.4
+side view still blocked the GT coupe read, with a short 0.96 m roof,
+a 0.50 m wide triangular C-pillar sail covering the quarter glass, a
+wing blade reading as a detached blob because its endplate hid the
+pedestals, a door flank stepping only 9 to 16 mm between registers
+under a straight black crease ribbon, a black A-pillar bar crossing
+the windshield, and a fender vent floating proud of the flank. The
+roof is now 1.22 m, rear glass falls to the deck at x -1.40 m, the
+C-pillar is a 0.30 m blade leaving the quarter glass open, the wing
+sits on visible outboard pedestals under low endplates, the door
+valley drops 56 mm below the lower crest with a haunch swell and
+sculpted crease, the A-pillar is painted, and the vent is recessed
+flush. It builds on 0.19.4, the front fascia and greenhouse rebuild: the same silhouette test that rejected the 0.19.2 rear claim found the nose was still one tall rounded red wall with black rectangles stuck on it, flat wedge headlamps on the fenders, a flat roof slab on thin pillars, floating mirror blocks, and hood vent comb stickers. Measured against the supplied orthographic class reference, the front now reads in registers, hood edge, lamp band with projector depth, grille slot, painted bumper band with crease, recessed intake between wrapped cheeks, corner ducts, and a low splitter, and the greenhouse gains a crowned tapered roof, roof rails and headers, thicker pillars, stronger glass tumblehome and tint, seated mirrors, and recessed hood vents. It builds on 0.19.3, the rear fascia rebuild: measured against the supplied orthographic class reference, the tall red slab and giant black diffuser rectangle are replaced by a crowned bumper band, tucked painted valance, and a small dark diffuser channel. It builds on 0.19.2, the rear bumper detail fix: the Kaze rear fascia gains a wrapped bumper shell with crease and shut lines, a tapered lower valance, a stepped diffuser channel with proportional fins, domed quad tail lamps with reflector depth, a bright readable plate in a recess, physical mufflers with quad tips in the valance, and an airfoil wing on shaped pedestals. It builds on 0.19.1, the hero car proportion fix: the Kaze package moves from 4.71 by 1.90 m with a 2.78 m wheelbase and 1.60 m track to 4.62 by 1.82 m with a 2.68 m wheelbase and 1.52 m track, the greenhouse, fascia, wing, and quad tail are rebuilt to researched GT coupe class proportions, and studio defects are fixed: driver head inside the roof line, no slab band across the side glass, framed twin lamp fascia, and a dark wing on pedestals that meet the deck. It builds on 0.19.0, the hero car release: one dense Kaze GT instead of four thin cars, with the other three frozen as coming later. It builds on 0.18.1, which fixes authored wheel binding: contract GLB wheel groups were attached to a detached spin group, doubling every hub offset and floating all four wheels off the body. The spin group now sits at the hub before attach, so tyres, rotors, and calipers stay in the arches on all four cars. It builds on the 0.18.0 anomaly purge pass: cone and blob trees are
 removed from every vegetation source, placement rejects water and
 steep cliff faces, the rainbow puddle fan is fixed at its RGBA merge
 source, road markings conform to grade and banking per vertex, the
@@ -235,9 +247,9 @@ width, High 1920 px, Medium 1600 px, Low 1280 px. An adaptive governor
 steps render scale through 1, 0.85, 0.7, and 0.6 under sustained frame
 pressure and recovers when there is headroom. Touch devices start on Low.
 
-The 0.19.4 hero car keeps the jp-v1 pack: dist is 27,713,688
-bytes, first load critical cold transfer is 6,831,142 bytes, transfer
-to ready floor is 9,201,326 bytes, deferred stream is 12,944,412
+The 0.19.5 hero car keeps the jp-v1 pack: dist is 27,722,220
+bytes, first load critical cold transfer is 6,837,013 bytes, transfer
+to ready floor is 9,207,197 bytes, deferred stream is 12,944,412
 bytes, and the environment texture residency ceiling is 138,096,785
 bytes, with the hero car finish textures adding about 36 MB if fully
 resident. Headless sector proxy draw
@@ -278,7 +290,7 @@ See [docs/TECHNIQUE.md](docs/TECHNIQUE.md) for how the game is built and
 
 ## Alpha status
 
-Version 0.19.4 is a desktop alpha, not a clean alpha. Known limits:
+Version 0.19.5 is a desktop alpha, not a clean alpha. Known limits:
 headless proxy draw calls miss the 140 target in most sectors, cedar
 pass proxy triangles remain above 650k, startup time and GPU
 percentage still need measurement on the target desktop, Japan tree
